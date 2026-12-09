@@ -1,0 +1,29 @@
+{
+  "files": {
+    "Home.md": "---\npublish: true\ntags: [home]\n---\n# Digital Garden\n![[Docs/Spec#Architecture]]\n\n![[Docs/Spec#^key-metric]]\n\n```dataview\nTASK FROM #release WHERE !completed SORT due ASC\n```\n",
+    "Docs/Spec.md": "---\npublish: true\ntags: [release]\n---\n# Spec\nPrivate intro omitted from section embed.\n\n## Architecture\nZero-unsafe Rust engine.\n\n## Benchmarks\n50,000 notes indexed under 1 second. ^key-metric\n\n- [ ] Ship v1.0 📅 2026-12-15 ⏫ #release\n- [x] Complete audit 📅 2026-12-01 ✅ 2026-12-01 #release\n"
+  },
+  "expected_notes": 2,
+  "publish_checks": [
+    {
+      "site_title": "Garden 2026",
+      "expected_published_notes": 2,
+      "expected_files_exist": ["index.html", "Home.html", "Docs/Spec.html", "sitemap.xml"],
+      "expected_file_contains": {
+        "index.html": [
+          "Zero-unsafe Rust engine.",
+          "50,000 notes indexed under 1 second.",
+          "Ship v1.0",
+          "Docs/Spec.html#architecture",
+          "Docs/Spec.html#block-key-metric"
+        ]
+      },
+      "expected_file_not_contains": {
+        "index.html": [
+          "Private intro omitted from section embed.",
+          "Complete audit"
+        ]
+      }
+    }
+  ]
+}

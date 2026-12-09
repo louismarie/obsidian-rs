@@ -170,7 +170,7 @@
     },
     {
       "id": "34_live_put_etag_409_conflict_protection",
-      "description": "Optimistic concurrency: concurrent PUT with stale ETag returns 409 Conflict without data loss",
+      "description": "Optimistic concurrency: concurrent PUT with stale ETag returns 412 Precondition Failed without data loss",
       "fixture": "fixtures/34_live_put_etag_409_conflict_protection.json"
     },
     {
@@ -225,13 +225,93 @@
     },
     {
       "id": "45_live_http_security_and_edge_cases",
-      "description": "Live HTTP API security: path traversal 403, hidden dotfiles 403, missing template 404, bad JSON 400, delete ETag 409",
+      "description": "Live HTTP API security: path traversal 403, hidden dotfiles 403, missing template 404, bad JSON 400, delete ETag 412",
       "fixture": "fixtures/45_live_http_security_and_edge_cases.json"
     },
     {
       "id": "46_doctor_healthy_vault_zero_issues",
       "description": "Vault doctor reports healthy=true and 0 issues on a clean vault with valid links, YAML, callouts, fences, and math",
       "fixture": "fixtures/46_doctor_healthy_vault_zero_issues.json"
+    },
+    {
+      "id": "47_dataview_inline_fields_and_tasks_emoji",
+      "description": "Obsidian inline fields (status::, [priority::], (owner::), **stage**::) and Obsidian Tasks emoji metadata (📅 ⏫ 🔁 ⏳ 🛫 ➕ ✅) in Dataview TABLE & TASK",
+      "fixture": "fixtures/47_dataview_inline_fields_and_tasks_emoji.json"
+    },
+    {
+      "id": "48_dataview_sqlite_indexed_fields_and_tasks",
+      "description": "Persistent SQLite note_fields & note_tasks indexing for inline fields and Obsidian Tasks metadata with incremental delete pruning",
+      "fixture": "fixtures/48_dataview_sqlite_indexed_fields_and_tasks.json"
+    },
+    {
+      "id": "49_dataview_from_boolean_negation_and_links",
+      "description": "Dataview FROM #tag, folder, [[Note]], outgoing([[Note]]), AND, OR, - negation and WHERE with file.* & contains()",
+      "fixture": "fixtures/49_dataview_from_boolean_negation_and_links.json"
+    },
+    {
+      "id": "50_dataview_flatten_group_by_sort_limit_pipeline",
+      "description": "Multi-clause Dataview DQL pipeline: FLATTEN -> WHERE -> GROUP BY -> multi-key SORT -> LIMIT",
+      "fixture": "fixtures/50_dataview_flatten_group_by_sort_limit_pipeline.json"
+    },
+    {
+      "id": "51_transclusion_exact_heading_extraction",
+      "description": "Exact ![[Note#Heading|Alias]] transclusion extracting only targeted section & subheadings in serve HTML and static publish",
+      "fixture": "fixtures/51_transclusion_exact_heading_extraction.json"
+    },
+    {
+      "id": "52_transclusion_exact_block_id_extraction",
+      "description": "Exact ![[Note#^block-id]] transclusion for paragraphs, task items, standalone table block IDs, and unresolved fallback",
+      "fixture": "fixtures/52_transclusion_exact_block_id_extraction.json"
+    },
+    {
+      "id": "53_transclusion_cycle_protection_and_self_embed",
+      "description": "Strict transclusion cycle detection (A->B->A, self-embed, cross-heading cycle) terminating cleanly with deterministic cycle marker",
+      "fixture": "fixtures/53_transclusion_cycle_protection_and_self_embed.json"
+    },
+    {
+      "id": "54_rename_heading_block_embeds_and_canvas_atomic",
+      "description": "Atomic on-disk vault rename updating [[Old#Section|Alias]], ![[Old#^blk1]], table pipes, Markdown heading links, and JSON Canvas file/text nodes",
+      "fixture": "fixtures/54_rename_heading_block_embeds_and_canvas_atomic.json"
+    },
+    {
+      "id": "55_xss_sanitization_markdown_and_publish",
+      "description": "Defense-in-depth XSS sanitization neutralizing <script>, <iframe>, <object>, on*= handlers, and javascript:/vbscript:/data:text/html URLs in render & publish",
+      "fixture": "fixtures/55_xss_sanitization_markdown_and_publish.json"
+    },
+    {
+      "id": "56_http_path_confinement_traversal_abs_nul",
+      "description": "HTTP path confinement rejecting ../, %2e%2e%2f, backslashes, absolute paths, and NUL bytes across GET/PUT/POST/DELETE/raw/rename",
+      "fixture": "fixtures/56_http_path_confinement_traversal_abs_nul.json"
+    },
+    {
+      "id": "57_http_etag_412_precondition_and_413_body_limit",
+      "description": "HTTP optimistic concurrency returning 412 Precondition Failed on stale If-Match / If-None-Match:* and 413 Payload Too Large over 2 MiB limit",
+      "fixture": "fixtures/57_http_etag_412_precondition_and_413_body_limit.json"
+    },
+    {
+      "id": "58_symlink_escape_confinement_http_and_rename",
+      "description": "Strict symlink escape confinement blocking reads, writes, deletes, and renames through escaping or dangling symlinks without touching external files",
+      "fixture": "fixtures/58_symlink_escape_confinement_http_and_rename.json"
+    },
+    {
+      "id": "59_dataview_file_mtime_and_disk_metadata",
+      "description": "Disk and SQLite vault index exposing real file.mtime & file.mday in Dataview WHERE & SORT clauses",
+      "fixture": "fixtures/59_dataview_file_mtime_and_disk_metadata.json"
+    },
+    {
+      "id": "60_transclusion_publish_static_site_links_and_embeds",
+      "description": "Static publish combining nested heading/block transclusions with live Dataview queries over Tasks emoji metadata",
+      "fixture": "fixtures/60_transclusion_publish_static_site_links_and_embeds.json"
+    },
+    {
+      "id": "61_dataview_http_api_get_and_post_parity",
+      "description": "Live HTTP serve API parity for both POST /api/dataview and GET /api/dataview?q=... with inline fields, Tasks emoji metadata, and 400 on invalid DQL",
+      "fixture": "fixtures/61_dataview_http_api_get_and_post_parity.json"
+    },
+    {
+      "id": "62_atomic_write_and_concurrent_integrity",
+      "description": "Atomic temp-file + rename writes leaving zero temp files behind with strict 412 concurrency and instant FTS5/Dataview consistency",
+      "fixture": "fixtures/62_atomic_write_and_concurrent_integrity.json"
     }
   ]
 }

@@ -34,7 +34,7 @@ impl Default for PublishConfig {
             base_url: "https://example.com".to_string(),
             only_publish_true: false,
             include_frontmatter: true,
-            max_embed_depth: 2,
+            max_embed_depth: 4,
         }
     }
 }
@@ -857,6 +857,7 @@ th { background: var(--elevated); }
 .prop-row { display: flex; gap: 12px; }
 .prop-key { color: var(--muted); min-width: 110px; font-weight: 600; }
 .internal-embed.note-embed { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 10px 14px; margin: 12px 0; }
+.internal-embed.embed-cycle { border: 1px solid var(--red); border-left: 3px solid var(--red); border-radius: 6px; padding: 8px 12px; margin: 10px 0; color: var(--red); font-size: 13px; }
 .backlinks-footer { margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--border); }
 @media (max-width: 820px) { .layout { grid-template-columns: 1fr; } .sidebar { display: none; } .content { padding: 18px; } }
 "#;
@@ -892,7 +893,7 @@ const STATIC_SITE_JS: &str = r#"(function() {
       box.innerHTML = '<div class="search-item muted">No matches</div>';
     } else {
       box.innerHTML = hits.map(h =>
-        '<a class="search-item" href="' + root + encodeURI(h.url) + '"><strong>' +
+        '<a class="search-item" href="' + escapeHtml(root + encodeURI(h.url)) + '"><strong>' +
         escapeHtml(h.title) + '</strong><div class="muted">' + escapeHtml(h.path) + '</div></a>'
       ).join('');
     }

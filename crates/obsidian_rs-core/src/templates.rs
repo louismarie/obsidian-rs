@@ -108,25 +108,97 @@ pub struct DailyNoteResult {
     pub content: String,
 }
 
-/// Validate a vault-relative path to prevent directory traversal (`..`) or hidden dotfiles/dirs.
+/// Validate a vault-relative path to strictly prevent directory traversal (`..`), absolute paths,
+/// Windows drive prefixes, NUL bytes, control chars, or hidden dotfiles/dirs.
 pub fn validate_safe_vault_rel_path(raw: &str) -> Result<String, VaultError> {
-    let norm = normalize_vault_path(raw);
-    if norm.is_empty() {
-        return Err(VaultError::InvalidPath("path cannot be empty".into()));
-    }
-    if norm.starts_with('/') || norm.contains('\0') {
+    if raw.contains('\0') || raw.bytes().any(|b| b < 0x20 || b == 0x7f) {
         return Err(VaultError::InvalidPath(format!(
-            "invalid vault path: {raw}"
+            "control character or NUL byte in vault path: {raw:?}"
         )));
     }
-    for seg in norm.split('/') {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(VaultError::InvalidPath("path cannot be empty".into()));
+    }
+    if trimmed.starts_with('/') || trimmed.starts_with('\\') {
+        return Err(VaultError::InvalidPath(format!(
+            "absolute path forbidden: {raw}"
+        )));
+    }
+    // Reject Windows drive-letter paths (e.g. `C:\...` or `C:/...`)
+    if trimmed.as_bytes().get(1) == Some(&b':')
+        && trimmed
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphabetic)
+    {
+        return Err(VaultError::InvalidPath(format!(
+            "drive-prefixed path forbidden: {raw}"
+        )));
+    }
+
+    let replaced = trimmed.replace('\\', "/");
+    for seg in replaced.split('/') {
         if seg.is_empty() || seg == "." || seg == ".." || seg.starts_with('.') {
             return Err(VaultError::InvalidPath(format!(
                 "forbidden path segment '{seg}' in '{raw}'"
             )));
         }
     }
-    Ok(norm)
+    Ok(normalize_vault_path(&replaced))
+}
+
+/// Validate a vault-relative path AND verify component-by-component on disk that no existing
+/// component or symlink escapes `vault_root` (rejecting dangling or escaping symlinks).
+pub fn resolve_confined_vault_path(
+    vault_root: &Path,
+    raw_rel: &str,
+) -> Result<(String, PathBuf), VaultError> {
+    let safe_rel = validate_safe_vault_rel_path(raw_rel)?;
+    let canon_root = fs::canonicalize(vault_root)
+        .map_err(|_| VaultError::InvalidVaultDir(vault_root.to_path_buf()))?;
+
+    let mut cur = canon_root.clone();
+    for seg in safe_rel.split('/') {
+        cur.push(seg);
+        match fs::symlink_metadata(&cur) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() {
+                    let canon_target = fs::canonicalize(&cur).map_err(|_| {
+                        VaultError::InvalidPath(format!(
+                            "dangling or escaping symlink forbidden: '{safe_rel}'"
+                        ))
+                    })?;
+                    if !canon_target.starts_with(&canon_root) {
+                        return Err(VaultError::InvalidPath(format!(
+                            "symlink escapes vault root: '{safe_rel}'"
+                        )));
+                    }
+                    cur = canon_target;
+                } else {
+                    let canon_cur = fs::canonicalize(&cur).map_err(|_| {
+                        VaultError::InvalidPath(format!("unresolvable vault path: '{safe_rel}'"))
+                    })?;
+                    if !canon_cur.starts_with(&canon_root) {
+                        return Err(VaultError::InvalidPath(format!(
+                            "path escapes vault root: '{safe_rel}'"
+                        )));
+                    }
+                    cur = canon_cur;
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // Remaining components do not yet exist inside the verified ancestor directory.
+                break;
+            }
+            Err(source) => {
+                return Err(VaultError::Io { path: cur, source });
+            }
+        }
+    }
+
+    let final_abs = canon_root.join(&safe_rel);
+    Ok((safe_rel, final_abs))
 }
 
 /// Ensure a normalized path ends with `.md` (case-insensitive check).
@@ -371,8 +443,7 @@ pub fn create_or_open_daily_note(
         let folder_clean = validate_safe_vault_rel_path(&config.folder)?;
         format!("{folder_clean}/{date_str}.md")
     };
-    let rel_path = validate_safe_vault_rel_path(&rel_path)?;
-    let abs_path = root.join(&rel_path);
+    let (rel_path, abs_path) = resolve_confined_vault_path(root, &rel_path)?;
 
     if abs_path.is_file() {
         let existing = fs::read_to_string(&abs_path).map_err(|source| VaultError::Io {
@@ -392,8 +463,7 @@ pub fn create_or_open_daily_note(
 
     let (template_body, template_used) = match &config.template_path {
         Some(tpl_raw) => {
-            let tpl_norm = validate_safe_vault_rel_path(tpl_raw)?;
-            let tpl_abs = root.join(&tpl_norm);
+            let (tpl_norm, tpl_abs) = resolve_confined_vault_path(root, tpl_raw)?;
             if !tpl_abs.is_file() {
                 return Err(VaultError::Template(format!(
                     "template file not found: {tpl_norm}"

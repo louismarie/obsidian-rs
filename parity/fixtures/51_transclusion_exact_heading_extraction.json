@@ -1,0 +1,45 @@
+{
+  "files": {
+    "Spec.md": "# Title\nIntro text should stay excluded.\n\n## Architecture\nFast pure-Rust core.\n\n### Storage Layer\nSQLite FTS5 + incremental WAL.\n\n```bash\n## Fake heading inside fence\necho ok\n```\n\n## Appendix\nAppendix text must NOT appear.\n",
+    "Host.md": "# Host\n![[Spec#Architecture|Core Architecture]]\n"
+  },
+  "expected_notes": 2,
+  "render_checks": [
+    {
+      "path": "Host.md",
+      "expected_html_contains": [
+        "class=\"internal-embed note-embed heading-embed\"",
+        "data-target=\"Spec.md#Architecture\"",
+        "data-heading=\"architecture\"",
+        "Core Architecture",
+        "Fast pure-Rust core.",
+        "SQLite FTS5 + incremental WAL.",
+        "## Fake heading inside fence"
+      ],
+      "expected_html_not_contains": [
+        "Intro text should stay excluded.",
+        "Appendix text must NOT appear."
+      ]
+    }
+  ],
+  "publish_checks": [
+    {
+      "site_title": "Transclusion Docs",
+      "expected_published_notes": 2,
+      "expected_file_contains": {
+        "Host.html": [
+          "heading-embed",
+          "Fast pure-Rust core.",
+          "SQLite FTS5 + incremental WAL.",
+          "Spec.html#architecture"
+        ]
+      },
+      "expected_file_not_contains": {
+        "Host.html": [
+          "Intro text should stay excluded.",
+          "Appendix text must NOT appear."
+        ]
+      }
+    }
+  ]
+}

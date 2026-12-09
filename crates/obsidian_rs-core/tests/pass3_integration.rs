@@ -132,7 +132,7 @@ fn live_put_etag_conflict_post_delete_and_sse_roundtrip() {
     let etag_v2 = hdrs2.get("etag").cloned().expect("etag v2");
     assert_ne!(etag_v1, etag_v2);
 
-    // 4. Stale PUT returns 409 Conflict
+    // 4. Stale PUT returns 412 Precondition Failed
     let (st_conflict, _, body_conflict) = http_call(
         addr,
         "PUT",
@@ -140,7 +140,7 @@ fn live_put_etag_conflict_post_delete_and_sse_roundtrip() {
         &[("If-Match", &etag_v1)],
         Some(r#"{"content":"stale overwrite"}"#),
     );
-    assert_eq!(st_conflict, 409, "body={body_conflict}");
+    assert_eq!(st_conflict, 412, "body={body_conflict}");
 
     // 5. Instant FTS5 search finds updated token
     let (st_search, _, body_search) =

@@ -1,0 +1,49 @@
+{
+  "files": {
+    "A.md": "# Note A\nBody A\n![[B]]\n",
+    "B.md": "# Note B\nBody B\n![[A]]\n",
+    "Self.md": "# Self\n![[Self]]\n",
+    "X.md": "## SecX\nFrom X\n![[Y#SecY]]\n",
+    "Y.md": "## SecY\nFrom Y\n![[X#SecX]]\n"
+  },
+  "expected_notes": 5,
+  "render_checks": [
+    {
+      "path": "A.md",
+      "expected_html_contains": [
+        "Body A",
+        "Body B",
+        "class=\"internal-embed embed-cycle\"",
+        "data-cycle=\"true\"",
+        "Circular embed detected: A.md → B.md → A.md"
+      ]
+    },
+    {
+      "path": "Self.md",
+      "expected_html_contains": [
+        "embed-cycle",
+        "Circular embed detected: Self.md → Self.md"
+      ]
+    },
+    {
+      "path": "X.md",
+      "expected_html_contains": [
+        "From X",
+        "From Y",
+        "embed-cycle"
+      ]
+    }
+  ],
+  "publish_checks": [
+    {
+      "site_title": "Cycle Safe",
+      "expected_published_notes": 5,
+      "expected_file_contains": {
+        "A.html": [
+          "embed-cycle",
+          "data-cycle=\"true\""
+        ]
+      }
+    }
+  ]
+}

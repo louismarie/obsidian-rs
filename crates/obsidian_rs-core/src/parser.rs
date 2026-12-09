@@ -120,6 +120,22 @@ pub struct Task {
     pub text: String,
     pub tags: Vec<String>,
     pub inline_fields: BTreeMap<String, YamlValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduled: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completion: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancelled: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recurrence: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -128,6 +144,8 @@ pub struct Note {
     pub name: String,
     pub folder: String,
     pub size_bytes: usize,
+    #[serde(default)]
+    pub mtime_ns: i64,
     pub frontmatter: BTreeMap<String, YamlValue>,
     pub inline_fields: BTreeMap<String, YamlValue>,
     pub aliases: Vec<String>,
@@ -428,6 +446,7 @@ pub fn parse_note_owned(raw_path: &str, content: String) -> Note {
         name,
         folder,
         size_bytes,
+        mtime_ns: 0,
         frontmatter,
         inline_fields,
         aliases,
@@ -1249,7 +1268,7 @@ fn parse_inline_fields(line: &str, excluded_spans: &[(usize, usize)]) -> Vec<(St
         if sep_valid && !is_in_spans(abs_sep, excluded_spans) && !is_in_spans(abs_sep, &used_spans)
         {
             if let Some(raw_key) = trimmed.get(..sep) {
-                let key = raw_key.trim();
+                let key = strip_inline_key_emphasis(raw_key.trim());
                 if is_valid_field_key(key) {
                     let val = after_sep.trim();
                     fields.push((key.to_string(), parse_flow_or_scalar(val)));
@@ -1280,9 +1299,21 @@ fn find_delimited_close(line: &str, start: usize, open_b: u8, close_b: u8) -> Op
     None
 }
 
+fn strip_inline_key_emphasis(s: &str) -> &str {
+    for marker in ["**", "__", "*", "_"] {
+        if let Some(inner) = s.strip_prefix(marker).and_then(|t| t.strip_suffix(marker)) {
+            let trimmed = inner.trim();
+            if !trimmed.is_empty() {
+                return trimmed;
+            }
+        }
+    }
+    s
+}
+
 fn split_inline_field_pair(inner: &str) -> Option<(String, &str)> {
     let (raw_key, raw_val) = inner.split_once("::")?;
-    let key = raw_key.trim();
+    let key = strip_inline_key_emphasis(raw_key.trim());
     if !is_valid_field_key(key) {
         return None;
     }
@@ -1351,14 +1382,219 @@ fn parse_task(
         fields_map.insert(k.clone(), v.clone());
     }
 
+    let text = remainder.trim().to_string();
+    let mut meta = parse_obsidian_tasks_emoji_meta(&text);
+
+    // Sync emoji metadata into inline_fields (and vice-versa) so Dataview queries work uniformly
+    sync_task_meta_field(&mut meta.due, &mut fields_map, "due");
+    sync_task_meta_field(&mut meta.scheduled, &mut fields_map, "scheduled");
+    sync_task_meta_field(&mut meta.start, &mut fields_map, "start");
+    sync_task_meta_field(&mut meta.created, &mut fields_map, "created");
+    sync_task_meta_field(&mut meta.completion, &mut fields_map, "completion");
+    sync_task_meta_field(&mut meta.cancelled, &mut fields_map, "cancelled");
+    sync_task_meta_field(&mut meta.priority, &mut fields_map, "priority");
+    sync_task_meta_field(&mut meta.recurrence, &mut fields_map, "recurrence");
+
     Some(Task {
         path: path.to_string(),
         line: line_no,
         status,
         status_char: status.status_char(),
         completed: status.is_completed(),
-        text: remainder.trim().to_string(),
+        text,
         tags: line_tags.to_vec(),
         inline_fields: fields_map,
+        due: meta.due,
+        scheduled: meta.scheduled,
+        start: meta.start,
+        created: meta.created,
+        completion: meta.completion,
+        cancelled: meta.cancelled,
+        priority: meta.priority,
+        recurrence: meta.recurrence,
     })
+}
+
+#[derive(Default)]
+struct TaskEmojiMeta {
+    due: Option<String>,
+    scheduled: Option<String>,
+    start: Option<String>,
+    created: Option<String>,
+    completion: Option<String>,
+    cancelled: Option<String>,
+    priority: Option<String>,
+    recurrence: Option<String>,
+}
+
+fn sync_task_meta_field(
+    slot: &mut Option<String>,
+    fields_map: &mut BTreeMap<String, YamlValue>,
+    key: &str,
+) {
+    if let Some(val) = slot.as_ref() {
+        if lookup_map_path(fields_map, key).is_none() {
+            fields_map.insert(key.to_string(), YamlValue::String(val.clone()));
+        }
+    } else if let Some(v) = lookup_map_path(fields_map, key) {
+        let disp = v.display_string();
+        if !disp.is_empty() {
+            *slot = Some(disp);
+        }
+    }
+}
+
+fn parse_obsidian_tasks_emoji_meta(text: &str) -> TaskEmojiMeta {
+    let mut meta = TaskEmojiMeta::default();
+    for (idx, ch) in text.char_indices() {
+        let after_ch = idx + ch.len_utf8();
+        // Skip optional variation selector-16 (U+FE0F)
+        let after_emoji = if text
+            .get(after_ch..)
+            .is_some_and(|s| s.starts_with('\u{fe0f}'))
+        {
+            after_ch + '\u{fe0f}'.len_utf8()
+        } else {
+            after_ch
+        };
+        let rest = text.get(after_emoji..).unwrap_or("");
+        match ch {
+            '📅' | '📆' | '🗓' => {
+                if meta.due.is_none() {
+                    if let Some(date) = extract_leading_iso_date(rest) {
+                        meta.due = Some(date.to_string());
+                    }
+                }
+            }
+            '⏳' => {
+                if meta.scheduled.is_none() {
+                    if let Some(date) = extract_leading_iso_date(rest) {
+                        meta.scheduled = Some(date.to_string());
+                    }
+                }
+            }
+            '🛫' => {
+                if meta.start.is_none() {
+                    if let Some(date) = extract_leading_iso_date(rest) {
+                        meta.start = Some(date.to_string());
+                    }
+                }
+            }
+            '➕' => {
+                if meta.created.is_none() {
+                    if let Some(date) = extract_leading_iso_date(rest) {
+                        meta.created = Some(date.to_string());
+                    }
+                }
+            }
+            '✅' => {
+                if meta.completion.is_none() {
+                    if let Some(date) = extract_leading_iso_date(rest) {
+                        meta.completion = Some(date.to_string());
+                    }
+                }
+            }
+            '❌' => {
+                if meta.cancelled.is_none() {
+                    if let Some(date) = extract_leading_iso_date(rest) {
+                        meta.cancelled = Some(date.to_string());
+                    }
+                }
+            }
+            '🔺' => {
+                if meta.priority.is_none() {
+                    meta.priority = Some("highest".to_string());
+                }
+            }
+            '⏫' => {
+                if meta.priority.is_none() {
+                    meta.priority = Some("high".to_string());
+                }
+            }
+            '🔼' => {
+                if meta.priority.is_none() {
+                    meta.priority = Some("medium".to_string());
+                }
+            }
+            '🔽' => {
+                if meta.priority.is_none() {
+                    meta.priority = Some("low".to_string());
+                }
+            }
+            '⏬' => {
+                if meta.priority.is_none() {
+                    meta.priority = Some("lowest".to_string());
+                }
+            }
+            '🔁' if meta.recurrence.is_none() => {
+                let rule = extract_recurrence_rule(rest);
+                if !rule.is_empty() {
+                    meta.recurrence = Some(rule);
+                }
+            }
+            _ => {}
+        }
+    }
+    meta
+}
+
+fn extract_leading_iso_date(s: &str) -> Option<&str> {
+    let trimmed = s.trim_start();
+    let cand = trimmed.get(..10)?;
+    let bytes = cand.as_bytes();
+    let is_iso = bytes
+        .get(0..4)
+        .is_some_and(|b| b.iter().all(u8::is_ascii_digit))
+        && bytes.get(4) == Some(&b'-')
+        && bytes
+            .get(5..7)
+            .is_some_and(|b| b.iter().all(u8::is_ascii_digit))
+        && bytes.get(7) == Some(&b'-')
+        && bytes
+            .get(8..10)
+            .is_some_and(|b| b.iter().all(u8::is_ascii_digit));
+    if !is_iso {
+        return None;
+    }
+    // Ensure date isn't immediately followed by another digit
+    if trimmed.as_bytes().get(10).is_some_and(u8::is_ascii_digit) {
+        return None;
+    }
+    let m: u32 = cand.get(5..7)?.parse().ok()?;
+    let d: u32 = cand.get(8..10)?.parse().ok()?;
+    if (1..=12).contains(&m) && (1..=31).contains(&d) {
+        Some(cand)
+    } else {
+        None
+    }
+}
+
+fn extract_recurrence_rule(s: &str) -> String {
+    let trimmed = s.trim_start();
+    let mut end = trimmed.len();
+    for (idx, ch) in trimmed.char_indices() {
+        if matches!(
+            ch,
+            '📅' | '📆'
+                | '🗓'
+                | '⏳'
+                | '🛫'
+                | '➕'
+                | '✅'
+                | '❌'
+                | '🔺'
+                | '⏫'
+                | '🔼'
+                | '🔽'
+                | '⏬'
+                | '🔁'
+                | '#'
+                | '['
+                | '('
+        ) {
+            end = idx;
+            break;
+        }
+    }
+    trimmed.get(..end).unwrap_or("").trim().to_string()
 }

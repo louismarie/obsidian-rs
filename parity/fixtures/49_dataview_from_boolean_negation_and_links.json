@@ -1,0 +1,35 @@
+{
+  "files": {
+    "Hub.md": "---\ntags: [hub]\n---\nLinks [[Projects/A]] and [[Projects/B]] and [[Archive/Old]].\n",
+    "Projects/A.md": "---\ntags: [work, rust]\nscore: 90\n---\nBack to [[Hub]].\nowner:: alice\n",
+    "Projects/B.md": "---\ntags: [work, archived]\nscore: 40\n---\nBack to [[Hub]].\nowner:: bob\n",
+    "Archive/Old.md": "---\ntags: [work, archived]\nscore: 10\n---\nLegacy note.\nowner:: carol\n",
+    "Areas/C.md": "---\ntags: [rust]\nscore: 75\n---\nLinks [[Hub]].\nowner:: dave\n"
+  },
+  "expected_notes": 5,
+  "dataview_checks": [
+    {
+      "query": "LIST FROM #work -#archived SORT file.name ASC",
+      "expected_kind": "list",
+      "expected_files": ["Projects/A.md"]
+    },
+    {
+      "query": "LIST FROM ([[Hub]] OR \"Projects\") AND -\"Archive\" AND -#archived SORT file.name ASC",
+      "expected_kind": "list",
+      "expected_files": ["Projects/A.md", "Areas/C.md"]
+    },
+    {
+      "query": "TABLE file.name, file.folder, score FROM outgoing([[Hub]]) AND -\"Archive\" WHERE score >= 40 AND contains(file.tags, \"#work\") SORT score DESC",
+      "expected_kind": "table",
+      "expected_rows": [
+        ["Projects/A.md", "A", "Projects", 90],
+        ["Projects/B.md", "B", "Projects", 40]
+      ]
+    },
+    {
+      "query": "LIST FROM #rust WHERE score != 75 && !contains(tags, \"archived\")",
+      "expected_kind": "list",
+      "expected_files": ["Projects/A.md"]
+    }
+  ]
+}

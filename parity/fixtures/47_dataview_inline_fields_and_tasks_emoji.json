@@ -1,0 +1,52 @@
+{
+  "files": {
+    "Projects/Release.md": "---\ntags: [release]\n---\nstatus:: done\n**stage**:: ga\nShip readiness [priority:: high] (owner:: alice)\n- [ ] Ship v1 📅 2026-12-15 ⏫ 🔁 every week #release\n- [ ] Write migration guide ⏳ 2026-12-12 🛫 2026-12-01 ➕ 2026-11-20 🔼 #docs\n- [x] Cut RC1 📅 2026-12-05 ✅ 2026-12-04 🔽 #release\n",
+    "Projects/Infra.md": "---\ntags: [release, ops]\n---\nstatus:: active\nMeta [priority:: medium] (owner:: bob)\n- [ ] Provision CDN 📅 2026-12-10 🔺 #release\n- [ ] Audit backups 📅 2026-12-20 🔽 #ops\n"
+  },
+  "expected_notes": 2,
+  "expected_total_tasks": 5,
+  "expected_open_tasks": 4,
+  "expected_done_tasks": 1,
+  "expected_properties": {
+    "Projects/Release.md": {
+      "status": "done",
+      "stage": "ga",
+      "priority": "high",
+      "owner": "alice"
+    },
+    "Projects/Infra.md": {
+      "status": "active",
+      "priority": "medium",
+      "owner": "bob"
+    }
+  },
+  "dataview_checks": [
+    {
+      "query": "TABLE status, priority, owner FROM #release WHERE owner = \"alice\" OR priority = \"medium\" SORT owner ASC",
+      "expected_kind": "table",
+      "expected_headers": ["File", "status", "priority", "owner"],
+      "expected_rows": [
+        ["Projects/Release.md", "done", "high", "alice"],
+        ["Projects/Infra.md", "active", "medium", "bob"]
+      ]
+    },
+    {
+      "query": "TASK FROM #release WHERE !completed AND due <= \"2026-12-15\" SORT due ASC",
+      "expected_kind": "task",
+      "expected_count": 2,
+      "expected_task_texts": [
+        "Provision CDN 📅 2026-12-10 🔺 #release",
+        "Ship v1 📅 2026-12-15 ⏫ 🔁 every week #release"
+      ]
+    },
+    {
+      "query": "TASK FROM #release WHERE priority = \"highest\" OR priority = \"high\" SORT due ASC",
+      "expected_kind": "task",
+      "expected_count": 2,
+      "expected_task_texts": [
+        "Provision CDN 📅 2026-12-10 🔺 #release",
+        "Ship v1 📅 2026-12-15 ⏫ 🔁 every week #release"
+      ]
+    }
+  ]
+}

@@ -3,9 +3,9 @@
 > **Independent clean-room Rust reimplementation targeting compatibility with Obsidian (Electron / Markdown Vault Format).**
 > Not affiliated with or endorsed by the upstream project or trademark holders.
 
-Native Rust Markdown vault engine, persistent incremental SQLite FTS5 search, live HTTP wiki editor with optimistic ETag concurrency & real-time SSE hot-reload (`serve`), Obsidian Publish-style static site generator (`publish`), Daily Notes & template engine (`daily`), Vault Health Linter (`doctor`), JSON Canvas 1.0 parser, vault-wide link refactoring (`rename`), and Dataview query engine (`GROUP BY`, `FLATTEN`, `CHOICE()`, `LINK()`, `LENGTH()`, `date()`, multi-key `SORT`) compatible with Obsidian vaults.
+Native Rust Markdown vault engine, persistent incremental SQLite FTS5 + indexed inline-fields/tasks store, Dataview DQL runtime (`TABLE`/`LIST`/`TASK`, inline `key:: val` fields, Obsidian Tasks emoji metadata `📅 ⏫ 🔁`), exact heading/block transclusions with strict cycle detection, XSS-sanitized HTML & Obsidian Publish static site generator (`publish`), path/symlink-confined live HTTP wiki editor with RFC 9110 `412`/`413` & real-time SSE hot-reload (`serve`), Daily Notes & template engine (`daily`), Vault Health Linter (`doctor`), JSON Canvas 1.0 parser, and atomic vault-wide link refactoring (`rename`) compatible with Obsidian vaults.
 
-**Why:** Obsidian runs on Electron and degrades in RAM usage, startup time, graph rendering, and search on large vaults. `obsidian-rs` indexes **25,000 notes in 340.7 ms (73,376 notes/sec)**, builds a persistent SQLite FTS5 index in **689.7 ms**, runs **10-note incremental refreshes in 1.98–2.04 ms**, executes **sub-millisecond FTS5 BM25 queries (`p50 = 0.402 ms`)**, and uses **204–228 MB peak RSS at 25k notes** in pure, `#![forbid(unsafe_code)]` Rust with zero `.unwrap()`/`.expect()` in library code.
+**Why:** Obsidian runs on Electron and degrades in RAM usage, startup time, graph rendering, and search on large vaults. `obsidian-rs` indexes **50,000 notes in 767.45 ms (65,151 notes/sec)**, builds a persistent SQLite FTS5 + inline-fields + tasks index in **2,572.76 ms**, runs **10-note incremental refreshes in 11.84 ms**, executes **sub-millisecond FTS5 BM25 queries (`p50 = 0.339 ms`)** and **Dataview DQL queries in 18.31–31.11 ms across 50,000 notes & 100,000 tasks**, and uses **442.5–485.6 MB peak RSS at 50k notes** in pure, `#![forbid(unsafe_code)]` Rust with zero `.unwrap()`/`.expect()` in library code.
 
 ---
 
@@ -28,16 +28,15 @@ Clone and work on https://github.com/louismarie/obsidian-rs.
 
 ---
 
-## Measured 25,000-Note & 50,000-Note Scale Benchmarks
+## Measured 50,000-Note Scale Benchmarks
 
 Measured with `./scripts/bench.sh` (`cargo build --release`, 8-thread Linux x86_64):
 
-| Workload | Notes | Vault Size | Cold Index | SQLite FTS5 Build | Incremental 10-File Update | FTS5 BM25 p50 | Peak RSS |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| `obsidian-rs bench-vault --notes 25000` | 25,000 | 8.02 MB | **596.59 ms** (41,905 notes/sec) | **934.34 ms** | **1.98 ms** | **4.30 ms** | **204.0 MB** |
-| `obsidian_rs-parity bench --notes 25000` | 25,000 | 8.02 MB | **340.71 ms** (73,376 notes/sec) | **689.72 ms** | **2.04 ms** watch / **49.61 ms** full scan (24,990 skipped) | **0.402 ms** | **227.6 MB** |
-| `obsidian_rs-parity verify --strict` (46 fixtures incl. 5k FTS5 gate) | 7,000+ | — | **2,092 ms/run** | — | **46/46 (100.0%)** | — | — |
-| `obsidian-rs bench-vault --notes 50000` | 50,000 | 16.06 MB | **701–960 ms** (52,077–71,288 notes/sec) | **4,329 ms** | **< 25 ms** | **0.33 ms** | **464.2 MB** |
+| Workload | Notes | Vault Size | Cold Index | SQLite FTS5 + Fields/Tasks Build | Incremental 10-File Update | FTS5 BM25 p50 | Dataview DQL (TABLE / TASK / GROUP BY) | Peak RSS |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `obsidian-rs bench-vault --notes 50000` | 50,000 | 16.06 MB | **1,414.67 ms** (35,344 notes/sec) | **3,209.96 ms** | **20.00 ms** | **12.854 ms** | **26.03 ms / 31.41 ms / 19.00 ms** | **442.51 MB** |
+| `obsidian_rs-parity bench --notes 50000` | 50,000 | 16.06 MB | **767.45 ms** (65,151 notes/sec) | **2,572.76 ms** | **11.84 ms** watch / **74.99 ms** full scan (49,990 skipped) | **0.339 ms** | **22.39 ms / 31.11 ms / 18.31 ms** | **485.57 MB** |
+| `obsidian_rs-parity verify --strict` (62 fixtures incl. 5k FTS5 gate) | 7,000+ | — | **4,430.94 ms/run** | — | **62/62 (100.0%)** | — | — | — |
 
 ---
 
@@ -74,14 +73,15 @@ obsidian-rs search /path/to/vault 'sqlite fts5' --fts
 # Structured Obsidian search syntax (tag:, path:, file:, line:(), "phrase", OR, -exclude)
 obsidian-rs search /path/to/vault 'tag:#rust path:"Projects/" line:(async runtime) -archived'
 
-# Run Dataview queries (TABLE / LIST / TASK with FROM / WHERE / FLATTEN / GROUP BY / SORT / LIMIT / CHOICE / LINK / LENGTH)
+# Run Dataview queries (TABLE / LIST / TASK with FROM / WHERE / FLATTEN / GROUP BY / SORT / LIMIT / file.mtime / inline fields / Tasks emoji metadata)
+obsidian-rs dataview /path/to/vault 'TASK FROM #release WHERE !completed AND priority = "high" AND due <= "2026-12-15" SORT due ASC'
 obsidian-rs query /path/to/vault 'TABLE WITHOUT ID link(file.path, file.name) AS "Note", choice(active, "LIVE", "PAUSED") AS "State", length(tags) AS "Tags" FROM "Projects" SORT priority DESC, score DESC'
 
 # Export resolved link graph (including .canvas backlinks) as Graphviz DOT or JSON
 obsidian-rs graph /path/to/vault --dot
 
-# Benchmark cold indexing, SQLite FTS5 build, incremental 10-file updates, BM25 p50, and peak RSS on 25,000 notes
-obsidian-rs bench-vault --notes 25000
+# Benchmark cold indexing, Dataview DQL, SQLite FTS5 build, incremental 10-file updates, BM25 p50, and peak RSS on 50,000 notes
+obsidian-rs bench-vault --notes 50000
 ```
 
 ---
@@ -95,14 +95,15 @@ obsidian-rs bench-vault --notes 25000
   - `GET /api/events` — Server-Sent Events (`text/event-stream`) broadcasting `connected` and live `vault_change` notifications on API writes (`created`, `updated`, `deleted`, `renamed`) and filesystem watcher `disk_sync` changes
   - `GET /api/notes` — all notes, `.canvas` boards, and vault statistics
   - `GET /api/note/<path>` — rendered OFM HTML, raw Markdown, SHA-256 `ETag` header + JSON field, frontmatter, tags, headings, links, embeds, tasks, backlinks (including `.canvas` backlinks), and outgoing links
-  - `PUT /api/note/<path>` — atomic temp-file + rename write with optimistic `If-Match` / SHA-256 ETag concurrency check returning `409 Conflict` on concurrent edits, immediately updating SQLite FTS5, backlinks graph, and Dataview index
+  - `PUT /api/note/<path>` — atomic same-directory temp-file + rename write with optimistic `If-Match` / `If-None-Match` SHA-256 ETag concurrency check returning `412 Precondition Failed` on stale edits and `413 Payload Too Large` above 2 MiB, immediately updating SQLite FTS5, `note_fields`/`note_tasks`, backlinks graph, and Dataview index
   - `POST /api/note` — create a new note (optionally from a vault template with `{{date}}`, `{{time}}`, `{{title}}`, custom variables), returning `201 Created` (or `409 Conflict` if already exists)
-  - `DELETE /api/note/<path>` — safe note deletion (with optional `If-Match` ETag check) returning a structured broken-link report (`broken_links`, `broken_link_count`, `affected_files`)
+  - `DELETE /api/note/<path>` — safe note deletion (with optional `If-Match` ETag check returning `412` on mismatch) returning a structured broken-link report (`broken_links`, `broken_link_count`, `affected_files`)
   - `GET /api/search?q=...` — instant BM25 ranked FTS5 search (or structured Obsidian search when operators like `tag:`/`path:`/`line:` are used)
   - `GET /api/graph` — nodes (notes + canvases), directed edges, orphans, dead links, and cycles
-  - `POST /api/dataview` — live Dataview execution returning structured JSON, Markdown, and HTML
-  - `POST /api/rename` — live vault-wide link refactoring (`--dry-run` supported) with immediate FTS5, graph & SSE refresh
+  - `GET /api/dataview?q=...` / `POST /api/dataview` — live Dataview DQL execution returning structured JSON, Markdown, and XSS-sanitized HTML
+  - `POST /api/rename` — atomic vault-wide link refactoring (`--dry-run` supported, path & symlink confined) with immediate FTS5, graph & SSE refresh
   - `POST /api/refresh` / `GET /api/health` — manual incremental refresh & health status
+- **Security Hardening**: Every HTTP endpoint (`GET`/`PUT`/`POST`/`DELETE`/`/raw/`/`/api/rename`) and CLI `rename` strictly confines paths inside the vault root (rejecting `../`, `%2e%2e%2f`, backslashes, absolute paths, NUL bytes, dotfiles, and escaping/dangling symlinks with `400`/`403`), enforces 2 MiB body limits (`413`), and passes all rendered HTML through a defense-in-depth XSS sanitizer neutralizing `<script>`, `<iframe>`, `<object>`, `on*=` event handlers, and `javascript:`/`vbscript:`/`data:text/html` URLs.
 
 ---
 
@@ -111,7 +112,7 @@ obsidian-rs bench-vault --notes 25000
 `obsidian-rs publish <vault> -o <dist_dir>` compiles a vault into a fast, zero-dependency, offline-capable static HTML website:
 
 - **Frontmatter Filtering**: Always excludes `draft: true` and `publish: false` notes (from HTML pages, backlinks, tag pages, Dataview evaluations, search index, graph, and sitemap); `--only-publish` enables strict `publish: true` opt-in mode.
-- **Complete OFM Compilation**: Resolves `[[wikilinks]]`, Markdown links, transcluded `![[embeds]]`, embedded images/assets (copied to `assets/`), foldable callouts, footnotes, syntax-tagged code blocks, GFM tables, math blocks, and live evaluated ` ```dataview ` tables.
+- **Complete OFM Compilation**: Resolves `[[wikilinks]]`, Markdown links, exact note/heading/block transclusions (`![[Note]]`, `![[Note#Heading]]`, `![[Note#^block-id]]`) with strict cycle detection, embedded images/assets (copied to `assets/`), foldable callouts, footnotes, syntax-tagged code blocks, GFM tables, math blocks, live evaluated ` ```dataview ` tables, and defense-in-depth XSS sanitization.
 - **Navigation, Discovery & SEO**: Generates per-tag pages (`/tags/<tag>.html` + `/tags/index.html`), automatic **Backlinks footer** on every page, pre-built client-side `search-index.json` + vanilla JS instant search, `graph.json`, and standards-compliant `sitemap.xml`.
 
 ---
@@ -121,42 +122,44 @@ obsidian-rs bench-vault --notes 25000
 Every feature in this repository is gated by a **differential parity harness** (`crates/obsidian_rs-parity`), **live HTTP, SSE, publish, daily, doctor & SQLite integration tests**, and **property-based stability tests** (`proptest`):
 
 - **Modes:**
-  - `cargo run -p obsidian_rs-parity -- verify --strict` — runs all **46 recorded fixtures & invariants** (OFM, YAML, graph, search, Dataview `GROUP BY`/`FLATTEN`/`CHOICE()`/`LINK()`/`LENGTH()`/`date()`/multi-key `SORT`, JSON Canvas 1.0, safe rename, OFM-to-HTML rendering, SQLite FTS5 BM25, incremental refresh, live HTTP `PUT`/`POST`/`DELETE`/ETag `409`/SSE API, Obsidian Publish static site exporter, Daily Notes templates, Vault Doctor linter, and 5,000-note scale gate), regenerating `PARITY.md` and `parity/parity-report.json`.
-  - `./scripts/verify-parity.sh` — full local & CI quality gate (`fmt`, `clippy -D warnings`, 54 unit + integration + `proptest` tests, 46-fixture parity harness, release CLI build).
-  - `./scripts/bench.sh` — reproducible 25,000-note cold index, SQLite FTS5, 10-file incremental refresh, BM25 p50, and peak RSS benchmark.
+  - `cargo run -p obsidian_rs-parity -- verify --strict` — runs all **62 recorded fixtures & invariants** (OFM, YAML, graph, search, Dataview DQL `TABLE`/`LIST`/`TASK` + `GROUP BY`/`FLATTEN`/`file.mtime`/inline fields/Obsidian Tasks emoji metadata + SQLite `note_fields`/`note_tasks` indexing, exact heading/block transclusions + cycle protection, JSON Canvas 1.0, atomic safe rename, XSS sanitization, HTTP path & symlink confinement + `412`/`413`/SSE API, Obsidian Publish static site exporter, Daily Notes templates, Vault Doctor linter, and 5,000-note scale gate), regenerating `PARITY.md` and `parity/parity-report.json`.
+  - `./scripts/verify-parity.sh` — full local & CI quality gate (`fmt`, `clippy -D warnings`, 62 unit + integration + `proptest` fuzzing tests, 62-fixture parity harness, release CLI build).
+  - `./scripts/bench.sh` — reproducible 50,000-note cold index, Dataview DQL latency, SQLite FTS5 + fields/tasks build, 10-file incremental refresh, BM25 p50, and peak RSS benchmark.
 
 ### Parity Matrix Targets
 
-- [x] Obsidian Flavored Markdown parsing: `[[Note]]`, `[[Folder/Note]]`, `[[Note|Alias]]`, `[[Note#Heading]]`, `[[Note#Heading|Alias]]`, `[[Note#^block-id]]`, Markdown links, embeds `![[Embed]]`, callouts `> [!note]` (including foldable `-`/`+`), footnotes, H1–H6 outline, block IDs, tasks (`[ ]`, `[x]`, `[/]`, `[-]`), inline fields (`[key:: val]`, `key:: val`)
+- [x] Obsidian Flavored Markdown parsing: `[[Note]]`, `[[Folder/Note]]`, `[[Note|Alias]]`, `[[Note#Heading]]`, `[[Note#Heading|Alias]]`, `[[Note#^block-id]]`, Markdown links, embeds `![[Embed]]`, callouts `> [!note]` (including foldable `-`/`+`), footnotes, H1–H6 outline, block IDs, tasks (`[ ]`, `[x]`, `[/]`, `[-]`), inline fields (`status:: done`, `[priority:: high]`, `(owner:: alice)`, `**stage**:: beta`), and Obsidian Tasks emoji metadata (`📅`, `⏳`, `🛫`, `➕`, `✅`, `❌`, `🔺`/`⏫`/`🔼`/`🔽`/`⏬`, `🔁`)
+- [x] Exact heading & block transclusions (`![[Note]]`, `![[Note#Heading]]`, `![[Note#^block-id]]`) in both `serve` HTML and `publish` static sites with strict cycle detection (`embed-cycle`)
 - [x] YAML frontmatter properties (`tags`, `aliases`, `cssclasses`, scalars, dates, inline & multiline lists, nested maps) + inline `#nested/tags` (strictly ignoring fenced code blocks, inline code spans, URLs, and hex colors)
-- [x] Persistent incremental SQLite FTS5 vault cache (`.obsidian-rs-index.db`) with skip-unchanged refresh (**1.98–2.04 ms** for 10-note updates on a 25k-note vault) and BM25 ranked full-text search (`p50 = 0.402 ms`)
-- [x] Live editing & real-time SSE hot-reload (`obsidian-rs serve`): `PUT /api/note/<path>` with atomic write + optimistic ETag/SHA-256 `409 Conflict` protection, `POST /api/note` template creation, `DELETE /api/note/<path>` broken-link report, `GET /api/events` SSE stream, and embedded split-pane live editor UI
-- [x] Obsidian Publish-style static site generator (`obsidian-rs publish <vault> -o <dist>`): `publish: true` / `draft: true` filtering, wikilinks, embeds, callouts, footnotes, code blocks, live Dataview tables, `/tags/<tag>.html`, backlinks footers, `search-index.json`, `graph.json`, and `sitemap.xml`
+- [x] Persistent incremental SQLite FTS5 + indexed `note_fields` & `note_tasks` vault cache (`.obsidian-rs-index.db`) with skip-unchanged refresh (**11.84 ms** for 10-note updates on a 50k-note vault) and BM25 ranked full-text search (`p50 = 0.339 ms`)
+- [x] Live editing & real-time SSE hot-reload (`obsidian-rs serve`): `PUT /api/note/<path>` with atomic write + optimistic ETag/SHA-256 `412 Precondition Failed` protection + `413 Payload Too Large` limit, `POST /api/note` template creation, `DELETE /api/note/<path>` broken-link report, `GET /api/events` SSE stream, and embedded split-pane live editor UI
+- [x] Adversarial security hardening: strict HTTP & CLI path/symlink confinement (`400`/`403` on traversal, absolute paths, NUL bytes, escaping/dangling symlinks) and defense-in-depth HTML XSS sanitizer (`<script>`, `<iframe>`, `<object>`, `on*=`, `javascript:`/`vbscript:`/`data:text/html`)
+- [x] Obsidian Publish-style static site generator (`obsidian-rs publish <vault> -o <dist>`): `publish: true` / `draft: true` filtering, wikilinks, heading/block transclusions, callouts, footnotes, code blocks, live Dataview tables, `/tags/<tag>.html`, backlinks footers, `search-index.json`, `graph.json`, and `sitemap.xml`
 - [x] Daily Notes & Template engine (`obsidian-rs daily <vault> [--date YYYY-MM-DD] [--template path]`): deterministic `{{date}}`, `{{date:FORMAT}}`, `{{time}}`, `{{title}}`, `{{yesterday}}`, `{{tomorrow}}`, and custom variables
 - [x] Vault Health Linter (`obsidian-rs doctor <vault>`): broken wikilinks/embeds, duplicate aliases, invalid YAML frontmatter, orphaned attachments, circular embeds, and unclosed code fences/callouts/math blocks in JSON or Markdown
 - [x] Full JSON Canvas 1.0 (`.canvas`) parser, validator (`text`/`file`/`link`/`group` nodes + directed `edges`), and bidirectional `.canvas` backlinks graph integration
-- [x] Safe vault-wide note rename & link refactoring (`obsidian-rs rename <vault> <old.md> <new.md> [--dry-run]`)
-- [x] Dataview-compatible query engine (`TABLE`/`LIST`/`TASK` with `FROM`/`WHERE`/`FLATTEN`/`GROUP BY`/`SORT` multi-key/`LIMIT`, `contains()`, `date()`, `sum()`, `min()`, `max()`, `avg()`, `choice()`, `link()`, `file.link`, `length()`)
-- [x] 25,000-note scale benchmark: cold index in **340.7 ms (73,376 notes/sec)**, 10-note incremental refresh in **1.98–2.04 ms**, FTS5 BM25 **p50 = 0.402 ms**, peak RSS **204–228 MB**
+- [x] Atomic vault-wide note rename & link refactoring (`obsidian-rs rename <vault> <old.md> <new.md> [--dry-run]`) updating heading/block links, embeds, Markdown links, and `.canvas` file/text nodes
+- [x] Dataview-compatible DQL query engine (`obsidian-rs dataview` / `query` + `GET`/`POST /api/dataview`): `TABLE`/`LIST`/`TASK` with `FROM` (`#tag`, `"folder"`, `[[Note]]`, `outgoing(...)`, `AND`, `OR`, `-`), `WHERE` (`file.name`, `file.folder`, `file.tags`, `file.mtime`, `contains()`, comparisons, boolean ops), `FLATTEN`, `GROUP BY`, multi-key `SORT`, `LIMIT`
+- [x] 50,000-note scale benchmark: cold index in **767.45 ms (65,151 notes/sec)**, 10-note incremental refresh in **11.84 ms**, FTS5 BM25 **p50 = 0.339 ms**, Dataview DQL **18.31–31.11 ms**, peak RSS **442.5–485.6 MB**
 
-See [PARITY.md](./PARITY.md) for the live auto-generated scoreboard (`46/46` — `100.0%`).
+See [PARITY.md](./PARITY.md) for the live auto-generated scoreboard (`62/62` — `100.0%`).
 
 ## Workspace Layout
 
 ```text
 obsidian-rs/
 ├── crates/
-│   ├── obsidian_rs-core/     # OFM parser, YAML, graph, search, Dataview, JSON Canvas, SQLite FTS5 store, rename, HTML renderer, live SSE HTTP server + editor UI, Obsidian Publish static site exporter, daily notes/templates, vault doctor
-│   ├── obsidian_rs-cli/      # Drop-in CLI binary (`obsidian-rs`: serve, publish, daily, doctor, rename, index, search, query, graph, bench-vault)
-│   └── obsidian_rs-parity/   # 46-fixture differential oracle runner, PARITY.md generator, 25k scale benchmark
+│   ├── obsidian_rs-core/     # OFM parser, YAML, graph, search, Dataview DQL, JSON Canvas, SQLite FTS5/fields/tasks store, atomic rename, transclusion & XSS-sanitized HTML renderer, hardened live SSE HTTP server + editor UI, Obsidian Publish exporter, daily notes/templates, vault doctor
+│   ├── obsidian_rs-cli/      # Drop-in CLI binary (`obsidian-rs`: serve, publish, daily, doctor, rename, index, search, dataview/query, graph, bench-vault)
+│   └── obsidian_rs-parity/   # 62-fixture differential oracle runner, PARITY.md generator, 50k scale benchmark
 ├── parity/
-│   ├── manifest.json          # Fixture registry (46 cases incl. live SSE/ETag, publish, daily, doctor & 5,000-note FTS5 gate)
+│   ├── manifest.json          # Fixture registry (62 cases incl. Dataview DQL, SQLite metadata, transclusions, XSS/symlink/412/413 security & 5k FTS5 gate)
 │   └── fixtures/              # Real vault inputs & golden oracle expectations
 ├── scripts/
 │   ├── verify-parity.sh       # Complete verification gate (used by CI & agents)
-│   └── bench.sh               # 25,000-note cold index, SQLite FTS5, incremental refresh & RSS benchmark
+│   └── bench.sh               # 50,000-note cold index, Dataview DQL, SQLite FTS5, incremental refresh & RSS benchmark
 ├── AGENTS.md                  # Rules & workflow for AI coding agents
-├── PARITY.md                  # Auto-generated parity scoreboard (46/46)
+├── PARITY.md                  # Auto-generated parity scoreboard (62/62)
 └── .github/workflows/
     ├── ci.yml                 # Automated CI & parity gate on ubuntu-latest
     └── release.yml            # Cross-platform tagged release workflow (Linux / macOS / Windows)

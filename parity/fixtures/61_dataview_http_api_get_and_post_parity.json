@@ -1,0 +1,29 @@
+{
+  "files": {
+    "Work/Alpha.md": "---\ntags: [release]\n---\nstatus:: done\n[priority:: high] (owner:: alice)\n- [ ] Ship v1 📅 2026-12-15 ⏫ #release\n",
+    "Work/Beta.md": "---\ntags: [release]\n---\nstatus:: active\n[priority:: low] (owner:: bob)\n- [ ] Docs pass 📅 2026-12-20 🔽 #release\n"
+  },
+  "expected_notes": 2,
+  "server_checks": [
+    {
+      "method": "POST",
+      "path": "/api/dataview",
+      "body": "{\"query\":\"TABLE status, owner FROM #release WHERE owner = \\\"alice\\\"\"}",
+      "expected_status": 200,
+      "expected_body_contains": ["Work/Alpha.md", "alice", "dataview-table"],
+      "expected_body_not_contains": ["Work/Beta.md"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/dataview?q=TASK+FROM+%23release+WHERE+priority+%3D+%22high%22",
+      "expected_status": 200,
+      "expected_body_contains": ["Ship v1", "dataview-tasks"],
+      "expected_body_not_contains": ["Docs pass"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/dataview?q=INVALID+QUERY+HERE",
+      "expected_status": 400
+    }
+  ]
+}

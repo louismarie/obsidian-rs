@@ -39,7 +39,7 @@ impl Default for RenderOptions {
             tag_link_prefix: "#tag:".to_string(),
             tag_link_suffix: String::new(),
             asset_link_prefix: "/raw/".to_string(),
-            max_embed_depth: 2,
+            max_embed_depth: 4,
         }
     }
 }
@@ -70,7 +70,7 @@ fn strip_md_ext(path: &str) -> &str {
     }
 }
 
-/// Render a parsed `Note` into safe, HTML-escaped Obsidian Flavored Markdown HTML.
+/// Render a parsed `Note` into safe, HTML-escaped & XSS-sanitized Obsidian Flavored Markdown HTML.
 pub fn render_note_to_html(
     note: &Note,
     vault: Option<&VaultIndex>,
@@ -83,7 +83,9 @@ pub fn render_note_to_html(
         }
         LinkResolver::new(&v.notes, &attachments)
     });
-    render_note_inner(note, vault, resolver.as_ref(), opts, 0)
+    let mut embed_stack: Vec<(String, Option<String>)> = vec![(note.path.clone(), None)];
+    let raw = render_note_inner(note, vault, resolver.as_ref(), opts, 0, &mut embed_stack);
+    sanitize_html(&raw)
 }
 
 /// Render a `DataviewResult` into clean HTML (`<table>`, `<ul>`, or task list).
@@ -95,9 +97,9 @@ pub fn render_dataview_to_html(result: &DataviewResult, note_link_prefix: &str) 
     render_dataview_to_html_with_opts(result, &opts)
 }
 
-/// Render a `DataviewResult` into clean HTML using full `RenderOptions` (supporting static `.html` links).
+/// Render a `DataviewResult` into clean, XSS-sanitized HTML (`<table>`, `<ul>`, or task list).
 pub fn render_dataview_to_html_with_opts(result: &DataviewResult, opts: &RenderOptions) -> String {
-    match result {
+    let html = match result {
         DataviewResult::Table { headers, rows } => {
             if headers.is_empty() {
                 return String::new();
@@ -178,7 +180,8 @@ pub fn render_dataview_to_html_with_opts(result: &DataviewResult, opts: &RenderO
             out.push_str("</ul>");
             out
         }
-    }
+    };
+    sanitize_html(&html)
 }
 
 fn try_render_dataview_wikilink(disp: &str, opts: &RenderOptions) -> Option<String> {
@@ -192,7 +195,13 @@ fn try_render_dataview_wikilink(disp: &str, opts: &RenderOptions) -> Option<Stri
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or(target);
+    if !is_safe_url(target) {
+        return Some(escape_html(label));
+    }
     let href = format_note_href(target, opts);
+    if !is_safe_url(&href) {
+        return Some(escape_html(label));
+    }
     Some(format!(
         "<a class=\"internal-link\" href=\"{}\" data-target=\"{}\">{}</a>",
         escape_html(&href),
@@ -207,6 +216,7 @@ fn render_note_inner(
     resolver: Option<&LinkResolver>,
     opts: &RenderOptions,
     depth: usize,
+    embed_stack: &mut Vec<(String, Option<String>)>,
 ) -> String {
     let mut out = String::with_capacity(note.content.len() + 256);
 
@@ -226,7 +236,16 @@ fn render_note_inner(
     let (_, body_start) = parse_frontmatter(&lines);
     let body_lines = lines.get(body_start..).unwrap_or(&[]);
 
-    render_blocks(body_lines, note, vault, resolver, opts, depth, &mut out);
+    render_blocks(
+        body_lines,
+        note,
+        vault,
+        resolver,
+        opts,
+        depth,
+        embed_stack,
+        &mut out,
+    );
 
     if !note.footnote_defs.is_empty() {
         out.push_str("<section class=\"footnotes\"><hr><ol>");
@@ -234,7 +253,7 @@ fn render_note_inner(
             out.push_str(&format!(
                 "<li id=\"fn-{}\">{}</li>",
                 escape_html(&fdef.id),
-                render_inline(&fdef.text, note, vault, resolver, opts, depth)
+                render_inline(&fdef.text, note, vault, resolver, opts, depth, embed_stack)
             ));
         }
         out.push_str("</ol></section>\n");
@@ -243,6 +262,7 @@ fn render_note_inner(
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_blocks(
     lines: &[&str],
     note: &Note,
@@ -250,6 +270,7 @@ fn render_blocks(
     resolver: Option<&LinkResolver>,
     opts: &RenderOptions,
     depth: usize,
+    embed_stack: &mut Vec<(String, Option<String>)>,
     out: &mut String,
 ) {
     let n = lines.len();
@@ -367,7 +388,7 @@ fn render_blocks(
             out.push_str(&format!(
                 "<h{level} id=\"{}\">{}",
                 escape_html(&slug),
-                render_inline(clean.0, note, vault, resolver, opts, depth)
+                render_inline(clean.0, note, vault, resolver, opts, depth, embed_stack)
             ));
             if let Some(bid) = clean.1 {
                 out.push_str(&format!(
@@ -414,12 +435,13 @@ fn render_blocks(
                         resolver,
                         opts,
                         depth,
+                        embed_stack,
                         &mut inner_html,
                     );
                     let title_html = if title.is_empty() {
                         capitalize(&ctype)
                     } else {
-                        render_inline(title, note, vault, resolver, opts, depth)
+                        render_inline(title, note, vault, resolver, opts, depth, embed_stack)
                     };
                     let ctype_esc = escape_html(&ctype);
                     match fold {
@@ -444,7 +466,16 @@ fn render_blocks(
             }
 
             out.push_str("<blockquote>");
-            render_blocks(&quote_lines, note, vault, resolver, opts, depth, out);
+            render_blocks(
+                &quote_lines,
+                note,
+                vault,
+                resolver,
+                opts,
+                depth,
+                embed_stack,
+                out,
+            );
             out.push_str("</blockquote>\n");
             continue;
         }
@@ -459,7 +490,15 @@ fn render_blocks(
             out.push_str("<table><thead><tr>");
             for h in &headers {
                 out.push_str("<th>");
-                out.push_str(&render_inline(h, note, vault, resolver, opts, depth));
+                out.push_str(&render_inline(
+                    h,
+                    note,
+                    vault,
+                    resolver,
+                    opts,
+                    depth,
+                    embed_stack,
+                ));
                 out.push_str("</th>");
             }
             out.push_str("</tr></thead><tbody>");
@@ -472,7 +511,15 @@ fn render_blocks(
                 out.push_str("<tr>");
                 for cell in &cells {
                     out.push_str("<td>");
-                    out.push_str(&render_inline(cell, note, vault, resolver, opts, depth));
+                    out.push_str(&render_inline(
+                        cell,
+                        note,
+                        vault,
+                        resolver,
+                        opts,
+                        depth,
+                        embed_stack,
+                    ));
                     out.push_str("</td>");
                 }
                 out.push_str("</tr>");
@@ -497,7 +544,15 @@ fn render_blocks(
                         items_html.push_str(&format!(
                             "<li class=\"task-list-item\" data-task=\"{}\"><input type=\"checkbox\" disabled{checked}> <span>{}</span>",
                             escape_html(&status_ch.to_string()),
-                            render_inline(body_clean, note, vault, resolver, opts, depth)
+                            render_inline(
+                                body_clean,
+                                note,
+                                vault,
+                                resolver,
+                                opts,
+                                depth,
+                                embed_stack,
+                            )
                         ));
                         if let Some(b) = bid {
                             items_html.push_str(&format!(
@@ -509,8 +564,15 @@ fn render_blocks(
                         items_html.push_str("</li>");
                     } else {
                         items_html.push_str("<li>");
-                        items_html
-                            .push_str(&render_inline(rest, note, vault, resolver, opts, depth));
+                        items_html.push_str(&render_inline(
+                            rest,
+                            note,
+                            vault,
+                            resolver,
+                            opts,
+                            depth,
+                            embed_stack,
+                        ));
                         items_html.push_str("</li>");
                     }
                     i += 1;
@@ -535,7 +597,15 @@ fn render_blocks(
                 let cur = lines.get(i).copied().unwrap_or("").trim();
                 if let Some(rest) = strip_ordered_marker(cur) {
                     out.push_str("<li>");
-                    out.push_str(&render_inline(rest, note, vault, resolver, opts, depth));
+                    out.push_str(&render_inline(
+                        rest,
+                        note,
+                        vault,
+                        resolver,
+                        opts,
+                        depth,
+                        embed_stack,
+                    ));
                     out.push_str("</li>");
                     i += 1;
                 } else {
@@ -582,7 +652,15 @@ fn render_blocks(
         let joined = para_lines.join(" ");
         let (clean, bid) = strip_trailing_block_id(&joined);
         out.push_str("<p>");
-        out.push_str(&render_inline(clean, note, vault, resolver, opts, depth));
+        out.push_str(&render_inline(
+            clean,
+            note,
+            vault,
+            resolver,
+            opts,
+            depth,
+            embed_stack,
+        ));
         if let Some(b) = bid {
             out.push_str(&format!(
                 " <span class=\"block-id\" id=\"block-{}\">^{}</span>",
@@ -594,6 +672,7 @@ fn render_blocks(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_inline(
     text: &str,
     note: &Note,
@@ -601,6 +680,7 @@ fn render_inline(
     resolver: Option<&LinkResolver>,
     opts: &RenderOptions,
     depth: usize,
+    embed_stack: &mut Vec<(String, Option<String>)>,
 ) -> String {
     let bytes = text.as_bytes();
     let len = bytes.len();
@@ -668,7 +748,13 @@ fn render_inline(
             if let Some(rel_end) = text.get(i + 3..).and_then(|s| s.find("]]")) {
                 let inner = text.get(i + 3..i + 3 + rel_end).unwrap_or("");
                 out.push_str(&render_embed_html(
-                    inner, note, vault, resolver, opts, depth,
+                    inner,
+                    note,
+                    vault,
+                    resolver,
+                    opts,
+                    depth,
+                    embed_stack,
                 ));
                 i = i + 3 + rel_end + 2;
                 continue;
@@ -732,7 +818,15 @@ fn render_inline(
                 if rel_end > 0 {
                     let inner = text.get(i + 2..i + 2 + rel_end).unwrap_or("");
                     out.push_str("<strong>");
-                    out.push_str(&render_inline(inner, note, vault, resolver, opts, depth));
+                    out.push_str(&render_inline(
+                        inner,
+                        note,
+                        vault,
+                        resolver,
+                        opts,
+                        depth,
+                        embed_stack,
+                    ));
                     out.push_str("</strong>");
                     i = i + 2 + rel_end + 2;
                     continue;
@@ -746,7 +840,15 @@ fn render_inline(
                 if rel_end > 0 {
                     let inner = text.get(i + 2..i + 2 + rel_end).unwrap_or("");
                     out.push_str("<mark>");
-                    out.push_str(&render_inline(inner, note, vault, resolver, opts, depth));
+                    out.push_str(&render_inline(
+                        inner,
+                        note,
+                        vault,
+                        resolver,
+                        opts,
+                        depth,
+                        embed_stack,
+                    ));
                     out.push_str("</mark>");
                     i = i + 2 + rel_end + 2;
                     continue;
@@ -760,7 +862,15 @@ fn render_inline(
                 if rel_end > 0 {
                     let inner = text.get(i + 2..i + 2 + rel_end).unwrap_or("");
                     out.push_str("<del>");
-                    out.push_str(&render_inline(inner, note, vault, resolver, opts, depth));
+                    out.push_str(&render_inline(
+                        inner,
+                        note,
+                        vault,
+                        resolver,
+                        opts,
+                        depth,
+                        embed_stack,
+                    ));
                     out.push_str("</del>");
                     i = i + 2 + rel_end + 2;
                     continue;
@@ -774,7 +884,15 @@ fn render_inline(
                 if rel_end > 0 {
                     let inner = text.get(i + 1..i + 1 + rel_end).unwrap_or("");
                     out.push_str("<em>");
-                    out.push_str(&render_inline(inner, note, vault, resolver, opts, depth));
+                    out.push_str(&render_inline(
+                        inner,
+                        note,
+                        vault,
+                        resolver,
+                        opts,
+                        depth,
+                        embed_stack,
+                    ));
                     out.push_str("</em>");
                     i = i + 1 + rel_end + 1;
                     continue;
@@ -907,6 +1025,13 @@ fn render_wikilink_html(
     }
 }
 
+enum EmbedAnchor<'a> {
+    Full,
+    Heading(&'a str),
+    Block(&'a str),
+}
+
+#[allow(clippy::too_many_arguments)]
 fn render_embed_html(
     inner: &str,
     note: &Note,
@@ -914,15 +1039,33 @@ fn render_embed_html(
     resolver: Option<&LinkResolver>,
     opts: &RenderOptions,
     depth: usize,
+    embed_stack: &mut Vec<(String, Option<String>)>,
 ) -> String {
     let (left, alias) = split_alias(inner);
-    let (target_raw, _anchor) = match left.find('#') {
+    let (target_raw, anchor_raw) = match left.find('#') {
         Some(pos) => (left.get(..pos).unwrap_or(""), left.get(pos + 1..)),
         None => (left, None),
     };
     let target = target_raw.trim();
+    let anchor = match anchor_raw.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(a) => {
+            if let Some(bid) = a.strip_prefix('^') {
+                let bid = bid.trim();
+                if bid.is_empty() {
+                    EmbedAnchor::Full
+                } else {
+                    EmbedAnchor::Block(bid)
+                }
+            } else {
+                EmbedAnchor::Heading(a)
+            }
+        }
+        None => EmbedAnchor::Full,
+    };
 
-    let resolved = if let Some(res) = resolver {
+    let resolved = if target.is_empty() && !matches!(anchor, EmbedAnchor::Full) {
+        Some(note.path.clone())
+    } else if let Some(res) = resolver {
         res.resolve(&note.path, target)
     } else {
         note.embeds
@@ -947,26 +1090,144 @@ fn render_embed_html(
     }
 
     if let (Some(res_path), Some(v)) = (&resolved, vault) {
+        let frame_key = match anchor {
+            EmbedAnchor::Full => None,
+            EmbedAnchor::Heading(h) => Some(format!("h:{}", heading_slug(h))),
+            EmbedAnchor::Block(b) => Some(format!("b:{}", b.to_lowercase())),
+        };
+
+        let is_cycle = match &anchor {
+            EmbedAnchor::Full => embed_stack.iter().any(|(p, _)| p == res_path),
+            EmbedAnchor::Heading(_) | EmbedAnchor::Block(_) => embed_stack.iter().any(|(p, k)| {
+                p == res_path
+                    && (k == &frame_key
+                        || (k.is_none()
+                            && embed_stack.len() > 1
+                            && embed_stack.first().map(|f| f.0.as_str())
+                                != Some(res_path.as_str())))
+            }),
+        };
+
+        let data_target = match anchor {
+            EmbedAnchor::Full => res_path.clone(),
+            EmbedAnchor::Heading(h) => format!("{res_path}#{h}"),
+            EmbedAnchor::Block(b) => format!("{res_path}#^{b}"),
+        };
+
+        if is_cycle {
+            let mut chain: Vec<&str> = embed_stack.iter().map(|(p, _)| p.as_str()).collect();
+            chain.push(res_path.as_str());
+            let chain_display = chain.join(" → ");
+            return format!(
+                "<div class=\"internal-embed embed-cycle\" data-target=\"{}\" data-cycle=\"true\">Circular embed detected: {}</div>",
+                escape_html(&data_target),
+                escape_html(&chain_display)
+            );
+        }
+
         if depth < opts.max_embed_depth {
             if let Some(target_note) = v.notes.get(res_path) {
                 let mut child_opts = opts.clone();
                 child_opts.include_frontmatter = false;
-                let inner_html =
-                    render_note_inner(target_note, vault, resolver, &child_opts, depth + 1);
-                let href = format_note_href(res_path, opts);
-                return format!(
-                    "<div class=\"internal-embed note-embed\" data-target=\"{}\"><div class=\"embed-title\"><a class=\"internal-link\" href=\"{}\">{}</a></div><div class=\"embed-body\">{}</div></div>",
-                    escape_html(res_path),
-                    escape_html(&href),
-                    escape_html(alias.unwrap_or(&target_note.name)),
-                    inner_html
-                );
+
+                embed_stack.push((res_path.clone(), frame_key));
+                let rendered_fragment = match anchor {
+                    EmbedAnchor::Full => Some((
+                        "internal-embed note-embed",
+                        String::new(),
+                        render_note_inner(
+                            target_note,
+                            vault,
+                            resolver,
+                            &child_opts,
+                            depth + 1,
+                            embed_stack,
+                        ),
+                        String::new(),
+                    )),
+                    EmbedAnchor::Heading(h) => {
+                        let lines: Vec<&str> = target_note.content.lines().collect();
+                        let (_, body_start) = parse_frontmatter(&lines);
+                        let body_lines = lines.get(body_start..).unwrap_or(&[]);
+                        extract_heading_section_lines(body_lines, h).map(|slice| {
+                            let mut html = String::new();
+                            render_blocks(
+                                slice,
+                                target_note,
+                                vault,
+                                resolver,
+                                &child_opts,
+                                depth + 1,
+                                embed_stack,
+                                &mut html,
+                            );
+                            let slug = heading_slug(h);
+                            (
+                                "internal-embed note-embed heading-embed",
+                                format!("#{slug}"),
+                                html,
+                                format!(" data-heading=\"{}\"", escape_html(&slug)),
+                            )
+                        })
+                    }
+                    EmbedAnchor::Block(bid) => {
+                        let lines: Vec<&str> = target_note.content.lines().collect();
+                        let (_, body_start) = parse_frontmatter(&lines);
+                        let body_lines = lines.get(body_start..).unwrap_or(&[]);
+                        extract_block_lines(body_lines, bid).map(|slice| {
+                            let mut html = String::new();
+                            render_blocks(
+                                slice,
+                                target_note,
+                                vault,
+                                resolver,
+                                &child_opts,
+                                depth + 1,
+                                embed_stack,
+                                &mut html,
+                            );
+                            (
+                                "internal-embed note-embed block-embed",
+                                format!("#block-{}", encode_uri_path(bid)),
+                                html,
+                                format!(" data-block=\"{}\"", escape_html(bid)),
+                            )
+                        })
+                    }
+                };
+                embed_stack.pop();
+
+                if let Some((classes, frag, inner_html, extra_attr)) = rendered_fragment {
+                    let href = format!("{}{}", format_note_href(res_path, opts), frag);
+                    let default_title = match anchor {
+                        EmbedAnchor::Full => target_note.name.clone(),
+                        EmbedAnchor::Heading(h) => format!("{} > {}", target_note.name, h),
+                        EmbedAnchor::Block(b) => format!("{} > ^{}", target_note.name, b),
+                    };
+                    let title = alias
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(&default_title);
+                    return format!(
+                        "<div class=\"{classes}\" data-target=\"{}\"{extra_attr}><div class=\"embed-title\"><a class=\"internal-link\" href=\"{}\">{}</a></div><div class=\"embed-body\">{}</div></div>",
+                        escape_html(&data_target),
+                        escape_html(&href),
+                        escape_html(title),
+                        inner_html
+                    );
+                } else {
+                    return format!(
+                        "<div class=\"internal-embed is-unresolved\" data-target=\"{}\">{}</div>",
+                        escape_html(&data_target),
+                        escape_html(alias.unwrap_or(&data_target))
+                    );
+                }
             }
         }
         let href = format_note_href(res_path, opts);
         return format!(
             "<div class=\"internal-embed\" data-target=\"{}\"><a class=\"internal-link\" href=\"{}\">{}</a></div>",
-            escape_html(res_path),
+            escape_html(&data_target),
             escape_html(&href),
             escape_html(alias.unwrap_or(res_path))
         );
@@ -974,9 +1235,243 @@ fn render_embed_html(
 
     format!(
         "<div class=\"internal-embed is-unresolved\" data-target=\"{}\">{}</div>",
-        escape_html(target),
-        escape_html(alias.unwrap_or(target))
+        escape_html(left.trim()),
+        escape_html(alias.unwrap_or(left.trim()))
     )
+}
+
+/// Extract exact lines belonging to a heading section (from the matching heading through all nested
+/// subheadings until the next heading of equal or higher level), ignoring headings inside fences.
+pub(crate) fn extract_heading_section_lines<'a>(
+    body_lines: &'a [&'a str],
+    heading_query: &str,
+) -> Option<&'a [&'a str]> {
+    let target_lower = heading_query.trim().to_lowercase();
+    let target_slug = heading_slug(heading_query);
+    if target_lower.is_empty() && target_slug.is_empty() {
+        return None;
+    }
+
+    let mut fence: Option<(char, usize)> = None;
+    let mut start_idx: Option<usize> = None;
+    let mut start_level: u8 = 0;
+
+    for (i, &raw) in body_lines.iter().enumerate() {
+        let trimmed = raw.trim();
+        if let Some((fc, fl)) = fence {
+            if is_closing_fence(trimmed, fc, fl) {
+                fence = None;
+            }
+            continue;
+        }
+        if let Some((fc, fl, _)) = parse_opening_fence(trimmed) {
+            fence = Some((fc, fl));
+            continue;
+        }
+
+        if let Some((level, heading_text)) = parse_heading_line(trimmed) {
+            let (clean_text, _) = strip_trailing_block_id(heading_text);
+            if let Some(s) = start_idx {
+                if level <= start_level {
+                    return body_lines.get(s..i);
+                }
+            } else if clean_text.to_lowercase() == target_lower
+                || (!target_slug.is_empty() && heading_slug(clean_text) == target_slug)
+            {
+                start_idx = Some(i);
+                start_level = level;
+            }
+        }
+    }
+
+    start_idx.and_then(|s| body_lines.get(s..))
+}
+
+/// Extract exact lines belonging to a block tagged with `^block-id` (either trailing on a paragraph,
+/// heading, list item, or blockquote, OR standalone immediately following a block such as a table,
+/// callout, fenced code block, list, or paragraph).
+pub(crate) fn extract_block_lines<'a>(
+    body_lines: &'a [&'a str],
+    block_id: &str,
+) -> Option<&'a [&'a str]> {
+    let needle = block_id.trim();
+    if needle.is_empty() {
+        return None;
+    }
+
+    let mut fence: Option<(char, usize)> = None;
+    for (i, &raw) in body_lines.iter().enumerate() {
+        let trimmed = raw.trim();
+        if let Some((fc, fl)) = fence {
+            if is_closing_fence(trimmed, fc, fl) {
+                fence = None;
+            }
+            continue;
+        }
+        if let Some((fc, fl, _)) = parse_opening_fence(trimmed) {
+            fence = Some((fc, fl));
+            continue;
+        }
+
+        // Case 1: Standalone `^block-id` attached to immediately preceding block
+        if let Some(id) = parse_standalone_block_id(trimmed) {
+            if id.eq_ignore_ascii_case(needle) {
+                if i == 0 {
+                    return body_lines.get(0..=0);
+                }
+                // Walk back over at most one blank line to reach preceding block
+                let mut end = i - 1;
+                if body_lines.get(end).is_some_and(|l| l.trim().is_empty()) {
+                    if end == 0 {
+                        return body_lines.get(i..=i);
+                    }
+                    end -= 1;
+                }
+                let prev_trimmed = body_lines.get(end).copied().unwrap_or("").trim();
+                if prev_trimmed.is_empty() {
+                    return body_lines.get(i..=i);
+                }
+                let start = find_preceding_block_start(body_lines, end);
+                return body_lines.get(start..=end);
+            }
+            continue;
+        }
+
+        // Case 2: Trailing ` ^block-id` on a line
+        let (_, bid_opt) = strip_trailing_block_id(trimmed);
+        if bid_opt.is_some_and(|id| id.eq_ignore_ascii_case(needle)) {
+            if parse_heading_line(trimmed).is_some() {
+                return body_lines.get(i..=i);
+            }
+            if is_unordered_list_item(trimmed) || is_ordered_list_item(trimmed) {
+                let mut end = i;
+                while let Some(&next) = body_lines.get(end + 1) {
+                    if next.starts_with("  ") || next.starts_with('\t') {
+                        end += 1;
+                    } else {
+                        break;
+                    }
+                }
+                return body_lines.get(i..=end);
+            }
+            if trimmed.starts_with('>') {
+                let mut start = i;
+                while start > 0
+                    && body_lines
+                        .get(start - 1)
+                        .is_some_and(|l| l.trim_start().starts_with('>'))
+                {
+                    start -= 1;
+                }
+                let mut end = i;
+                while body_lines
+                    .get(end + 1)
+                    .is_some_and(|l| l.trim_start().starts_with('>'))
+                {
+                    end += 1;
+                }
+                return body_lines.get(start..=end);
+            }
+            // Paragraph: expand upward and downward across contiguous paragraph lines
+            let mut start = i;
+            while start > 0 {
+                let prev = body_lines.get(start - 1).copied().unwrap_or("").trim();
+                if is_paragraph_boundary(prev) {
+                    break;
+                }
+                start -= 1;
+            }
+            let mut end = i;
+            while let Some(&next) = body_lines.get(end + 1) {
+                if is_paragraph_boundary(next.trim()) {
+                    break;
+                }
+                end += 1;
+            }
+            return body_lines.get(start..=end);
+        }
+    }
+
+    None
+}
+
+fn find_preceding_block_start(body_lines: &[&str], end: usize) -> usize {
+    let last = body_lines.get(end).copied().unwrap_or("").trim();
+    // Fenced code block ending at `end`
+    if let Some((fc, fl, _)) = parse_opening_fence(last) {
+        if last.chars().all(|c| c == fc) {
+            let mut cur = end;
+            while cur > 0 {
+                cur -= 1;
+                let t = body_lines.get(cur).copied().unwrap_or("").trim();
+                if let Some((oc, ol, _)) = parse_opening_fence(t) {
+                    if oc == fc && ol <= fl {
+                        return cur;
+                    }
+                }
+            }
+            return 0;
+        }
+    }
+    // Blockquote / callout
+    if last.starts_with('>') {
+        let mut cur = end;
+        while cur > 0
+            && body_lines
+                .get(cur - 1)
+                .is_some_and(|l| l.trim_start().starts_with('>'))
+        {
+            cur -= 1;
+        }
+        return cur;
+    }
+    // Table
+    if last.contains('|') {
+        let mut cur = end;
+        while cur > 0 {
+            let prev = body_lines.get(cur - 1).copied().unwrap_or("").trim();
+            if prev.is_empty() || !prev.contains('|') {
+                break;
+            }
+            cur -= 1;
+        }
+        return cur;
+    }
+    // List
+    if is_unordered_list_item(last) || is_ordered_list_item(last) {
+        let mut cur = end;
+        while cur > 0 {
+            let prev = body_lines.get(cur - 1).copied().unwrap_or("").trim();
+            if is_unordered_list_item(prev) || is_ordered_list_item(prev) {
+                cur -= 1;
+            } else {
+                break;
+            }
+        }
+        return cur;
+    }
+    // Paragraph
+    let mut cur = end;
+    while cur > 0 {
+        let prev = body_lines.get(cur - 1).copied().unwrap_or("").trim();
+        if is_paragraph_boundary(prev) {
+            break;
+        }
+        cur -= 1;
+    }
+    cur
+}
+
+fn is_paragraph_boundary(trimmed: &str) -> bool {
+    trimmed.is_empty()
+        || parse_opening_fence(trimmed).is_some()
+        || parse_heading_line(trimmed).is_some()
+        || is_horizontal_rule(trimmed)
+        || trimmed.starts_with('>')
+        || trimmed.starts_with("$$")
+        || is_unordered_list_item(trimmed)
+        || is_ordered_list_item(trimmed)
+        || parse_standalone_block_id(trimmed).is_some()
 }
 
 fn render_md_link_html(
@@ -1121,11 +1616,347 @@ fn parse_md_inline_link(text: &str, bracket_start: usize) -> Option<(&str, &str,
     None
 }
 
-fn is_safe_url(url: &str) -> bool {
-    let lower = url.trim().to_lowercase();
-    !lower.starts_with("javascript:")
-        && !lower.starts_with("vbscript:")
-        && !lower.starts_with("data:")
+/// Check whether a URL is safe for `href`/`src` attributes (strictly blocking `javascript:`,
+/// `vbscript:`, `data:`, `file:`, `blob:`, control-char/whitespace obfuscation, and entity-encoded schemes).
+pub fn is_safe_url(url: &str) -> bool {
+    let decoded = decode_basic_html_entities(url);
+    let mut cleaned = String::with_capacity(decoded.len());
+    for ch in decoded.chars() {
+        let code = ch as u32;
+        if code <= 0x20 || code == 0x7f {
+            continue;
+        }
+        for lc in ch.to_lowercase() {
+            cleaned.push(lc);
+        }
+    }
+
+    if cleaned.starts_with("javascript:")
+        || cleaned.starts_with("vbscript:")
+        || cleaned.starts_with("data:")
+        || cleaned.starts_with("file:")
+        || cleaned.starts_with("blob:")
+    {
+        return false;
+    }
+
+    // If a scheme colon appears before any path/query/fragment delimiter, only allow safe schemes
+    if let Some(colon_pos) = cleaned.find(':') {
+        let first_delim = cleaned.find(['/', '?', '#']).unwrap_or(cleaned.len());
+        if colon_pos < first_delim {
+            let scheme = cleaned.get(..colon_pos).unwrap_or("");
+            return matches!(scheme, "http" | "https" | "mailto" | "tel" | "obsidian");
+        }
+    }
+
+    true
+}
+
+fn decode_basic_html_entities(input: &str) -> String {
+    if !input.contains('&') {
+        return input.to_string();
+    }
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(rest.get(..amp).unwrap_or(""));
+        let after_amp = rest.get(amp + 1..).unwrap_or("");
+        if let Some(semi) = after_amp.find(';').filter(|&p| p <= 12) {
+            let entity = after_amp.get(..semi).unwrap_or("");
+            if let Some(decoded_ch) = decode_entity_token(entity) {
+                out.push(decoded_ch);
+                rest = after_amp.get(semi + 1..).unwrap_or("");
+                continue;
+            }
+        }
+        out.push('&');
+        rest = after_amp;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn decode_entity_token(entity: &str) -> Option<char> {
+    if let Some(hex) = entity
+        .strip_prefix("#x")
+        .or_else(|| entity.strip_prefix("#X"))
+    {
+        let code = u32::from_str_radix(hex, 16).ok()?;
+        return char::from_u32(code);
+    }
+    if let Some(dec) = entity.strip_prefix('#') {
+        let code = dec.parse::<u32>().ok()?;
+        return char::from_u32(code);
+    }
+    match entity.to_ascii_lowercase().as_str() {
+        "colon" => Some(':'),
+        "tab" => Some('\t'),
+        "newline" => Some('\n'),
+        "amp" => Some('&'),
+        "lt" => Some('<'),
+        "gt" => Some('>'),
+        "quot" => Some('"'),
+        "apos" => Some('\''),
+        _ => None,
+    }
+}
+
+/// Defense-in-depth HTML XSS sanitizer: strips dangerous tags (`<script>`, `<iframe>`, `<object>`,
+/// `<embed>`, `<applet>`, `<style>`, `<form>`, `<base>`, `<meta>`, `<link>`), strips all inline
+/// `on*=` event handlers & `srcdoc`, and neutralizes unsafe `href`/`src`/`data`/`action` URLs.
+pub fn sanitize_html(html: &str) -> String {
+    let bytes = html.as_bytes();
+    let len = bytes.len();
+    let mut out = String::with_capacity(len);
+    let mut i = 0usize;
+    let mut drop_until_tag: Option<&'static str> = None;
+
+    while i < len {
+        if bytes.get(i) != Some(&b'<') {
+            if drop_until_tag.is_none() {
+                if let Some(ch) = html.get(i..).and_then(|s| s.chars().next()) {
+                    out.push(ch);
+                    i += ch.len_utf8();
+                    continue;
+                }
+            } else {
+                i += 1;
+                continue;
+            }
+            break;
+        }
+
+        // Find end of tag `>` respecting quoted attribute values
+        let tag_start = i;
+        let mut j = i + 1;
+        let mut quote: Option<u8> = None;
+        while j < len {
+            let b = bytes.get(j).copied().unwrap_or(0);
+            if let Some(q) = quote {
+                if b == q {
+                    quote = None;
+                }
+            } else if b == b'"' || b == b'\'' {
+                quote = Some(b);
+            } else if b == b'>' {
+                break;
+            }
+            j += 1;
+        }
+
+        if j >= len {
+            // Unclosed `<...`: escape safely if not inside dropped block
+            if drop_until_tag.is_none() {
+                out.push_str(&escape_html(html.get(tag_start..).unwrap_or("")));
+            }
+            break;
+        }
+
+        let tag_inner = html.get(tag_start + 1..j).unwrap_or("").trim();
+        let next_i = j + 1;
+
+        // Strip HTML comments `<!-- ... -->`
+        if tag_inner.starts_with("!--") {
+            i = next_i;
+            continue;
+        }
+
+        let is_closing = tag_inner.starts_with('/');
+        let after_slash = if is_closing {
+            tag_inner.get(1..).unwrap_or("").trim_start()
+        } else {
+            tag_inner
+        };
+
+        let name_end = after_slash
+            .find(|c: char| c.is_whitespace() || c == '/')
+            .unwrap_or(after_slash.len());
+        let tag_name = after_slash
+            .get(..name_end)
+            .unwrap_or("")
+            .to_ascii_lowercase();
+
+        if let Some(active_drop) = drop_until_tag {
+            if is_closing && tag_name == active_drop {
+                drop_until_tag = None;
+            }
+            i = next_i;
+            continue;
+        }
+
+        if let Some(block_name) = dangerous_container_tag(&tag_name) {
+            if !is_closing && !tag_inner.ends_with('/') {
+                drop_until_tag = Some(block_name);
+            }
+            i = next_i;
+            continue;
+        }
+
+        if is_dangerous_void_tag(&tag_name) || tag_name.is_empty() {
+            i = next_i;
+            continue;
+        }
+
+        if is_closing {
+            out.push_str("</");
+            out.push_str(&tag_name);
+            out.push('>');
+            i = next_i;
+            continue;
+        }
+
+        // Rebuild opening tag with sanitized attributes
+        let rest_attrs = after_slash.get(name_end..).unwrap_or("");
+        let self_closing = rest_attrs.trim_end().ends_with('/');
+        let attr_src = if self_closing {
+            rest_attrs.trim_end().trim_end_matches('/').trim()
+        } else {
+            rest_attrs.trim()
+        };
+
+        out.push('<');
+        out.push_str(&tag_name);
+        append_sanitized_attributes(attr_src, &mut out);
+        if self_closing {
+            out.push_str(" /");
+        }
+        out.push('>');
+        i = next_i;
+    }
+
+    out
+}
+
+fn dangerous_container_tag(name: &str) -> Option<&'static str> {
+    match name {
+        "script" => Some("script"),
+        "iframe" => Some("iframe"),
+        "object" => Some("object"),
+        "applet" => Some("applet"),
+        "style" => Some("style"),
+        "noscript" => Some("noscript"),
+        "template" => Some("template"),
+        _ => None,
+    }
+}
+
+fn is_dangerous_void_tag(name: &str) -> bool {
+    matches!(
+        name,
+        "embed" | "base" | "meta" | "link" | "form" | "frame" | "frameset"
+    )
+}
+
+fn append_sanitized_attributes(src: &str, out: &mut String) {
+    let bytes = src.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+
+    while i < len {
+        while i < len && bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
+            i += 1;
+        }
+        if i >= len {
+            break;
+        }
+        let name_start = i;
+        while i < len
+            && !bytes.get(i).is_some_and(u8::is_ascii_whitespace)
+            && bytes.get(i) != Some(&b'=')
+            && bytes.get(i) != Some(&b'/')
+        {
+            i += 1;
+        }
+        let attr_name = src.get(name_start..i).unwrap_or("");
+        if attr_name.is_empty() {
+            i += 1;
+            continue;
+        }
+        let attr_lower = attr_name.to_ascii_lowercase();
+
+        while i < len && bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
+            i += 1;
+        }
+
+        let attr_val: Option<String> = if bytes.get(i) == Some(&b'=') {
+            i += 1;
+            while i < len && bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
+                i += 1;
+            }
+            if i >= len {
+                Some(String::new())
+            } else if bytes.get(i) == Some(&b'"') || bytes.get(i) == Some(&b'\'') {
+                let q = bytes.get(i).copied().unwrap_or(b'"');
+                i += 1;
+                let vstart = i;
+                while i < len && bytes.get(i) != Some(&q) {
+                    i += 1;
+                }
+                let val = src.get(vstart..i).unwrap_or("").to_string();
+                if i < len {
+                    i += 1;
+                }
+                Some(val)
+            } else {
+                let vstart = i;
+                while i < len && !bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
+                    i += 1;
+                }
+                Some(src.get(vstart..i).unwrap_or("").to_string())
+            }
+        } else {
+            None
+        };
+
+        // Drop all inline event handlers (`on*=`) and dangerous attributes
+        if attr_lower.starts_with("on")
+            || matches!(
+                attr_lower.as_str(),
+                "srcdoc" | "formaction" | "dynsrc" | "lowsrc"
+            )
+        {
+            continue;
+        }
+
+        // Validate URL-bearing attributes strictly
+        if matches!(
+            attr_lower.as_str(),
+            "href" | "src" | "xlink:href" | "action" | "poster" | "data" | "cite" | "background"
+        ) {
+            if let Some(ref val) = attr_val {
+                if !is_safe_url(val) {
+                    continue;
+                }
+            } else {
+                continue;
+            }
+        }
+
+        // Keep only clean attribute names
+        if !attr_lower
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b':'))
+        {
+            continue;
+        }
+
+        out.push(' ');
+        out.push_str(&attr_lower);
+        if let Some(val) = attr_val {
+            out.push_str("=\"");
+            // Preserve already-escaped entities cleanly by avoiding double-escaping `&` inside valid attribute values,
+            // while ensuring quotes and angle brackets are always escaped
+            for ch in val.chars() {
+                match ch {
+                    '"' => out.push_str("&quot;"),
+                    '<' => out.push_str("&lt;"),
+                    '>' => out.push_str("&gt;"),
+                    other => out.push(other),
+                }
+            }
+            out.push('"');
+        }
+    }
 }
 
 fn is_image_ext(path: &str) -> bool {

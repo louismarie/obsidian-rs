@@ -34,7 +34,7 @@
       "headers": {
         "If-Match": "\"wrong-etag-value\""
       },
-      "expected_status": 409
+      "expected_status": 412
     },
     {
       "method": "DELETE",

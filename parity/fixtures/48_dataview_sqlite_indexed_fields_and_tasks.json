@@ -1,0 +1,48 @@
+{
+  "files": {
+    "Alpha.md": "---\ntags: [sprint]\n---\nstatus:: active\n[priority:: high] (owner:: alice)\n- [ ] Ship parser 📅 2026-12-15 ⏫ 🔁 every week #sprint\n- [x] Done step 📅 2026-12-01 ✅ 2026-12-01 🔼 #sprint\n",
+    "Beta.md": "---\ntags: [sprint]\n---\nstatus:: done\n[priority:: low] (owner:: bob)\n- [ ] Follow up 📅 2026-12-22 🔽 #sprint\n"
+  },
+  "expected_notes": 2,
+  "sqlite_metadata_checks": {
+    "field_queries": [
+      {
+        "key": "owner",
+        "value": "alice",
+        "expected_paths": ["Alpha.md"],
+        "expected_count": 1
+      },
+      {
+        "key": "status",
+        "expected_paths": ["Alpha.md", "Beta.md"],
+        "expected_count": 2
+      }
+    ],
+    "task_queries": [
+      {
+        "completed": false,
+        "priority": "high",
+        "max_due": "2026-12-15",
+        "expected_count": 1,
+        "expected_first_due": "2026-12-15",
+        "expected_first_recurrence": "every week"
+      },
+      {
+        "completed": true,
+        "expected_count": 1,
+        "expected_first_due": "2026-12-01"
+      }
+    ],
+    "store_dataview_checks": [
+      {
+        "query": "TABLE status, owner FROM #sprint WHERE status = \"active\"",
+        "expected_kind": "table",
+        "expected_rows": [
+          ["Alpha.md", "active", "alice"]
+        ]
+      }
+    ],
+    "after_delete_note": "Beta.md",
+    "expected_tasks_after_delete": 2
+  }
+}

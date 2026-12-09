@@ -1,0 +1,23 @@
+{
+  "files": {
+    "Projects/One.md": "---\ntags: [work]\n---\nstatus:: active\n# One\nBody one.\n",
+    "Projects/Two.md": "---\ntags: [work]\n---\nstatus:: done\n# Two\nBody two.\n"
+  },
+  "expected_notes": 2,
+  "disk_dataview_checks": [
+    {
+      "query": "TABLE file.name, file.folder, status FROM #work WHERE file.mtime >= \"2020-01-01\" SORT file.name ASC",
+      "expected_kind": "table",
+      "expected_headers": ["File", "file.name", "file.folder", "status"],
+      "expected_rows": [
+        ["Projects/One.md", "One", "Projects", "active"],
+        ["Projects/Two.md", "Two", "Projects", "done"]
+      ]
+    },
+    {
+      "query": "LIST FROM \"Projects\" WHERE file.mday >= \"2020-01-01\" SORT file.name ASC",
+      "expected_kind": "list",
+      "expected_files": ["Projects/One.md", "Projects/Two.md"]
+    }
+  ]
+}

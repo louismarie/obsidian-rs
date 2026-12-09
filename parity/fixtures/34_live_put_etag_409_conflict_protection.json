@@ -23,9 +23,9 @@
       "path": "/api/note/Doc.md",
       "if_match_from": "v1",
       "body": "{\"content\":\"# Version 2 Stale\\nWriter B stale edit.\\n\"}",
-      "expected_status": 409,
+      "expected_status": 412,
       "expected_headers_present": ["etag"],
-      "expected_body_contains": ["conflict", "current_etag", "expected_etag"]
+      "expected_body_contains": ["precondition failed", "current_etag", "expected_etag"]
     },
     {
       "method": "GET",

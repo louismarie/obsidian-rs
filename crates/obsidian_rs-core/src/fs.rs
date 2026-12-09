@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 /// Walk a vault directory on disk, parse all Markdown notes (and `.canvas` files) in parallel
 /// across CPU cores, and return a deterministic `VaultIndex`.
@@ -34,11 +35,19 @@ pub fn index_directory(root: impl AsRef<Path>) -> Result<VaultIndex, VaultError>
     let parsed_notes: Vec<Note> = if md_entries.len() < 64 || worker_count <= 1 {
         let mut out = Vec::with_capacity(md_entries.len());
         for (abs_path, rel_path) in &md_entries {
+            let mtime_ns = fs::metadata(abs_path)
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos().min(i64::MAX as u128) as i64)
+                .unwrap_or(0);
             let content = fs::read_to_string(abs_path).map_err(|source| VaultError::Io {
                 path: abs_path.clone(),
                 source,
             })?;
-            out.push(parse_note_owned(rel_path, content));
+            let mut note = parse_note_owned(rel_path, content);
+            note.mtime_ns = mtime_ns;
+            out.push(note);
         }
         out
     } else {
@@ -51,12 +60,20 @@ pub fn index_directory(root: impl AsRef<Path>) -> Result<VaultIndex, VaultError>
                 handles.push(scope.spawn(move || -> Result<Vec<Note>, VaultError> {
                     let mut local = Vec::with_capacity(chunk.len());
                     for (abs_path, rel_path) in chunk {
+                        let mtime_ns = fs::metadata(abs_path)
+                            .ok()
+                            .and_then(|m| m.modified().ok())
+                            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                            .map(|d| d.as_nanos().min(i64::MAX as u128) as i64)
+                            .unwrap_or(0);
                         let content =
                             fs::read_to_string(abs_path).map_err(|source| VaultError::Io {
                                 path: abs_path.clone(),
                                 source,
                             })?;
-                        local.push(parse_note_owned(rel_path, content));
+                        let mut note = parse_note_owned(rel_path, content);
+                        note.mtime_ns = mtime_ns;
+                        local.push(note);
                     }
                     Ok(local)
                 }));

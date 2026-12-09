@@ -1,0 +1,68 @@
+{
+  "files": {
+    "Safe.md": "# Safe\nVault content.\n"
+  },
+  "expected_notes": 1,
+  "server_checks": [
+    {
+      "method": "GET",
+      "path": "/api/note/../etc/passwd",
+      "expected_status": 403
+    },
+    {
+      "method": "GET",
+      "path": "/api/note/%2e%2e%2fsecret.md",
+      "expected_status": 403
+    },
+    {
+      "method": "GET",
+      "path": "/api/note//etc/passwd",
+      "expected_status": 403
+    },
+    {
+      "method": "GET",
+      "path": "/api/note/Safe%00.md",
+      "expected_status": 400
+    },
+    {
+      "method": "PUT",
+      "path": "/api/note/..%5cevil.md",
+      "body": "{\"content\":\"evil\"}",
+      "expected_status": 403
+    },
+    {
+      "method": "PUT",
+      "path": "/api/note//tmp/outside.md",
+      "body": "{\"content\":\"evil\"}",
+      "expected_status": 403
+    },
+    {
+      "method": "POST",
+      "path": "/api/note",
+      "body": "{\"path\":\"/etc/pwn.md\",\"content\":\"evil\"}",
+      "expected_status": 403
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/note/../Safe.md",
+      "expected_status": 403
+    },
+    {
+      "method": "GET",
+      "path": "/raw/../../etc/passwd",
+      "expected_status": 403
+    },
+    {
+      "method": "POST",
+      "path": "/api/rename",
+      "body": "{\"old_path\":\"Safe.md\",\"new_path\":\"../Outside.md\"}",
+      "expected_status": 403
+    },
+    {
+      "method": "GET",
+      "path": "/api/note/Safe.md",
+      "expected_status": 200,
+      "expected_body_contains": ["Vault content."]
+    }
+  ]
+}

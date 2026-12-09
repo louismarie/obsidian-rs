@@ -714,11 +714,51 @@ fn resolve_field(name: &str, ctx: &EvalContext<'_>) -> YamlValue {
     // 4. Task-specific fields take priority in TASK queries
     if let Some(task) = row.task {
         match lower.as_str() {
-            "completed" | "checked" => return YamlValue::Bool(task.completed),
+            "completed" | "checked" | "fullycompleted" => return YamlValue::Bool(task.completed),
             "text" => return YamlValue::String(task.text.clone()),
             "status" => return YamlValue::String(task.status_char.to_string()),
             "line" => return YamlValue::Int(task.line as i64),
             "path" => return YamlValue::String(task.path.clone()),
+            "due" => {
+                if let Some(d) = &task.due {
+                    return YamlValue::String(d.clone());
+                }
+            }
+            "scheduled" => {
+                if let Some(d) = &task.scheduled {
+                    return YamlValue::String(d.clone());
+                }
+            }
+            "start" => {
+                if let Some(d) = &task.start {
+                    return YamlValue::String(d.clone());
+                }
+            }
+            "created" => {
+                if let Some(d) = &task.created {
+                    return YamlValue::String(d.clone());
+                }
+            }
+            "completion" => {
+                if let Some(d) = &task.completion {
+                    return YamlValue::String(d.clone());
+                }
+            }
+            "cancelled" => {
+                if let Some(d) = &task.cancelled {
+                    return YamlValue::String(d.clone());
+                }
+            }
+            "priority" => {
+                if let Some(p) = &task.priority {
+                    return YamlValue::String(p.clone());
+                }
+            }
+            "recurrence" => {
+                if let Some(r) = &task.recurrence {
+                    return YamlValue::String(r.clone());
+                }
+            }
             "tags" => {
                 return YamlValue::List(
                     task.tags
@@ -727,11 +767,10 @@ fn resolve_field(name: &str, ctx: &EvalContext<'_>) -> YamlValue {
                         .collect(),
                 );
             }
-            _ => {
-                if let Some(v) = crate::parser::lookup_map_path(&task.inline_fields, name) {
-                    return v.clone();
-                }
-            }
+            _ => {}
+        }
+        if let Some(v) = crate::parser::lookup_map_path(&task.inline_fields, name) {
+            return v.clone();
         }
     }
 
@@ -744,9 +783,20 @@ fn resolve_field(name: &str, ctx: &EvalContext<'_>) -> YamlValue {
         return match sub {
             "name" | "title" => YamlValue::String(note.name.clone()),
             "path" => YamlValue::String(note.path.clone()),
+            "ext" => YamlValue::String("md".to_string()),
             "link" => YamlValue::String(format!("[[{}|{}]]", note.path, note.name)),
             "folder" => YamlValue::String(note.folder.clone()),
             "size" => YamlValue::Int(note.size_bytes as i64),
+            "mtime" => format_mtime_iso(note),
+            "mday" => format_mday_iso(note),
+            "ctime" => note
+                .get_property("created")
+                .cloned()
+                .unwrap_or_else(|| format_mtime_iso(note)),
+            "cday" => note
+                .get_property("created")
+                .map(|v| normalize_date_value(&v.display_string()))
+                .unwrap_or_else(|| format_mday_iso(note)),
             "tags" | "etags" => YamlValue::List(
                 note.tags
                     .iter()
@@ -1114,6 +1164,34 @@ fn parse_iso_date_parts(s: &str) -> Option<(i32, u32, u32)> {
     Some((y, m, d))
 }
 
+fn format_mtime_iso(note: &Note) -> YamlValue {
+    if note.mtime_ns > 0 {
+        let secs = note.mtime_ns / 1_000_000_000;
+        let days = secs.div_euclid(86_400);
+        let rem = secs.rem_euclid(86_400);
+        let hh = rem / 3600;
+        let mm = (rem % 3600) / 60;
+        let ss = rem % 60;
+        let (y, m, d) = unix_days_to_ymd(days);
+        return YamlValue::String(format!("{y:04}-{m:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}Z"));
+    }
+    note.get_property("mtime")
+        .cloned()
+        .unwrap_or(YamlValue::Null)
+}
+
+fn format_mday_iso(note: &Note) -> YamlValue {
+    if note.mtime_ns > 0 {
+        let secs = note.mtime_ns / 1_000_000_000;
+        let days = secs.div_euclid(86_400);
+        let (y, m, d) = unix_days_to_ymd(days);
+        return YamlValue::String(format!("{y:04}-{m:02}-{d:02}"));
+    }
+    note.get_property("mtime")
+        .map(|v| normalize_date_value(&v.display_string()))
+        .unwrap_or(YamlValue::Null)
+}
+
 fn unix_days_to_ymd(days_since_epoch: i64) -> (i32, u32, u32) {
     // Howard Hinnant's civil-from-days algorithm
     let z = days_since_epoch + 719_468;
@@ -1325,6 +1403,16 @@ fn tokenize_dataview(input: &str) -> Result<Vec<Token>, VaultError> {
             }
             ('=', Some('=')) => {
                 tokens.push(Token::Eq);
+                i += 2;
+                continue;
+            }
+            ('&', Some('&')) => {
+                tokens.push(Token::Ident("AND".to_string()));
+                i += 2;
+                continue;
+            }
+            ('|', Some('|')) => {
+                tokens.push(Token::Ident("OR".to_string()));
                 i += 2;
                 continue;
             }
@@ -1674,7 +1762,7 @@ impl DvParser {
 
     fn parse_source_and(&mut self, depth: usize) -> Result<SourceExpr, VaultError> {
         let mut lhs = self.parse_source_unary(depth + 1)?;
-        while self.consume_keyword("AND") {
+        while self.consume_keyword("AND") || matches!(self.peek(), Some(Token::Minus)) {
             let rhs = self.parse_source_unary(depth + 1)?;
             lhs = SourceExpr::And(Box::new(lhs), Box::new(rhs));
         }

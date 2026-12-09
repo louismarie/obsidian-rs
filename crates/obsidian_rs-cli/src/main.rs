@@ -56,6 +56,7 @@ enum Command {
         json: bool,
     },
     /// Execute a Dataview query (TABLE, LIST, TASK, GROUP BY, FLATTEN) against a vault
+    #[command(visible_alias = "dataview")]
     Query {
         /// Path to the Obsidian vault directory
         vault_dir: PathBuf,
@@ -159,10 +160,10 @@ enum Command {
         #[arg(long)]
         strict: bool,
     },
-    /// Generate a temporary synthetic Obsidian vault and benchmark cold index, FTS5, incremental refresh & RSS
+    /// Generate a temporary synthetic Obsidian vault and benchmark cold index, FTS5, incremental refresh, Dataview & RSS
     BenchVault {
         /// Number of synthetic Markdown notes to generate and benchmark
-        #[arg(long, default_value_t = 25_000)]
+        #[arg(long, default_value_t = 50_000)]
         notes: usize,
         /// Output JSON benchmark report
         #[arg(long)]
@@ -214,6 +215,9 @@ struct BenchVaultReport {
     incremental_10_update_ms: f64,
     fts5_search_p50_ms: f64,
     fts5_search_p95_ms: f64,
+    dataview_table_ms: f64,
+    dataview_task_ms: f64,
+    dataview_group_by_ms: f64,
     peak_rss_mb: f64,
     resolved_links: usize,
     unresolved_links: usize,
@@ -572,6 +576,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "FTS5 BM25 search latency: p50 = {:.3} ms, p95 = {:.3} ms",
                     report.fts5_search_p50_ms, report.fts5_search_p95_ms
                 );
+                println!(
+                    "Dataview query latency: TABLE = {:.2} ms, TASK = {:.2} ms, GROUP BY = {:.2} ms",
+                    report.dataview_table_ms, report.dataview_task_ms, report.dataview_group_by_ms
+                );
                 println!("Peak RSS: {:.2} MB", report.peak_rss_mb);
                 println!(
                     "Graph & metadata: {} resolved links, {} tags, {} tasks",
@@ -608,6 +616,26 @@ fn run_scale_benchmark(notes: usize) -> Result<BenchVaultReport, Box<dyn std::er
     let unresolved_links = idx.unresolved_links.len();
     let tags = idx.tags.len();
     let total_tasks = idx.total_tasks;
+
+    // 1b. Dataview DQL query latencies over full synthetic vault
+    let dv_table_t0 = Instant::now();
+    let _ = idx.query_dataview(
+        r#"TABLE status, priority FROM #topic/t3 WHERE status = "active" AND priority <= 2 SORT priority ASC LIMIT 50"#,
+    )?;
+    let dataview_table_ms = dv_table_t0.elapsed().as_secs_f64() * 1000.0;
+
+    let dv_task_t0 = Instant::now();
+    let _ = idx.query_dataview(
+        r#"TASK FROM #topic/t2 WHERE !completed AND due <= "2026-12-15" SORT due ASC LIMIT 50"#,
+    )?;
+    let dataview_task_ms = dv_task_t0.elapsed().as_secs_f64() * 1000.0;
+
+    let dv_group_t0 = Instant::now();
+    let _ = idx.query_dataview(
+        r#"TABLE length(rows) AS count FROM "Projects" GROUP BY status SORT count DESC"#,
+    )?;
+    let dataview_group_by_ms = dv_group_t0.elapsed().as_secs_f64() * 1000.0;
+
     drop(idx);
 
     // 2. Cold persistent SQLite FTS5 store build
@@ -677,6 +705,9 @@ fn run_scale_benchmark(notes: usize) -> Result<BenchVaultReport, Box<dyn std::er
         incremental_10_update_ms,
         fts5_search_p50_ms,
         fts5_search_p95_ms,
+        dataview_table_ms,
+        dataview_task_ms,
+        dataview_group_by_ms,
         peak_rss_mb,
         resolved_links,
         unresolved_links,

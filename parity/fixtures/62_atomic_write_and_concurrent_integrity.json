@@ -1,0 +1,43 @@
+{
+  "files": {
+    "Note.md": "---\ntags: [core]\n---\nstatus:: draft\n- [ ] Initial task 📅 2026-12-20 🔽 #core\n"
+  },
+  "expected_notes": 1,
+  "expected_no_temp_files": true,
+  "server_checks": [
+    {
+      "method": "GET",
+      "path": "/api/note/Note.md",
+      "expected_status": 200,
+      "save_etag_as": "v1"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/note/Note.md",
+      "if_match_from": "v1",
+      "body": "{\"content\":\"---\\ntags: [core]\\n---\\nstatus:: done\\n(owner:: alice)\\n- [ ] Ship atomic 📅 2026-12-12 ⏫ #core\\n\"}",
+      "expected_status": 200,
+      "save_etag_as": "v2"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/note/Note.md",
+      "if_match_from": "v1",
+      "body": "{\"content\":\"stale write\"}",
+      "expected_status": 412
+    },
+    {
+      "method": "POST",
+      "path": "/api/dataview",
+      "body": "{\"query\":\"TASK FROM #core WHERE priority = \\\"high\\\" AND due <= \\\"2026-12-15\\\"\"}",
+      "expected_status": 200,
+      "expected_body_contains": ["Ship atomic"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/search?q=atomic",
+      "expected_status": 200,
+      "expected_body_contains": ["Note.md"]
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "files": {
+    "Source.md": "# Source\nIgnored first paragraph.\n\nTarget paragraph line one\nand line two. ^para-key\n\n- [ ] Critical release task ^task-key\n- [ ] Unrelated task\n\n| Metric | Value |\n| --- | --- |\n| Latency | 0.4ms |\n^tbl-key\n\nIgnored footer.\n",
+    "Viewer.md": "# Viewer\n![[Source#^para-key]]\n\n![[Source#^task-key]]\n\n![[Source#^tbl-key]]\n\n![[Source#^nonexistent]]\n"
+  },
+  "expected_notes": 2,
+  "render_checks": [
+    {
+      "path": "Viewer.md",
+      "expected_html_contains": [
+        "block-embed",
+        "data-block=\"para-key\"",
+        "Target paragraph line one and line two.",
+        "data-block=\"task-key\"",
+        "Critical release task",
+        "data-block=\"tbl-key\"",
+        "<td>0.4ms</td>",
+        "class=\"internal-embed is-unresolved\" data-target=\"Source.md#^nonexistent\""
+      ],
+      "expected_html_not_contains": [
+        "Ignored first paragraph.",
+        "Unrelated task",
+        "Ignored footer."
+      ]
+    }
+  ],
+  "publish_checks": [
+    {
+      "site_title": "Block Embeds",
+      "expected_published_notes": 2,
+      "expected_file_contains": {
+        "Viewer.html": [
+          "block-embed",
+          "Target paragraph line one and line two.",
+          "Critical release task",
+          "<td>0.4ms</td>"
+        ]
+      },
+      "expected_file_not_contains": {
+        "Viewer.html": [
+          "Ignored first paragraph.",
+          "Ignored footer."
+        ]
+      }
+    }
+  ]
+}

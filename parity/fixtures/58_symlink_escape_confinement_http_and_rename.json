@@ -1,0 +1,65 @@
+{
+  "files": {
+    "Inside.md": "# Inside\nNormal vault note.\n"
+  },
+  "expected_notes": 1,
+  "symlink_security_checks": {
+    "outside_secret_content": "OUTSIDE_SECRET_DO_NOT_LEAK_42",
+    "http_checks": [
+      {
+        "method": "GET",
+        "path": "/api/note/evil_link.md",
+        "expected_status": 403
+      },
+      {
+        "method": "GET",
+        "path": "/raw/evil_link.md",
+        "expected_status": 403
+      },
+      {
+        "method": "PUT",
+        "path": "/api/note/evil_link.md",
+        "body": "{\"content\":\"pwned\"}",
+        "expected_status": 403
+      },
+      {
+        "method": "PUT",
+        "path": "/api/note/escape_dir/pwn.md",
+        "body": "{\"content\":\"pwned\"}",
+        "expected_status": 403
+      },
+      {
+        "method": "POST",
+        "path": "/api/note",
+        "body": "{\"path\":\"escape_dir/pwn.md\",\"content\":\"pwned\"}",
+        "expected_status": 403
+      },
+      {
+        "method": "DELETE",
+        "path": "/api/note/evil_link.md",
+        "expected_status": 403
+      },
+      {
+        "method": "GET",
+        "path": "/api/note/dangling.md",
+        "expected_status": 403
+      },
+      {
+        "method": "POST",
+        "path": "/api/rename",
+        "body": "{\"old_path\":\"Inside.md\",\"new_path\":\"escape_dir/moved.md\"}",
+        "expected_status": 403
+      }
+    ],
+    "rename_checks": [
+      {
+        "old_path": "Inside.md",
+        "new_path": "escape_dir/moved.md"
+      },
+      {
+        "old_path": "evil_link.md",
+        "new_path": "Stolen.md"
+      }
+    ]
+  }
+}

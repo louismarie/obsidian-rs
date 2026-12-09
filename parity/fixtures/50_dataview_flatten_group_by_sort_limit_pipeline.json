@@ -1,0 +1,19 @@
+{
+  "files": {
+    "Tasks/Sprint1.md": "---\nteam: core\ntags: [eng]\nlabels: [rust, sqlite]\npoints: 5\n---\n",
+    "Tasks/Sprint2.md": "---\nteam: core\ntags: [eng]\nlabels: [rust, security]\npoints: 8\n---\n",
+    "Tasks/Sprint3.md": "---\nteam: ui\ntags: [eng]\nlabels: [css, security]\npoints: 3\n---\n"
+  },
+  "expected_notes": 3,
+  "dataview_checks": [
+    {
+      "query": "TABLE WITHOUT ID label, length(rows) AS cnt, sum(rows.points) AS total FROM #eng FLATTEN labels AS label WHERE label != \"css\" GROUP BY label SORT total DESC, label ASC LIMIT 2",
+      "expected_kind": "table",
+      "expected_headers": ["label", "cnt", "total"],
+      "expected_rows": [
+        ["rust", 2, 13],
+        ["security", 2, 11]
+      ]
+    }
+  ]
+}

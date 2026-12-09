@@ -3,6 +3,9 @@ use crate::error::VaultError;
 use crate::graph::LinkResolver;
 use crate::index_vault;
 use crate::parser::{normalize_vault_path, strip_md_extension};
+use crate::templates::{
+    atomic_write_file, resolve_confined_vault_path, validate_safe_vault_rel_path,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -199,31 +202,42 @@ pub fn rename_note_in_vault(
         return Err(VaultError::InvalidVaultDir(root.to_path_buf()));
     }
 
+    // Strictly validate and confine BOTH source and destination inside `vault_root` (blocking
+    // `../`, absolute paths, NUL bytes, dotfiles, and escaping/dangling symlinks) even on dry-run.
+    let (safe_old, old_abs) = resolve_confined_vault_path(root, raw_old_path).map_err(|e| {
+        VaultError::InvalidPath(format!("invalid vault path '{raw_old_path}': {e}"))
+    })?;
+    let (safe_new, new_abs) = resolve_confined_vault_path(root, raw_new_path).map_err(|e| {
+        VaultError::InvalidPath(format!("invalid vault path '{raw_new_path}': {e}"))
+    })?;
+
     let mut files: BTreeMap<String, String> = BTreeMap::new();
     collect_text_and_attachment_files(root, root, &mut files)?;
 
-    let plan = plan_rename_in_memory(&files, raw_old_path, raw_new_path, dry_run)?;
+    let plan = plan_rename_in_memory(&files, &safe_old, &safe_new, dry_run)?;
     if dry_run || plan.report.old_path == plan.report.new_path {
         return Ok(plan.report);
     }
 
-    let old_abs = root.join(&plan.report.old_path);
-    let new_abs = root.join(&plan.report.new_path);
-
-    if let Some(parent) = new_abs.parent() {
-        fs::create_dir_all(parent).map_err(|source| VaultError::Io {
-            path: parent.to_path_buf(),
-            source,
-        })?;
+    // Re-verify confinement of every target file before mutating disk
+    let mut confined_targets: Vec<(String, std::path::PathBuf, String)> =
+        Vec::with_capacity(plan.updated_contents.len());
+    for (rel_path, content) in &plan.updated_contents {
+        let (_, target_abs) = resolve_confined_vault_path(root, rel_path)?;
+        confined_targets.push((rel_path.clone(), target_abs, content.clone()));
     }
 
-    // Write the moved file to its new location first, then remove the old file, then update other files
+    // Write the moved file atomically to its new location first, then remove the old file,
+    // then atomically update all other referencing files.
     if let Some(new_body) = plan.updated_contents.get(&plan.report.new_path) {
-        fs::write(&new_abs, new_body).map_err(|source| VaultError::Io {
-            path: new_abs.clone(),
-            source,
-        })?;
+        atomic_write_file(&new_abs, new_body.as_bytes())?;
     } else {
+        if let Some(parent) = new_abs.parent() {
+            fs::create_dir_all(parent).map_err(|source| VaultError::Io {
+                path: parent.to_path_buf(),
+                source,
+            })?;
+        }
         fs::rename(&old_abs, &new_abs).map_err(|source| VaultError::Io {
             path: old_abs.clone(),
             source,
@@ -237,15 +251,11 @@ pub fn rename_note_in_vault(
         })?;
     }
 
-    for (rel_path, content) in &plan.updated_contents {
+    for (rel_path, target_abs, content) in &confined_targets {
         if rel_path == &plan.report.new_path {
             continue;
         }
-        let target_abs = root.join(rel_path);
-        fs::write(&target_abs, content).map_err(|source| VaultError::Io {
-            path: target_abs,
-            source,
-        })?;
+        atomic_write_file(target_abs, content.as_bytes())?;
     }
 
     Ok(plan.report)
@@ -297,24 +307,8 @@ fn collect_text_and_attachment_files(
 }
 
 fn validate_relative_vault_path(raw: &str) -> Result<String, VaultError> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Err(VaultError::Rename("vault path cannot be empty".into()));
-    }
-    if trimmed.starts_with('/') || trimmed.starts_with('\\') {
-        return Err(VaultError::Rename(format!(
-            "vault path must be relative to vault root: {trimmed}"
-        )));
-    }
-    let norm = normalize_vault_path(trimmed);
-    for seg in norm.split('/') {
-        if seg == ".." || seg == "." || seg.is_empty() {
-            return Err(VaultError::Rename(format!(
-                "invalid vault path segment in '{trimmed}'"
-            )));
-        }
-    }
-    Ok(norm)
+    validate_safe_vault_rel_path(raw)
+        .map_err(|e| VaultError::InvalidPath(format!("invalid vault path '{raw}': {e}")))
 }
 
 fn path_stem(path: &str) -> &str {

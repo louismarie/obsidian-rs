@@ -1,6 +1,7 @@
 use crate::canvas::{is_canvas_path, parse_canvas, CanvasDocument};
+use crate::dataview::DataviewResult;
 use crate::error::VaultError;
-use crate::parser::{normalize_vault_path, parse_note_owned, Note};
+use crate::parser::{normalize_vault_path, parse_note_owned, Note, Task};
 use crate::{build_vault_index_from_vec, VaultIndex};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -55,10 +56,40 @@ pub struct StoredNoteRow {
     pub sha256: String,
     pub title: String,
     pub frontmatter_json: String,
+    pub inline_fields_json: String,
     pub tags: String,
     pub links: String,
     pub tasks: String,
     pub body: String,
+}
+
+/// Indexed frontmatter or inline `key:: value` field row stored in SQLite `note_fields`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredFieldRow {
+    pub note_path: String,
+    pub field_key: String,
+    pub field_value: String,
+    pub source: String,
+}
+
+/// Indexed Obsidian task row (including emoji & inline metadata) stored in SQLite `note_tasks`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredTaskRow {
+    pub note_path: String,
+    pub line: usize,
+    pub status_char: String,
+    pub completed: bool,
+    pub text: String,
+    pub due: Option<String>,
+    pub scheduled: Option<String>,
+    pub start_date: Option<String>,
+    pub created_date: Option<String>,
+    pub completion_date: Option<String>,
+    pub cancelled_date: Option<String>,
+    pub priority: Option<String>,
+    pub recurrence: Option<String>,
+    pub tags: Vec<String>,
+    pub inline_fields_json: String,
 }
 
 /// Persistent incremental SQLite + FTS5 cache for an Obsidian vault.
@@ -233,22 +264,46 @@ impl VaultStore {
             .transaction()
             .map_err(|e| VaultError::Store(format!("failed to begin cold transaction: {e}")))?;
 
-        // Temporarily pause per-row FTS5 trigger and build the inverted index in one optimal pass
-        tx.execute_batch("DROP TRIGGER IF EXISTS notes_ai;")
-            .map_err(|e| VaultError::Store(format!("drop cold trigger failed: {e}")))?;
+        // Temporarily pause per-row FTS5 trigger & secondary indexes and rebuild in one optimal pass
+        tx.execute_batch(
+            "DROP TRIGGER IF EXISTS notes_ai;
+             DROP INDEX IF EXISTS idx_note_fields_path;
+             DROP INDEX IF EXISTS idx_note_fields_kv;
+             DROP INDEX IF EXISTS idx_note_tasks_path;
+             DROP INDEX IF EXISTS idx_note_tasks_due;",
+        )
+        .map_err(|e| VaultError::Store(format!("drop cold trigger/indexes failed: {e}")))?;
 
         {
             let mut insert_stmt = tx
                 .prepare(
-                    "INSERT INTO notes (path, mtime_ns, size_bytes, sha256, title, frontmatter_json, tags, links, tasks, body)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                    "INSERT INTO notes (path, mtime_ns, size_bytes, sha256, title, frontmatter_json, inline_fields_json, tags, links, tasks, body)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 )
                 .map_err(|e| VaultError::Store(format!("prepare cold insert failed: {e}")))?;
+
+            let mut insert_field_stmt = tx
+                .prepare(
+                    "INSERT INTO note_fields (note_path, field_key, field_value, source)
+                     VALUES (?1, ?2, ?3, ?4)",
+                )
+                .map_err(|e| VaultError::Store(format!("prepare cold field insert failed: {e}")))?;
+
+            let mut insert_task_stmt = tx
+                .prepare(
+                    "INSERT INTO note_tasks (
+                        note_path, line, status_char, completed, text,
+                        due, scheduled, start_date, created_date, completion_date, cancelled_date,
+                        priority, recurrence, tags, inline_fields_json
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                )
+                .map_err(|e| VaultError::Store(format!("prepare cold task insert failed: {e}")))?;
 
             for batch in changed_md.chunks(4000) {
                 let prepared = prepare_md_updates(batch, &self.known_notes)?;
                 for upd in prepared {
-                    if let PreparedMdUpdate::Full(row) = upd {
+                    if let PreparedMdUpdate::Full(full) = upd {
+                        let row = full.row;
                         insert_stmt
                             .execute(params![
                                 &row.path,
@@ -257,12 +312,23 @@ impl VaultStore {
                                 &row.sha256,
                                 &row.title,
                                 &row.frontmatter_json,
+                                &row.inline_fields_json,
                                 &row.tags,
                                 &row.links,
                                 &row.tasks,
                                 &row.body,
                             ])
                             .map_err(|e| VaultError::Store(format!("cold insert failed: {e}")))?;
+                        for (k, v, src) in &full.fields {
+                            insert_field_stmt
+                                .execute(params![&row.path, k, v, src])
+                                .map_err(|e| {
+                                    VaultError::Store(format!("cold field insert failed: {e}"))
+                                })?;
+                        }
+                        for t in &full.tasks {
+                            insert_task_row(&mut insert_task_stmt, t)?;
+                        }
                         self.known_notes.insert(
                             row.path,
                             CachedFileMeta {
@@ -320,6 +386,10 @@ impl VaultStore {
 
         tx.execute_batch(
             "INSERT INTO notes_fts(notes_fts) VALUES('rebuild');
+             CREATE INDEX IF NOT EXISTS idx_note_fields_path ON note_fields(note_path);
+             CREATE INDEX IF NOT EXISTS idx_note_fields_kv ON note_fields(field_key, field_value);
+             CREATE INDEX IF NOT EXISTS idx_note_tasks_path ON note_tasks(note_path);
+             CREATE INDEX IF NOT EXISTS idx_note_tasks_due ON note_tasks(completed, due, priority);
              CREATE TRIGGER IF NOT EXISTS notes_ai AFTER INSERT ON notes BEGIN
                  INSERT INTO notes_fts(rowid, path, title, tags, body)
                  VALUES (new.id, new.path, new.title, new.tags, new.body);
@@ -418,20 +488,46 @@ impl VaultStore {
             if !prepared_md.is_empty() {
                 let mut upsert_stmt = tx
                     .prepare_cached(
-                        "INSERT INTO notes (path, mtime_ns, size_bytes, sha256, title, frontmatter_json, tags, links, tasks, body)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                        "INSERT INTO notes (path, mtime_ns, size_bytes, sha256, title, frontmatter_json, inline_fields_json, tags, links, tasks, body)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
                          ON CONFLICT(path) DO UPDATE SET
                              mtime_ns = excluded.mtime_ns,
                              size_bytes = excluded.size_bytes,
                              sha256 = excluded.sha256,
                              title = excluded.title,
                              frontmatter_json = excluded.frontmatter_json,
+                             inline_fields_json = excluded.inline_fields_json,
                              tags = excluded.tags,
                              links = excluded.links,
                              tasks = excluded.tasks,
                              body = excluded.body",
                     )
                     .map_err(|e| VaultError::Store(format!("prepare upsert note failed: {e}")))?;
+
+                let mut del_fields_stmt = tx
+                    .prepare_cached("DELETE FROM note_fields WHERE note_path = ?1")
+                    .map_err(|e| VaultError::Store(format!("prepare delete fields failed: {e}")))?;
+
+                let mut ins_field_stmt = tx
+                    .prepare_cached(
+                        "INSERT INTO note_fields (note_path, field_key, field_value, source)
+                         VALUES (?1, ?2, ?3, ?4)",
+                    )
+                    .map_err(|e| VaultError::Store(format!("prepare insert field failed: {e}")))?;
+
+                let mut del_tasks_stmt = tx
+                    .prepare_cached("DELETE FROM note_tasks WHERE note_path = ?1")
+                    .map_err(|e| VaultError::Store(format!("prepare delete tasks failed: {e}")))?;
+
+                let mut ins_task_stmt = tx
+                    .prepare_cached(
+                        "INSERT INTO note_tasks (
+                            note_path, line, status_char, completed, text,
+                            due, scheduled, start_date, created_date, completion_date, cancelled_date,
+                            priority, recurrence, tags, inline_fields_json
+                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                    )
+                    .map_err(|e| VaultError::Store(format!("prepare insert task failed: {e}")))?;
 
                 let mut touch_stmt = tx
                     .prepare_cached(
@@ -462,7 +558,8 @@ impl VaultStore {
                             );
                             stats.mtime_only_touched += 1;
                         }
-                        PreparedMdUpdate::Full(row) => {
+                        PreparedMdUpdate::Full(full) => {
+                            let row = full.row;
                             upsert_stmt
                                 .execute(params![
                                     &row.path,
@@ -471,6 +568,7 @@ impl VaultStore {
                                     &row.sha256,
                                     &row.title,
                                     &row.frontmatter_json,
+                                    &row.inline_fields_json,
                                     &row.tags,
                                     &row.links,
                                     &row.tasks,
@@ -479,6 +577,22 @@ impl VaultStore {
                                 .map_err(|e| {
                                     VaultError::Store(format!("upsert note failed: {e}"))
                                 })?;
+                            del_fields_stmt.execute(params![&row.path]).map_err(|e| {
+                                VaultError::Store(format!("delete note_fields failed: {e}"))
+                            })?;
+                            for (k, v, src) in &full.fields {
+                                ins_field_stmt
+                                    .execute(params![&row.path, k, v, src])
+                                    .map_err(|e| {
+                                        VaultError::Store(format!("insert note_fields failed: {e}"))
+                                    })?;
+                            }
+                            del_tasks_stmt.execute(params![&row.path]).map_err(|e| {
+                                VaultError::Store(format!("delete note_tasks failed: {e}"))
+                            })?;
+                            for t in &full.tasks {
+                                insert_task_row(&mut ins_task_stmt, t)?;
+                            }
                             stats.changed_paths.push(row.path.clone());
                             self.known_notes.insert(
                                 row.path,
@@ -498,10 +612,22 @@ impl VaultStore {
                 let mut delete_stmt = tx
                     .prepare_cached("DELETE FROM notes WHERE path = ?1")
                     .map_err(|e| VaultError::Store(format!("prepare delete note failed: {e}")))?;
+                let mut del_fields_stmt = tx
+                    .prepare_cached("DELETE FROM note_fields WHERE note_path = ?1")
+                    .map_err(|e| VaultError::Store(format!("prepare delete fields failed: {e}")))?;
+                let mut del_tasks_stmt = tx
+                    .prepare_cached("DELETE FROM note_tasks WHERE note_path = ?1")
+                    .map_err(|e| VaultError::Store(format!("prepare delete tasks failed: {e}")))?;
                 for path in deleted_md {
                     delete_stmt
                         .execute(params![&path])
                         .map_err(|e| VaultError::Store(format!("delete note failed: {e}")))?;
+                    del_fields_stmt
+                        .execute(params![&path])
+                        .map_err(|e| VaultError::Store(format!("delete fields failed: {e}")))?;
+                    del_tasks_stmt
+                        .execute(params![&path])
+                        .map_err(|e| VaultError::Store(format!("delete tasks failed: {e}")))?;
                     self.known_notes.remove(&path);
                     stats.deleted_paths.push(path);
                     stats.deleted += 1;
@@ -688,7 +814,7 @@ impl VaultStore {
         let mut stmt = self
             .conn
             .prepare_cached(
-                "SELECT path, mtime_ns, size_bytes, sha256, title, frontmatter_json, tags, links, tasks, body
+                "SELECT path, mtime_ns, size_bytes, sha256, title, frontmatter_json, inline_fields_json, tags, links, tasks, body
                  FROM notes WHERE path = ?1",
             )
             .map_err(|e| VaultError::Store(format!("prepare get_stored_note failed: {e}")))?;
@@ -702,14 +828,114 @@ impl VaultStore {
                 sha256: row.get(3)?,
                 title: row.get(4)?,
                 frontmatter_json: row.get(5)?,
-                tags: row.get(6)?,
-                links: row.get(7)?,
-                tasks: row.get(8)?,
-                body: row.get(9)?,
+                inline_fields_json: row.get(6)?,
+                tags: row.get(7)?,
+                links: row.get(8)?,
+                tasks: row.get(9)?,
+                body: row.get(10)?,
             })
         })
         .optional()
         .map_err(|e| VaultError::Store(format!("get_stored_note failed: {e}")))
+    }
+
+    /// Query indexed frontmatter & inline `key:: value` fields directly from SQLite `note_fields`.
+    pub fn query_fields(
+        &self,
+        key: Option<&str>,
+        value: Option<&str>,
+    ) -> Result<Vec<StoredFieldRow>, VaultError> {
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                "SELECT note_path, field_key, field_value, source
+                 FROM note_fields
+                 WHERE (?1 IS NULL OR lower(field_key) = lower(?1))
+                   AND (?2 IS NULL OR field_value = ?2)
+                 ORDER BY note_path ASC, field_key ASC, source ASC, field_value ASC",
+            )
+            .map_err(|e| VaultError::Store(format!("prepare query_fields failed: {e}")))?;
+
+        let rows = stmt
+            .query_map(params![key, value], |row| {
+                Ok(StoredFieldRow {
+                    note_path: row.get(0)?,
+                    field_key: row.get(1)?,
+                    field_value: row.get(2)?,
+                    source: row.get(3)?,
+                })
+            })
+            .map_err(|e| VaultError::Store(format!("query_fields failed: {e}")))?;
+
+        let mut out = Vec::new();
+        for item in rows {
+            out.push(item.map_err(|e| VaultError::Store(format!("field row decode failed: {e}")))?);
+        }
+        Ok(out)
+    }
+
+    /// Query indexed Obsidian Tasks (including emoji due/priority/recurrence metadata) directly from SQLite `note_tasks`.
+    pub fn query_tasks(
+        &self,
+        completed: Option<bool>,
+        priority: Option<&str>,
+        max_due: Option<&str>,
+    ) -> Result<Vec<StoredTaskRow>, VaultError> {
+        let completed_int = completed.map(|b| if b { 1i64 } else { 0i64 });
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                "SELECT note_path, line, status_char, completed, text,
+                        due, scheduled, start_date, created_date, completion_date, cancelled_date,
+                        priority, recurrence, tags, inline_fields_json
+                 FROM note_tasks
+                 WHERE (?1 IS NULL OR completed = ?1)
+                   AND (?2 IS NULL OR lower(priority) = lower(?2))
+                   AND (?3 IS NULL OR (due IS NOT NULL AND due <= ?3))
+                 ORDER BY COALESCE(due, '9999-99-99') ASC, note_path ASC, line ASC",
+            )
+            .map_err(|e| VaultError::Store(format!("prepare query_tasks failed: {e}")))?;
+
+        let rows = stmt
+            .query_map(params![completed_int, priority, max_due], |row| {
+                let line_i64: i64 = row.get(1)?;
+                let comp_i64: i64 = row.get(3)?;
+                let tags_str: String = row.get(13)?;
+                Ok(StoredTaskRow {
+                    note_path: row.get(0)?,
+                    line: line_i64.max(0) as usize,
+                    status_char: row.get(2)?,
+                    completed: comp_i64 != 0,
+                    text: row.get(4)?,
+                    due: row.get(5)?,
+                    scheduled: row.get(6)?,
+                    start_date: row.get(7)?,
+                    created_date: row.get(8)?,
+                    completion_date: row.get(9)?,
+                    cancelled_date: row.get(10)?,
+                    priority: row.get(11)?,
+                    recurrence: row.get(12)?,
+                    tags: tags_str
+                        .split_whitespace()
+                        .filter(|s| !s.is_empty())
+                        .map(ToString::to_string)
+                        .collect(),
+                    inline_fields_json: row.get(14)?,
+                })
+            })
+            .map_err(|e| VaultError::Store(format!("query_tasks failed: {e}")))?;
+
+        let mut out = Vec::new();
+        for item in rows {
+            out.push(item.map_err(|e| VaultError::Store(format!("task row decode failed: {e}")))?);
+        }
+        Ok(out)
+    }
+
+    /// Execute a Dataview DQL query against the SQLite-backed vault index.
+    pub fn execute_dataview(&self, query: &str) -> Result<DataviewResult, VaultError> {
+        let idx = self.load_vault_index()?;
+        idx.query_dataview(query)
     }
 
     /// Verify FTS5 internal index consistency (used in tests and diagnostics).
@@ -727,15 +953,16 @@ impl VaultStore {
     pub fn load_vault_index(&self) -> Result<VaultIndex, VaultError> {
         let mut stmt = self
             .conn
-            .prepare("SELECT path, body FROM notes ORDER BY path ASC")
+            .prepare("SELECT path, mtime_ns, body FROM notes ORDER BY path ASC")
             .map_err(|e| VaultError::Store(format!("prepare load notes failed: {e}")))?;
 
-        let mut raw_notes: Vec<(String, String)> = Vec::with_capacity(self.known_notes.len());
+        let mut raw_notes: Vec<(String, i64, String)> = Vec::with_capacity(self.known_notes.len());
         let rows = stmt
             .query_map([], |row| {
                 let p: String = row.get(0)?;
-                let b: String = row.get(1)?;
-                Ok((p, b))
+                let mtime_ns: i64 = row.get(1)?;
+                let b: String = row.get(2)?;
+                Ok((p, mtime_ns, b))
             })
             .map_err(|e| VaultError::Store(format!("query notes failed: {e}")))?;
 
@@ -751,14 +978,18 @@ impl VaultStore {
         let parsed_notes: Vec<Note> = if raw_notes.len() < 128 || worker_count <= 1 {
             raw_notes
                 .into_iter()
-                .map(|(p, b)| parse_note_owned(&p, b))
+                .map(|(p, mtime_ns, b)| {
+                    let mut n = parse_note_owned(&p, b);
+                    n.mtime_ns = mtime_ns;
+                    n
+                })
                 .collect()
         } else {
             let chunk_size = raw_notes.len().div_ceil(worker_count);
-            let mut slices: Vec<Vec<(String, String)>> = Vec::with_capacity(worker_count);
+            let mut slices: Vec<Vec<(String, i64, String)>> = Vec::with_capacity(worker_count);
             let mut iter = raw_notes.into_iter();
             loop {
-                let chunk: Vec<(String, String)> = iter.by_ref().take(chunk_size).collect();
+                let chunk: Vec<(String, i64, String)> = iter.by_ref().take(chunk_size).collect();
                 if chunk.is_empty() {
                     break;
                 }
@@ -771,7 +1002,11 @@ impl VaultStore {
                     handles.push(scope.spawn(move || -> Vec<Note> {
                         chunk
                             .into_iter()
-                            .map(|(p, b)| parse_note_owned(&p, b))
+                            .map(|(p, mtime_ns, b)| {
+                                let mut n = parse_note_owned(&p, b);
+                                n.mtime_ns = mtime_ns;
+                                n
+                            })
                             .collect()
                     }));
                 }
@@ -845,11 +1080,41 @@ fn init_schema(conn: &Connection) -> Result<(), VaultError> {
             sha256 TEXT NOT NULL,
             title TEXT NOT NULL,
             frontmatter_json TEXT NOT NULL,
+            inline_fields_json TEXT NOT NULL DEFAULT '{}',
             tags TEXT NOT NULL,
             links TEXT NOT NULL,
             tasks TEXT NOT NULL,
             body TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS note_fields (
+            note_path TEXT NOT NULL,
+            field_key TEXT NOT NULL,
+            field_value TEXT NOT NULL,
+            source TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_note_fields_path ON note_fields(note_path);
+        CREATE INDEX IF NOT EXISTS idx_note_fields_kv ON note_fields(field_key, field_value);
+
+        CREATE TABLE IF NOT EXISTS note_tasks (
+            note_path TEXT NOT NULL,
+            line INTEGER NOT NULL,
+            status_char TEXT NOT NULL,
+            completed INTEGER NOT NULL,
+            text TEXT NOT NULL,
+            due TEXT,
+            scheduled TEXT,
+            start_date TEXT,
+            created_date TEXT,
+            completion_date TEXT,
+            cancelled_date TEXT,
+            priority TEXT,
+            recurrence TEXT,
+            tags TEXT NOT NULL,
+            inline_fields_json TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_note_tasks_path ON note_tasks(note_path);
+        CREATE INDEX IF NOT EXISTS idx_note_tasks_due ON note_tasks(completed, due, priority);
 
         CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
             path,
@@ -886,9 +1151,32 @@ fn init_schema(conn: &Connection) -> Result<(), VaultError> {
             canvas_json TEXT NOT NULL
         );
 
-        INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', '1');",
+        INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '2');",
     )
-    .map_err(|e| VaultError::Store(format!("failed to initialize SQLite FTS5 schema: {e}")))
+    .map_err(|e| VaultError::Store(format!("failed to initialize SQLite FTS5 schema: {e}")))?;
+
+    // Migrate older v1 databases cleanly if `inline_fields_json` column was missing
+    let has_inline_col: bool = conn
+        .prepare("PRAGMA table_info(notes)")
+        .and_then(|mut s| {
+            let mut found = false;
+            let rows = s.query_map([], |r| r.get::<_, String>(1))?;
+            for name in rows.flatten() {
+                if name == "inline_fields_json" {
+                    found = true;
+                }
+            }
+            Ok(found)
+        })
+        .unwrap_or(true);
+    if !has_inline_col {
+        conn.execute(
+            "ALTER TABLE notes ADD COLUMN inline_fields_json TEXT NOT NULL DEFAULT '{}'",
+            [],
+        )
+        .map_err(|e| VaultError::Store(format!("failed to migrate notes schema: {e}")))?;
+    }
+    Ok(())
 }
 
 fn load_known_notes(conn: &Connection) -> Result<HashMap<String, CachedFileMeta>, VaultError> {
@@ -1162,6 +1450,12 @@ fn collect_attachments_only(
     Ok(())
 }
 
+struct PreparedFullNote {
+    row: StoredNoteRow,
+    fields: Vec<(String, String, &'static str)>,
+    tasks: Vec<Task>,
+}
+
 enum PreparedMdUpdate {
     TouchOnly {
         path: String,
@@ -1169,7 +1463,32 @@ enum PreparedMdUpdate {
         size_bytes: u64,
         sha256: String,
     },
-    Full(StoredNoteRow),
+    Full(Box<PreparedFullNote>),
+}
+
+fn insert_task_row(stmt: &mut rusqlite::Statement<'_>, task: &Task) -> Result<(), VaultError> {
+    let tags_str = task.tags.join(" ");
+    let inline_json = serde_json::to_string(&task.inline_fields)
+        .map_err(|e| VaultError::Store(format!("serialize task inline fields failed: {e}")))?;
+    stmt.execute(params![
+        &task.path,
+        task.line as i64,
+        task.status_char.to_string(),
+        if task.completed { 1i64 } else { 0i64 },
+        &task.text,
+        task.due.as_deref(),
+        task.scheduled.as_deref(),
+        task.start.as_deref(),
+        task.created.as_deref(),
+        task.completion.as_deref(),
+        task.cancelled.as_deref(),
+        task.priority.as_deref(),
+        task.recurrence.as_deref(),
+        &tags_str,
+        &inline_json,
+    ])
+    .map_err(|e| VaultError::Store(format!("insert note_tasks row failed: {e}")))?;
+    Ok(())
 }
 
 enum PreparedCanvasUpdate {
@@ -1216,24 +1535,39 @@ fn prepare_single_md(
 
     let frontmatter_json = serde_json::to_string(&note.frontmatter)
         .map_err(|e| VaultError::Store(format!("serialize frontmatter failed: {e}")))?;
+    let inline_fields_json = serde_json::to_string(&note.inline_fields)
+        .map_err(|e| VaultError::Store(format!("serialize inline_fields failed: {e}")))?;
     let tags = note.tags.iter().cloned().collect::<Vec<_>>().join(" ");
     let links = serde_json::to_string(&note.links)
         .map_err(|e| VaultError::Store(format!("serialize links failed: {e}")))?;
     let tasks = serde_json::to_string(&note.tasks)
         .map_err(|e| VaultError::Store(format!("serialize tasks failed: {e}")))?;
 
-    Ok(PreparedMdUpdate::Full(StoredNoteRow {
-        path: note.path,
-        mtime_ns: entry.mtime_ns,
-        size_bytes: entry.size_bytes,
-        sha256,
-        title,
-        frontmatter_json,
-        tags,
-        links,
-        tasks,
-        body: note.content,
-    }))
+    let mut fields = Vec::with_capacity(note.frontmatter.len() + note.inline_fields.len());
+    for (k, v) in &note.frontmatter {
+        fields.push((k.clone(), v.display_string(), "frontmatter"));
+    }
+    for (k, v) in &note.inline_fields {
+        fields.push((k.clone(), v.display_string(), "inline"));
+    }
+
+    Ok(PreparedMdUpdate::Full(Box::new(PreparedFullNote {
+        row: StoredNoteRow {
+            path: note.path,
+            mtime_ns: entry.mtime_ns,
+            size_bytes: entry.size_bytes,
+            sha256,
+            title,
+            frontmatter_json,
+            inline_fields_json,
+            tags,
+            links,
+            tasks,
+            body: note.content,
+        },
+        fields,
+        tasks: note.tasks,
+    })))
 }
 
 fn prepare_md_updates(

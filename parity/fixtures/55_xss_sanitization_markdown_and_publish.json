@@ -1,0 +1,66 @@
+{
+  "files": {
+    "Attack.md": "# Security Test\nRaw: <script>alert(1)</script> and <iframe src=\"https://evil.test\"></iframe> and <object data=\"x\"></object> and <img src=x onerror=alert(1)>.\nLinks: [js](javascript:alert(1)) [obf](java&#x09;script:alert(1)) [vbs](vbscript:msgbox(1)) [data](data:text/html,<script>alert(1)</script>) [ok](https://example.com/safe).\nImage: ![evil](javascript:alert(2)).\n\n```dataview\nTABLE WITHOUT ID link(\"javascript:alert(3)\", \"ClickMe\") AS Link\n```\n"
+  },
+  "expected_notes": 1,
+  "render_checks": [
+    {
+      "path": "Attack.md",
+      "expected_html_contains": [
+        "href=\"https://example.com/safe\"",
+        "ClickMe"
+      ],
+      "expected_html_not_contains": [
+        "<script>alert(1)</script>",
+        "<iframe",
+        "<object",
+        "<img src=x onerror",
+        "href=\"javascript:",
+        "href=\"vbscript:",
+        "href=\"data:text/html",
+        "src=\"javascript:"
+      ]
+    }
+  ],
+  "publish_checks": [
+    {
+      "site_title": "XSS Safe Site",
+      "expected_published_notes": 1,
+      "expected_file_contains": {
+        "Attack.html": [
+          "https://example.com/safe",
+          "ClickMe"
+        ]
+      },
+      "expected_file_not_contains": {
+        "Attack.html": [
+          "<script>alert(1)</script>",
+          "<iframe",
+          "<object",
+          "href=\"javascript:",
+          "href=\"vbscript:",
+          "href=\"data:text/html"
+        ]
+      }
+    }
+  ],
+  "sanitize_html_checks": [
+    {
+      "input": "<div onclick=\"alert(1)\"><ScRiPt>evil()</ScRiPt><iframe src=\"x\">y</iframe><object data=\"z\">w</object><a href=\"javascript:alert(1)\">Bad</a><a href=\"vbscript:x\">V</a><a href=\"data:text/html,hi\">D</a><img src=\"x\" onerror=\"boom()\"><a href=\"https://ok.test\">Good</a></div>",
+      "expected_not_contains": [
+        "<script",
+        "<iframe",
+        "<object",
+        "onclick",
+        "onerror",
+        "javascript:",
+        "vbscript:",
+        "data:text/html"
+      ],
+      "expected_contains": [
+        "href=\"https://ok.test\"",
+        "Good"
+      ]
+    }
+  ]
+}

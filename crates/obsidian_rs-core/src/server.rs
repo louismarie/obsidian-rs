@@ -1,11 +1,11 @@
 use crate::error::VaultError;
-use crate::parser::{normalize_vault_path, LinkKind};
+use crate::parser::LinkKind;
 use crate::rename::rename_note_in_vault;
 use crate::render::{render_dataview_to_html, render_note_to_html, RenderOptions};
 use crate::store::{sha256_hex, VaultStore};
 use crate::templates::{
     atomic_write_file, current_utc_ymdhms, ensure_markdown_ext, expand_template, parse_hm_time,
-    parse_iso_date, validate_safe_vault_rel_path, TemplateContext,
+    parse_iso_date, resolve_confined_vault_path, validate_safe_vault_rel_path, TemplateContext,
 };
 use crate::VaultIndex;
 use serde::{Deserialize, Serialize};
@@ -22,6 +22,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const EMBEDDED_UI_HTML: &str = include_str!("ui.html");
 const MAX_REQUEST_BODY_BYTES: usize = 2 * 1024 * 1024;
+const MAX_HEADER_COUNT: usize = 128;
+const MAX_HEADER_LINE_BYTES: usize = 16 * 1024;
 const SSE_CHANNEL_CAPACITY: usize = 64;
 
 /// Configuration for the local `obsidian-rs serve` HTTP web app & JSON API server.
@@ -484,12 +486,17 @@ fn read_http_request(stream: &TcpStream) -> Result<Option<HttpRequest>, HttpResp
         return Ok(None);
     }
 
+    if request_line.len() > MAX_HEADER_LINE_BYTES {
+        return Err(HttpResponse::error_json(400, "request line too long"));
+    }
+
     let mut parts = request_line.split_whitespace();
     let method = parts.next().unwrap_or("").to_uppercase();
     let raw_target = parts.next().unwrap_or("/");
 
     let mut content_length = 0usize;
     let mut headers = BTreeMap::new();
+    let mut header_count = 0usize;
     loop {
         let mut header_line = String::new();
         let read_n = reader
@@ -498,16 +505,34 @@ fn read_http_request(stream: &TcpStream) -> Result<Option<HttpRequest>, HttpResp
         if read_n == 0 {
             break;
         }
+        if header_line.len() > MAX_HEADER_LINE_BYTES {
+            return Err(HttpResponse::error_json(400, "header line too long"));
+        }
         let trimmed = header_line.trim();
         if trimmed.is_empty() {
             break;
+        }
+        header_count += 1;
+        if header_count > MAX_HEADER_COUNT {
+            return Err(HttpResponse::error_json(400, "too many headers"));
         }
         if let Some((k, v)) = trimmed.split_once(':') {
             let key_lower = k.trim().to_ascii_lowercase();
             let val_trimmed = v.trim().to_string();
             if key_lower == "content-length" {
-                if let Ok(len) = val_trimmed.parse::<usize>() {
-                    content_length = len;
+                match val_trimmed.parse::<u128>() {
+                    Ok(len) if len > MAX_REQUEST_BODY_BYTES as u128 => {
+                        return Err(HttpResponse::error_json(413, "request body too large"));
+                    }
+                    Ok(len) => {
+                        content_length = len as usize;
+                    }
+                    Err(_) => {
+                        return Err(HttpResponse::error_json(
+                            400,
+                            "invalid Content-Length header",
+                        ));
+                    }
                 }
             }
             headers.insert(key_lower, val_trimmed);
@@ -529,6 +554,9 @@ fn read_http_request(stream: &TcpStream) -> Result<Option<HttpRequest>, HttpResp
         Some((p, q)) => (p, Some(q)),
         None => (raw_target, None),
     };
+    if raw_path.contains('\0') || raw_path.to_ascii_lowercase().contains("%00") {
+        return Err(HttpResponse::error_json(400, "NUL byte forbidden in path"));
+    }
     let path = percent_decode(raw_path);
     let query = raw_query.map(parse_query_string).unwrap_or_default();
 
@@ -547,7 +575,7 @@ fn write_http_response(stream: &mut TcpStream, resp: &HttpResponse) -> Result<()
         extra.push_str(&format!("{k}: {v}\r\n"));
     }
     let header = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, If-Match, If-None-Match\r\nAccess-Control-Expose-Headers: ETag\r\nCache-Control: no-cache\r\n{}Connection: close\r\n\r\n",
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nX-Content-Type-Options: nosniff\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, If-Match, If-None-Match\r\nAccess-Control-Expose-Headers: ETag\r\nCache-Control: no-cache\r\n{}Connection: close\r\n\r\n",
         resp.status,
         resp.reason,
         resp.content_type,
@@ -566,7 +594,13 @@ fn route_request(req: &HttpRequest, state: &SharedState) -> HttpResponse {
 
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/") | ("GET", "/index.html") => HttpResponse::html(200, EMBEDDED_UI_HTML),
-        ("GET", p) if p.starts_with("/note/") => HttpResponse::html(200, EMBEDDED_UI_HTML),
+        ("GET", p) if p.starts_with("/note/") => {
+            let rel = p.strip_prefix("/note/").unwrap_or("");
+            if !rel.is_empty() && validate_safe_vault_rel_path(rel).is_err() {
+                return HttpResponse::error_json(403, "forbidden note path");
+            }
+            HttpResponse::html(200, EMBEDDED_UI_HTML)
+        }
         ("GET", "/api/health") => handle_health(state),
         ("GET", "/api/notes") => handle_list_notes(state),
         ("POST", "/api/note") => handle_create_note(req, state),
@@ -588,7 +622,7 @@ fn route_request(req: &HttpRequest, state: &SharedState) -> HttpResponse {
         }
         ("GET", "/api/search") => handle_search(req, state),
         ("GET", "/api/graph") => handle_graph(state),
-        ("POST", "/api/dataview") => handle_dataview(req, state),
+        ("GET", "/api/dataview") | ("POST", "/api/dataview") => handle_dataview(req, state),
         ("POST", "/api/rename") => handle_rename(req, state),
         ("POST", "/api/refresh") => handle_refresh(state),
         ("GET", p) if p.starts_with("/raw/") => {
@@ -692,7 +726,18 @@ fn handle_list_notes(state: &SharedState) -> HttpResponse {
 }
 
 fn handle_get_note(raw_path: &str, state: &SharedState) -> HttpResponse {
-    let norm = normalize_vault_path(raw_path);
+    let (norm, _) = match resolve_confined_vault_path(&state.vault_root, raw_path) {
+        Ok(v) => v,
+        Err(err) => return HttpResponse::error_json(403, &err.to_string()),
+    };
+    // Also check `.md` variant for escaping symlinks when extension is omitted
+    if !norm.to_lowercase().ends_with(".md") && !norm.to_lowercase().ends_with(".canvas") {
+        let with_md = format!("{norm}.md");
+        if let Err(err) = resolve_confined_vault_path(&state.vault_root, &with_md) {
+            return HttpResponse::error_json(403, &err.to_string());
+        }
+    }
+
     let Ok(idx) = state.index.read() else {
         return HttpResponse::error_json(500, "index lock error");
     };
@@ -798,6 +843,10 @@ fn handle_put_note(raw_path: &str, req: &HttpRequest, state: &SharedState) -> Ht
         Ok(p) => ensure_markdown_ext(&p),
         Err(err) => return HttpResponse::error_json(403, &err.to_string()),
     };
+    let (safe_rel, abs_path) = match resolve_confined_vault_path(&state.vault_root, &safe_rel) {
+        Ok(v) => v,
+        Err(err) => return HttpResponse::error_json(403, &err.to_string()),
+    };
 
     let body_str = String::from_utf8_lossy(&req.body);
     let (new_content, body_etag) =
@@ -822,7 +871,12 @@ fn handle_put_note(raw_path: &str, req: &HttpRequest, state: &SharedState) -> Ht
         .or_else(|| body_etag.map(|v| clean_etag(&v)))
         .filter(|s| !s.is_empty());
 
-    let abs_path = state.vault_root.join(&safe_rel);
+    let if_none_match = req
+        .headers
+        .get("if-none-match")
+        .map(|v| clean_etag(v))
+        .filter(|s| !s.is_empty());
+
     let existed = abs_path.is_file();
 
     if existed {
@@ -831,12 +885,25 @@ fn handle_put_note(raw_path: &str, req: &HttpRequest, state: &SharedState) -> Ht
             Err(e) => return HttpResponse::error_json(500, &format!("failed to read note: {e}")),
         };
         let current_etag = sha256_hex(&existing_bytes);
+        if if_none_match.as_deref() == Some("*")
+            || if_none_match.as_deref() == Some(current_etag.as_str())
+        {
+            return HttpResponse::json(
+                412,
+                &serde_json::json!({
+                    "error": "precondition failed: note already exists (If-None-Match)",
+                    "path": safe_rel,
+                    "current_etag": current_etag,
+                }),
+            )
+            .with_etag(&current_etag);
+        }
         if let Some(exp) = &expected_etag {
             if exp != "*" && exp != &current_etag {
                 return HttpResponse::json(
-                    409,
+                    412,
                     &serde_json::json!({
-                        "error": "conflict: note was modified concurrently (ETag mismatch)",
+                        "error": "precondition failed: note was modified concurrently (ETag mismatch)",
                         "path": safe_rel,
                         "current_etag": current_etag,
                         "expected_etag": exp,
@@ -844,6 +911,17 @@ fn handle_put_note(raw_path: &str, req: &HttpRequest, state: &SharedState) -> Ht
                 )
                 .with_etag(&current_etag);
             }
+        }
+    } else if let Some(exp) = &expected_etag {
+        if exp != "*" {
+            return HttpResponse::json(
+                412,
+                &serde_json::json!({
+                    "error": "precondition failed: target note does not exist for If-Match",
+                    "path": safe_rel,
+                    "expected_etag": exp,
+                }),
+            );
         }
     }
 
@@ -941,8 +1019,10 @@ fn handle_create_note(req: &HttpRequest, state: &SharedState) -> HttpResponse {
         Ok(p) => ensure_markdown_ext(&p),
         Err(err) => return HttpResponse::error_json(403, &err.to_string()),
     };
-
-    let abs_path = state.vault_root.join(&safe_rel);
+    let (safe_rel, abs_path) = match resolve_confined_vault_path(&state.vault_root, &safe_rel) {
+        Ok(v) => v,
+        Err(err) => return HttpResponse::error_json(403, &err.to_string()),
+    };
     if abs_path.exists() {
         return HttpResponse::json(
             409,
@@ -954,11 +1034,10 @@ fn handle_create_note(req: &HttpRequest, state: &SharedState) -> HttpResponse {
     }
 
     let raw_template = if let Some(tpl_raw) = &parsed.template {
-        let tpl_safe = match validate_safe_vault_rel_path(tpl_raw) {
-            Ok(p) => p,
+        let (tpl_safe, tpl_abs) = match resolve_confined_vault_path(&state.vault_root, tpl_raw) {
+            Ok(v) => v,
             Err(err) => return HttpResponse::error_json(403, &err.to_string()),
         };
-        let tpl_abs = state.vault_root.join(&tpl_safe);
         if !tpl_abs.is_file() {
             return HttpResponse::error_json(404, &format!("template not found: {tpl_safe}"));
         }
@@ -1080,8 +1159,10 @@ fn handle_delete_note(raw_path: &str, req: &HttpRequest, state: &SharedState) ->
         Ok(p) => ensure_markdown_ext(&p),
         Err(err) => return HttpResponse::error_json(403, &err.to_string()),
     };
-
-    let abs_path = state.vault_root.join(&safe_rel);
+    let (safe_rel, abs_path) = match resolve_confined_vault_path(&state.vault_root, &safe_rel) {
+        Ok(v) => v,
+        Err(err) => return HttpResponse::error_json(403, &err.to_string()),
+    };
     if !abs_path.is_file() {
         return HttpResponse::error_json(404, &format!("note not found: {safe_rel}"));
     }
@@ -1098,9 +1179,9 @@ fn handle_delete_note(raw_path: &str, req: &HttpRequest, state: &SharedState) ->
             let current_etag = sha256_hex(&existing_bytes);
             if exp != current_etag {
                 return HttpResponse::json(
-                    409,
+                    412,
                     &serde_json::json!({
-                        "error": "conflict: note modified concurrently before delete",
+                        "error": "precondition failed: note modified concurrently before delete",
                         "path": safe_rel,
                         "current_etag": current_etag,
                         "expected_etag": exp,
@@ -1373,10 +1454,18 @@ struct DataviewReqBody {
 }
 
 fn handle_dataview(req: &HttpRequest, state: &SharedState) -> HttpResponse {
-    let body_str = String::from_utf8_lossy(&req.body);
-    let query = match serde_json::from_str::<DataviewReqBody>(&body_str) {
-        Ok(parsed) => parsed.query,
-        Err(_) => body_str.trim().to_string(),
+    let query = if req.method == "GET" {
+        req.query
+            .get("q")
+            .or_else(|| req.query.get("query"))
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default()
+    } else {
+        let body_str = String::from_utf8_lossy(&req.body);
+        match serde_json::from_str::<DataviewReqBody>(&body_str) {
+            Ok(parsed) => parsed.query,
+            Err(_) => body_str.trim().to_string(),
+        }
     };
     if query.is_empty() {
         return HttpResponse::error_json(400, "empty dataview query");
@@ -1444,6 +1533,7 @@ fn handle_rename(req: &HttpRequest, state: &SharedState) -> HttpResponse {
             }
             HttpResponse::json(200, &report)
         }
+        Err(err @ VaultError::InvalidPath(_)) => HttpResponse::error_json(403, &err.to_string()),
         Err(err) => HttpResponse::error_json(400, &err.to_string()),
     }
 }
@@ -1470,21 +1560,14 @@ fn handle_refresh(state: &SharedState) -> HttpResponse {
 }
 
 fn handle_raw_file(rel: &str, state: &SharedState) -> HttpResponse {
-    let norm = normalize_vault_path(rel);
-    if norm.is_empty() || norm.split('/').any(|s| s == ".." || s.starts_with('.')) {
-        return HttpResponse::error_json(403, "forbidden path");
-    }
-    let candidate = state.vault_root.join(&norm);
-    let (Ok(canon_root), Ok(canon_file)) = (
-        fs::canonicalize(&state.vault_root),
-        fs::canonicalize(&candidate),
-    ) else {
-        return HttpResponse::error_json(404, "file not found");
+    let (norm, candidate) = match resolve_confined_vault_path(&state.vault_root, rel) {
+        Ok(v) => v,
+        Err(_) => return HttpResponse::error_json(403, "forbidden path"),
     };
-    if !canon_file.starts_with(&canon_root) || !canon_file.is_file() {
-        return HttpResponse::error_json(403, "forbidden path");
+    if !candidate.is_file() {
+        return HttpResponse::error_json(404, "file not found");
     }
-    match fs::read(&canon_file) {
+    match fs::read(&candidate) {
         Ok(bytes) => HttpResponse::bytes(200, guess_mime(&norm), bytes),
         Err(_) => HttpResponse::error_json(404, "file unreadable"),
     }

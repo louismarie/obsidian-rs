@@ -1,0 +1,61 @@
+{
+  "files": {
+    "Doc.md": "# Doc\nInitial body.\n"
+  },
+  "expected_notes": 1,
+  "server_checks": [
+    {
+      "method": "GET",
+      "path": "/api/note/Doc.md",
+      "expected_status": 200,
+      "save_etag_as": "v1"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/note/Doc.md",
+      "headers": {
+        "If-None-Match": "*"
+      },
+      "body": "{\"content\":\"should fail because exists\"}",
+      "expected_status": 412,
+      "expected_body_contains": ["precondition failed"]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/note/Doc.md",
+      "if_match_from": "v1",
+      "body": "{\"content\":\"# Doc\\nV2 body.\\n\"}",
+      "expected_status": 200,
+      "save_etag_as": "v2"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/note/Doc.md",
+      "if_match_from": "v1",
+      "body": "{\"content\":\"stale overwrite\"}",
+      "expected_status": 412,
+      "expected_headers_present": ["etag"],
+      "expected_body_contains": ["precondition failed", "current_etag", "expected_etag"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/note/Doc.md",
+      "if_match_from": "v1",
+      "expected_status": 412
+    },
+    {
+      "method": "PUT",
+      "path": "/api/note/Big.md",
+      "body_repeat_bytes": 2200000,
+      "expected_status": 413,
+      "expected_body_contains": ["too large"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/note/Doc.md",
+      "expected_status": 200,
+      "expected_body_contains": ["V2 body."],
+      "expected_body_not_contains": ["stale overwrite"]
+    }
+  ]
+}

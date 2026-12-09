@@ -47,19 +47,19 @@ pub use rename::{
     RenameReport,
 };
 pub use render::{
-    escape_html, render_dataview_to_html, render_dataview_to_html_with_opts, render_note_to_html,
-    RenderOptions,
+    escape_html, is_safe_url, render_dataview_to_html, render_dataview_to_html_with_opts,
+    render_note_to_html, sanitize_html, RenderOptions,
 };
 pub use search::{execute_search, parse_search_query, SearchExpr, SearchHit};
 pub use server::{start_server, ServerConfig, ServerHandle};
 pub use store::{
-    sanitize_fts_query, sha256_hex, FtsSearchHit, RefreshStats, StoredNoteRow, VaultStore,
-    DEFAULT_INDEX_DB_NAME,
+    sanitize_fts_query, sha256_hex, FtsSearchHit, RefreshStats, StoredFieldRow, StoredNoteRow,
+    StoredTaskRow, VaultStore, DEFAULT_INDEX_DB_NAME,
 };
 pub use templates::{
     atomic_write_file, create_or_open_daily_note, ensure_markdown_ext, expand_template,
-    parse_hm_time, parse_iso_date, validate_safe_vault_rel_path, DailyNoteConfig, DailyNoteResult,
-    TemplateContext, DEFAULT_DAILY_TEMPLATE,
+    parse_hm_time, parse_iso_date, resolve_confined_vault_path, validate_safe_vault_rel_path,
+    DailyNoteConfig, DailyNoteResult, TemplateContext, DEFAULT_DAILY_TEMPLATE,
 };
 pub use yaml::{parse_frontmatter, parse_yaml_document, YamlValue};
 
