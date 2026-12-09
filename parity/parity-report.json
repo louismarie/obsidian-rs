@@ -1,0 +1,24 @@
+{
+  "repo": "obsidian-rs",
+  "upstream": "Obsidian (Electron / Markdown Vault Format)",
+  "passed": 2,
+  "total": 2,
+  "pass_rate_pct": 100.0,
+  "live_oracle": false,
+  "cases": [
+    {
+      "id": "01_wikilinks_and_backlinks",
+      "description": "Wikilinks with aliases, headings, embeds, and frontmatter tags",
+      "passed": true,
+      "elapsed_us": 44,
+      "detail": "notes=2 links=3 tags=3"
+    },
+    {
+      "id": "02_tasks_and_dataview",
+      "description": "Task extraction and property filtering across folder hierarchy",
+      "passed": true,
+      "elapsed_us": 13,
+      "detail": "notes=2 links=0 tags=0"
+    }
+  ]
+}

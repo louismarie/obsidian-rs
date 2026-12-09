@@ -1,0 +1,16 @@
+{
+  "files": {
+    "Index.md": "---\ntags: [moc, root]\naliases: [Home]\n---\nSee [[Architecture|Arch]] and [[Architecture#Storage]] and ![[Diagram.png]].\nAlso #project/rust but not `#ignored/code`.\nMissing: [[Does Not Exist]].\n",
+    "Architecture.md": "# Architecture\n## Storage\nBack to [[Home]]. ^storage-id\n"
+  },
+  "expected_notes": 2,
+  "expected_resolved_links": 3,
+  "expected_unresolved_links": [
+    "Does Not Exist"
+  ],
+  "expected_tags": [
+    "moc",
+    "root",
+    "project/rust"
+  ]
+}

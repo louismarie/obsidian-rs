@@ -1,0 +1,17 @@
+{
+  "repo": "obsidian-rs",
+  "upstream": "Obsidian (Electron / Markdown Vault Format)",
+  "oracle_cmd": "obsidian-rs index /path/to/vault",
+  "cases": [
+    {
+      "id": "01_wikilinks_and_backlinks",
+      "description": "Wikilinks with aliases, headings, embeds, and frontmatter tags",
+      "fixture": "fixtures/01_wikilinks_and_backlinks.json"
+    },
+    {
+      "id": "02_tasks_and_dataview",
+      "description": "Task extraction and property filtering across folder hierarchy",
+      "fixture": "fixtures/02_tasks_and_dataview.json"
+    }
+  ]
+}

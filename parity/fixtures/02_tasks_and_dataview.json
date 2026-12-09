@@ -1,0 +1,9 @@
+{
+  "files": {
+    "Projects/Alpha.md": "---\nstatus: active\npriority: 1\n---\n- [ ] Ship v0.1\n- [x] Write parity tests\n",
+    "Projects/Beta.md": "---\nstatus: archived\npriority: 3\n---\n- [ ] Old task\n"
+  },
+  "expected_notes": 2,
+  "expected_open_tasks": 2,
+  "expected_done_tasks": 1
+}
