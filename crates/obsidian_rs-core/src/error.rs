@@ -57,4 +57,16 @@ pub enum VaultError {
 
     #[error("filesystem watcher error: {0}")]
     Watch(String),
+
+    #[error("3-way merge error: {0}")]
+    Merge(String),
+
+    #[error("encrypted snapshot error: {0}")]
+    Snapshot(String),
+
+    #[error("vault refactor error: {0}")]
+    Refactor(String),
+
+    #[error("interop import/export error: {0}")]
+    Interop(String),
 }

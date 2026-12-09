@@ -1,0 +1,16 @@
+{
+  "files": {
+    "Index.md": "---\ntags: [home]\n---\n# Home\nSee [[Projects/Vault]].\n",
+    "Projects/Vault.md": "# Vault\nAES-256-GCM snapshot roundtrip payload.\n",
+    "Views/Tasks.base": "views:\n  - type: table\n    name: All\n"
+  },
+  "expected_notes": 2,
+  "expected_resolved_links": 1,
+  "snapshot_checks": [
+    {
+      "kind": "disk_roundtrip",
+      "passphrase": "strong-vault-passphrase-2026",
+      "expected_file_count": 3
+    }
+  ]
+}

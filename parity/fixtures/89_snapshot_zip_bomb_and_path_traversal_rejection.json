@@ -1,0 +1,12 @@
+{
+  "files": {
+    "Safe.md": "# Safe\nConfinement baseline.\n"
+  },
+  "expected_notes": 1,
+  "snapshot_checks": [
+    {
+      "kind": "zip_bomb_and_traversal",
+      "passphrase": "zip-bomb-guard-pass"
+    }
+  ]
+}

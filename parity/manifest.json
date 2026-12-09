@@ -412,6 +412,106 @@
       "id": "82_base_view_filters_and_xss_sanitization",
       "description": "Obsidian .base view-level filters combined with top-level filters and XSS sanitization of script/javascript: values in cards HTML",
       "fixture": "fixtures/82_base_view_filters_and_xss_sanitization.json"
+    },
+    {
+      "id": "83_merge_disjoint_frontmatter_and_nested_maps",
+      "description": "3-way YAML frontmatter merge cleanly combining disjoint property additions, recursive nested maps, and set-style tags/aliases lists with zero conflicts",
+      "fixture": "fixtures/83_merge_disjoint_frontmatter_and_nested_maps.json"
+    },
+    {
+      "id": "84_merge_section_aware_markdown_body_clean",
+      "description": "Section-aware 3-way Markdown body merge cleanly combining disjoint section edits, identical concurrent changes, and disjoint appended sections",
+      "fixture": "fixtures/84_merge_section_aware_markdown_body_clean.json"
+    },
+    {
+      "id": "85_merge_overlapping_frontmatter_and_body_conflicts",
+      "description": "3-way Markdown merge emitting exact diff3 conflict blocks only on true overlapping frontmatter/body edits while cleanly merging non-conflicting parts",
+      "fixture": "fixtures/85_merge_overlapping_frontmatter_and_body_conflicts.json"
+    },
+    {
+      "id": "86_merge_section_deletion_vs_modification_and_code_fences",
+      "description": "3-way Markdown merge ignoring headings inside fenced code blocks, cleanly applying uncontested section deletions, and flagging delete-vs-edit conflicts",
+      "fixture": "fixtures/86_merge_section_deletion_vs_modification_and_code_fences.json"
+    },
+    {
+      "id": "87_snapshot_aes256_gcm_roundtrip_and_disk_restore",
+      "description": "Authenticated AES-256-GCM + PBKDF2-HMAC-SHA256 encrypted vault snapshot create, verify, and byte-exact disk restore skipping hidden dotfiles",
+      "fixture": "fixtures/87_snapshot_aes256_gcm_roundtrip_and_disk_restore.json"
+    },
+    {
+      "id": "88_snapshot_tamper_wrong_passphrase_and_header_aad_rejection",
+      "description": "Encrypted vault snapshot tamper rejection on wrong passphrase, 1-bit ciphertext/tag flip, 1-bit AAD header flip, and truncated blobs",
+      "fixture": "fixtures/88_snapshot_tamper_wrong_passphrase_and_header_aad_rejection.json"
+    },
+    {
+      "id": "89_snapshot_zip_bomb_and_path_traversal_rejection",
+      "description": "Encrypted vault snapshot zip-bomb (byte limit + compression ratio) and path-traversal / escaping-symlink confinement rejection on restore",
+      "fixture": "fixtures/89_snapshot_zip_bomb_and_path_traversal_rejection.json"
+    },
+    {
+      "id": "90_templater_core_and_tp_date_offset_macros",
+      "description": "Templater-compatible macro expansion supporting {{title}}, {{date:FORMAT}}, {{time:HH:mm}}, <% tp.file.title %>, <% tp.file.folder() %>, and <% tp.date.now(fmt, offset) %>",
+      "fixture": "fixtures/90_templater_core_and_tp_date_offset_macros.json"
+    },
+    {
+      "id": "91_templater_cursor_and_frontmatter_property_merging",
+      "description": "Templater <% tp.file.cursor() %> stripping with accurate cursor coordinates plus YAML frontmatter property merging and tag list unioning",
+      "fixture": "fixtures/91_templater_cursor_and_frontmatter_property_merging.json"
+    },
+    {
+      "id": "92_templater_path_confinement_and_overwrite_guard",
+      "description": "Templater note creation strict path confinement rejecting traversal/absolute paths in both note_path and --template plus overwrite protection",
+      "fixture": "fixtures/92_templater_path_confinement_and_overwrite_guard.json"
+    },
+    {
+      "id": "93_refactor_tag_nested_frontmatter_body_dataview_base",
+      "description": "Vault-wide tag refactor (#old/nested -> #new/path) rewriting frontmatter lists, nested body tags, Dataview FROM/WHERE queries, and .base file.hasTag filters",
+      "fixture": "fixtures/93_refactor_tag_nested_frontmatter_body_dataview_base.json"
+    },
+    {
+      "id": "94_refactor_tag_preserves_code_fences_inline_code_urls",
+      "description": "Vault-wide tag refactor skipping backtick/tilde code fences, inline code spans, and URL anchors while generating deterministic --dry-run unified diffs",
+      "fixture": "fixtures/94_refactor_tag_preserves_code_fences_inline_code_urls.json"
+    },
+    {
+      "id": "95_refactor_prop_frontmatter_inline_dataview_base",
+      "description": "Vault-wide property refactor (old_key -> new_key) rewriting frontmatter, inline key:: val fields, Dataview clauses, and .base filters/formulas/order/sort/groupBy",
+      "fixture": "fixtures/95_refactor_prop_frontmatter_inline_dataview_base.json"
+    },
+    {
+      "id": "96_refactor_prop_collision_guard_and_dry_run_diff",
+      "description": "Vault-wide property refactor collision guard rejecting silent overwrites plus deterministic --dry-run unified diff preview",
+      "fixture": "fixtures/96_refactor_prop_collision_guard_and_dry_run_diff.json"
+    },
+    {
+      "id": "97_interop_roam_import_blocks_uids_tasks_daily_pages",
+      "description": "Roam Research JSON import converting nested bullets, ((uid)) -> ^uid & [[Note#^uid]], daily page titles, tasks, and highlights with zero broken links",
+      "fixture": "fixtures/97_interop_roam_import_blocks_uids_tasks_daily_pages.json"
+    },
+    {
+      "id": "98_interop_roam_import_security_path_depth_size_limits",
+      "description": "Roam Research JSON import adversarial security confinement sanitizing traversal titles and enforcing max_depth, max_pages, and max_input_bytes",
+      "fixture": "fixtures/98_interop_roam_import_security_path_depth_size_limits.json"
+    },
+    {
+      "id": "99_interop_export_hugo_links_frontmatter_drafts_assets",
+      "description": "Hugo/Astro static Markdown export converting wikilinks/embeds to relative Markdown links, normalizing frontmatter dates/tags, filtering drafts, and copying assets",
+      "fixture": "fixtures/99_interop_export_hugo_links_frontmatter_drafts_assets.json"
+    },
+    {
+      "id": "100_interop_export_json_graph_with_analytics",
+      "description": "Deterministic JSON graph export with nodes, link/embed/canvas edges, degrees, PageRank scores, cluster IDs, and Tarjan bridge flags",
+      "fixture": "fixtures/100_interop_export_json_graph_with_analytics.json"
+    },
+    {
+      "id": "101_end_to_end_power_user_workflow_merge_refactor_snapshot",
+      "description": "End-to-end Pass 6 workflow: Templater creation -> 3-way merge -> vault-wide tag & prop refactor -> AES-256-GCM snapshot & restore -> .base verification",
+      "fixture": "fixtures/101_end_to_end_power_user_workflow_merge_refactor_snapshot.json"
+    },
+    {
+      "id": "102_pass6_scale_refactor_and_snapshot_500_notes_gate",
+      "description": "500-note scale gate verifying vault-wide tag/prop refactoring, AES-256-GCM snapshot create & restore, and analytics JSON graph export latency & integrity",
+      "fixture": "fixtures/102_pass6_scale_refactor_and_snapshot_500_notes_gate.json"
     }
   ]
 }

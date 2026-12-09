@@ -1,0 +1,43 @@
+{
+  "files": {
+    "CodeSafety.md": "---\ntags: [old/nested]\n---\nReal tag #old/nested.\nInline `#old/nested` and ``#old/nested`` must remain.\nURL https://example.com/docs#old/nested must remain.\n```rust\n// #old/nested inside backtick fence\n```\n~~~\n#old/nested inside tilde fence\n~~~\n",
+    "Unchanged.md": "# Untouched\nNo matching tags here.\n"
+  },
+  "expected_notes": 2,
+  "refactor_checks": [
+    {
+      "kind": "tag",
+      "old": "#old/nested",
+      "new": "#new/path",
+      "dry_run": true,
+      "expected_files_modified": ["CodeSafety.md"],
+      "expected_diff_contains": [
+        "--- a/CodeSafety.md",
+        "-Real tag #old/nested.",
+        "+Real tag #new/path."
+      ],
+      "expected_file_contains": {
+        "CodeSafety.md": [
+          "Real tag #old/nested."
+        ]
+      }
+    },
+    {
+      "kind": "tag",
+      "old": "#old/nested",
+      "new": "#new/path",
+      "dry_run": false,
+      "expected_files_modified": ["CodeSafety.md"],
+      "expected_file_contains": {
+        "CodeSafety.md": [
+          "tags: [new/path]",
+          "Real tag #new/path.",
+          "Inline `#old/nested` and ``#old/nested`` must remain.",
+          "URL https://example.com/docs#old/nested must remain.",
+          "// #old/nested inside backtick fence",
+          "#old/nested inside tilde fence"
+        ]
+      }
+    }
+  ]
+}

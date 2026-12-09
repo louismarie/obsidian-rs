@@ -1,0 +1,29 @@
+{
+  "files": {
+    "Doc.md": "# Doc\n"
+  },
+  "expected_notes": 1,
+  "merge_checks": [
+    {
+      "base": "# Doc\n\n## Intro\nLine 1\n\n## Architecture\nEngine v1\n\n## Security\nSafe Rust\n",
+      "ours": "# Doc\n\n## Intro\nLine 1 updated by ours\n\n## Architecture\nEngine v2\n\n## Security\nSafe Rust\n\n## Benchmarks\n100k notes in 1.7s\n",
+      "theirs": "# Doc\n\n## Intro\nLine 1\n\n## Architecture\nEngine v2\n\n## Security\nSafe Rust + AES-256-GCM\n\n## Licensing\nMIT License\n",
+      "expected_has_conflicts": false,
+      "expected_frontmatter_conflicts": 0,
+      "expected_body_conflicts": 0,
+      "expected_merged_contains": [
+        "Line 1 updated by ours",
+        "Engine v2",
+        "Safe Rust + AES-256-GCM",
+        "## Benchmarks",
+        "100k notes in 1.7s",
+        "## Licensing",
+        "MIT License"
+      ],
+      "expected_merged_not_contains": [
+        "<<<<<<<",
+        ">>>>>>>"
+      ]
+    }
+  ]
+}

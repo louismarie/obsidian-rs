@@ -1,0 +1,11 @@
+{
+  "files": {
+    "Templates/Project.md": "---\ntitle: \"<% tp.file.title %>\"\nstatus: draft\ntags: [legacy/proj]\ncreated: \"{{date:YYYY-MM-DD}}\"\n---\n# {{title}}\nTracked under #legacy/proj.\n",
+    "Projects.base": "filters:\n  and:\n    - file.hasTag(\"legacy/proj\")\n    - owner_id == \"Alice\"\n    - status == \"active\"\nviews:\n  - type: table\n    name: Active Projects\n    order:\n      - file.name\n      - owner_id\n      - status\n"
+  },
+  "expected_notes": 1,
+  "pass6_e2e_check": {
+    "mode": "workflow",
+    "expected_base_rows": 1
+  }
+}

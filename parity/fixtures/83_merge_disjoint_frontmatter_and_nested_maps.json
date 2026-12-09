@@ -1,0 +1,31 @@
+{
+  "files": {
+    "Spec.md": "---\ntitle: Core Spec\ntags: [rust]\n---\n# Core Spec\n"
+  },
+  "expected_notes": 1,
+  "merge_checks": [
+    {
+      "base": "---\ntitle: Core Spec\ntags: [rust]\naliases: [Spec]\nmeta:\n  owner: Alice\n  tier: 1\n---\n# Core Spec\n\nBody.\n",
+      "ours": "---\ntitle: Core Spec\ntags: [rust, cli]\naliases: [Spec, CS]\nstatus: active\nmeta:\n  owner: Alice\n  tier: 2\n---\n# Core Spec\n\nBody.\n",
+      "theirs": "---\ntitle: Core Spec\ntags: [rust, crypto]\naliases: [Spec, Main Spec]\nreviewer: Bob\nmeta:\n  owner: Charlie\n  tier: 1\n---\n# Core Spec\n\nBody.\n",
+      "expected_has_conflicts": false,
+      "expected_frontmatter_conflicts": 0,
+      "expected_body_conflicts": 0,
+      "expected_merged_contains": [
+        "status: active",
+        "reviewer: Bob",
+        "owner: Charlie",
+        "tier: 2",
+        "cli",
+        "crypto",
+        "CS",
+        "Main Spec"
+      ],
+      "expected_merged_not_contains": [
+        "<<<<<<<",
+        "=======",
+        ">>>>>>>"
+      ]
+    }
+  ]
+}

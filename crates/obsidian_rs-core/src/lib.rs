@@ -8,12 +8,16 @@ pub mod doctor;
 pub mod error;
 pub mod fs;
 pub mod graph;
+pub mod interop;
+pub mod merge;
 pub mod parser;
 pub mod publish;
+pub mod refactor;
 pub mod rename;
 pub mod render;
 pub mod search;
 pub mod server;
+pub mod snapshot;
 pub mod store;
 pub mod templates;
 pub mod watch;
@@ -48,12 +52,27 @@ pub use fs::{
     render_synthetic_note, SyntheticVaultSummary,
 };
 pub use graph::{DeadLink, LinkResolver, VaultGraph};
+pub use interop::{
+    export_hugo_in_memory, export_hugo_vault, export_json_graph, import_roam_json_in_memory,
+    import_roam_json_to_vault, parse_roam_daily_title, HugoExportConfig, HugoExportReport,
+    JsonGraphEdge, JsonGraphExport, JsonGraphNode, JsonGraphStats, RoamImportOptions,
+    RoamImportReport,
+};
+pub use merge::{
+    merge_markdown_files, merge_markdown_three_way, MergeConflict, MergeConflictKind, MergeOptions,
+    MergeResult,
+};
 pub use parser::{
     heading_slug, normalize_vault_path, parse_note, BlockId, Callout, Embed, FoldState,
     FootnoteDef, Heading, Link, LinkKind, Note, Task, TaskStatus,
 };
 pub use publish::{
     publish_vault, publish_vault_in_memory, should_publish_note, PublishConfig, PublishReport,
+};
+pub use refactor::{
+    apply_refactor_prop_in_memory, apply_refactor_tag_in_memory, build_unified_diff,
+    plan_refactor_prop_in_memory, plan_refactor_tag_in_memory, refactor_prop_in_vault,
+    refactor_tag_in_vault, RefactorChange, RefactorKind, RefactorPlan, RefactorReport,
 };
 pub use rename::{
     apply_rename_in_memory, plan_rename_in_memory, rename_note_in_vault, LinkRewrite, RenamePlan,
@@ -65,20 +84,32 @@ pub use render::{
 };
 pub use search::{execute_search, parse_search_query, SearchExpr, SearchHit};
 pub use server::{start_server, ServerConfig, ServerHandle};
+pub use snapshot::{
+    create_encrypted_snapshot, create_encrypted_snapshot_bytes, decrypt_snapshot_bytes,
+    encrypt_raw_archive_payload, pack_unvalidated_archive_for_test, restore_encrypted_snapshot,
+    verify_encrypted_snapshot, SnapshotCreateOptions, SnapshotCreateReport, SnapshotRestoreOptions,
+    SnapshotRestoreReport, DEFAULT_KDF_ITERATIONS, DEFAULT_MAX_COMPRESSION_RATIO,
+    DEFAULT_MAX_FILES, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_TOTAL_BYTES,
+};
 pub use store::{
     sanitize_fts_query, sha256_hex, FtsSearchHit, RefreshStats, StoredFieldRow, StoredNoteRow,
     StoredTaskRow, VaultStore, DEFAULT_INDEX_DB_NAME,
 };
 pub use templates::{
-    atomic_write_file, create_or_open_daily_note, ensure_markdown_ext, expand_template,
-    parse_hm_time, parse_iso_date, resolve_confined_vault_path, validate_safe_vault_rel_path,
-    DailyNoteConfig, DailyNoteResult, TemplateContext, DEFAULT_DAILY_TEMPLATE,
+    atomic_write_file, create_note_from_template, create_or_open_daily_note, ensure_markdown_ext,
+    expand_template, expand_template_with_metadata, merge_frontmatter_properties, parse_hm_time,
+    parse_iso_date, resolve_confined_vault_path, validate_safe_vault_rel_path, DailyNoteConfig,
+    DailyNoteResult, NewNoteConfig, NewNoteResult, TemplateContext, TemplateRenderResult,
+    DEFAULT_DAILY_TEMPLATE,
 };
 pub use watch::{
     classify_refresh_events, is_watched_vault_file, start_vault_watch, DebouncedPathWatcher,
     VaultWatchDaemon, WatchBatch, WatchConfig, WatchEventKind, WatchFileEvent,
 };
-pub use yaml::{parse_frontmatter, parse_yaml_document, YamlValue};
+pub use yaml::{
+    format_yaml_scalar_str, parse_frontmatter, parse_yaml_document, serialize_yaml_document,
+    serialize_yaml_entry, split_frontmatter_and_body, YamlValue,
+};
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};

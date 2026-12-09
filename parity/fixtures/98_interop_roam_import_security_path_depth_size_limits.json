@@ -1,0 +1,58 @@
+{
+  "files": {
+    "Placeholder.md": "# Placeholder\n"
+  },
+  "expected_notes": 1,
+  "roam_import_checks": [
+    {
+      "roam_pages": [
+        {
+          "title": "../../etc/passwd",
+          "children": [{ "uid": "u1", "string": "Confined safely" }]
+        },
+        {
+          "title": "   ...   ",
+          "children": [{ "uid": "u2", "string": "Fallback Untitled" }]
+        }
+      ],
+      "expected_pages_imported": 2
+    },
+    {
+      "roam_pages": [
+        {
+          "title": "Deep",
+          "children": [
+            {
+              "uid": "d1",
+              "string": "L1",
+              "children": [
+                {
+                  "uid": "d2",
+                  "string": "L2",
+                  "children": [
+                    { "uid": "d3", "string": "L3" }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "max_depth": 2,
+      "expected_error_contains": "exceeds max_depth"
+    },
+    {
+      "roam_pages": [
+        { "title": "P1", "children": [] },
+        { "title": "P2", "children": [] }
+      ],
+      "max_pages": 1,
+      "expected_error_contains": "exceeds max_pages"
+    },
+    {
+      "roam_json": "[{\"title\":\"Big\",\"children\":[]}]",
+      "max_input_bytes": 10,
+      "expected_error_contains": "exceeds max_input_bytes"
+    }
+  ]
+}

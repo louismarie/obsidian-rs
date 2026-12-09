@@ -1,0 +1,38 @@
+{
+  "files": {
+    "Fences.md": "# Fences\n"
+  },
+  "expected_notes": 1,
+  "merge_checks": [
+    {
+      "base": "# Guide\n\n## Example\n```markdown\n## Fake Heading Inside Code\nhello\n```\n\n## Deprecated\nOld info\n\n## Active\nKeep me\n",
+      "ours": "# Guide\n\n## Example\n```markdown\n## Fake Heading Inside Code\nhello world\n```\n\n## Active\nKeep me\n",
+      "theirs": "# Guide\n\n## Example\n```markdown\n## Fake Heading Inside Code\nhello\n```\n\n## Deprecated\nOld info\n\n## Active\nKeep me updated\n",
+      "expected_has_conflicts": false,
+      "expected_frontmatter_conflicts": 0,
+      "expected_body_conflicts": 0,
+      "expected_merged_contains": [
+        "## Fake Heading Inside Code",
+        "hello world",
+        "Keep me updated"
+      ],
+      "expected_merged_not_contains": [
+        "## Deprecated",
+        "Old info"
+      ]
+    },
+    {
+      "base": "# Guide\n\n## Removed\nOriginal text\n",
+      "ours": "# Guide\n",
+      "theirs": "# Guide\n\n## Removed\nEdited text\n",
+      "expected_has_conflicts": true,
+      "expected_frontmatter_conflicts": 0,
+      "expected_body_conflicts": 1,
+      "expected_merged_contains": [
+        "<<<<<<< ours",
+        "Edited text",
+        ">>>>>>> theirs"
+      ]
+    }
+  ]
+}

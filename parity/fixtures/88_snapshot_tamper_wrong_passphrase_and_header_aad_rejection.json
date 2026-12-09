@@ -1,0 +1,12 @@
+{
+  "files": {
+    "Secret.md": "---\nclassification: private\n---\n# Secret\nAuthenticated AEAD content.\n"
+  },
+  "expected_notes": 1,
+  "snapshot_checks": [
+    {
+      "kind": "tamper_and_auth",
+      "passphrase": "exact-secret-passphrase"
+    }
+  ]
+}

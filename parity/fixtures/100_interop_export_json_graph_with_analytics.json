@@ -1,0 +1,27 @@
+{
+  "files": {
+    "HubA.md": "---\ntags: [cluster/a]\n---\n[[A1]] [[A2]] [[Bridge]]\n",
+    "A1.md": "[[HubA]] [[A2]]\n",
+    "A2.md": "[[HubA]] [[A1]]\n",
+    "Bridge.md": "[[HubA]] [[HubB]]\n",
+    "HubB.md": "---\ntags: [cluster/b]\n---\n[[B1]] [[B2]]\n",
+    "B1.md": "[[HubB]] [[B2]]\n",
+    "B2.md": "[[HubB]] [[B1]]\n",
+    "Map.canvas": "{\"nodes\":[{\"id\":\"n1\",\"type\":\"file\",\"file\":\"HubA.md\",\"x\":0,\"y\":0,\"width\":100,\"height\":100}],\"edges\":[]}"
+  },
+  "expected_notes": 7,
+  "expected_canvases": 1,
+  "json_graph_checks": [
+    {
+      "analytics": true,
+      "expected_node_count": 8,
+      "expected_edge_count": 16,
+      "expected_bridge_edge_count": 4
+    },
+    {
+      "analytics": false,
+      "expected_node_count": 8,
+      "expected_edge_count": 16
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "files": {
+    "Templates/Note.md": "# {{title}}\n",
+    "Existing.md": "Do not overwrite me.\n"
+  },
+  "expected_notes": 2,
+  "templater_checks": [
+    {
+      "note_path": "../escape.md",
+      "template_name": "Note",
+      "expected_error_contains": "forbidden path segment"
+    },
+    {
+      "note_path": "/etc/passwd.md",
+      "template_name": "Note",
+      "expected_error_contains": "absolute path forbidden"
+    },
+    {
+      "note_path": "Safe.md",
+      "template_name": "../../secret.md",
+      "expected_error_contains": "forbidden path segment"
+    },
+    {
+      "note_path": "Existing.md",
+      "template_name": "Note",
+      "overwrite": false,
+      "expected_error_contains": "already exists"
+    },
+    {
+      "note_path": "Existing.md",
+      "template_name": "Note",
+      "overwrite": true,
+      "expected_path": "Existing.md",
+      "expected_contains": [
+        "# Existing"
+      ]
+    }
+  ]
+}

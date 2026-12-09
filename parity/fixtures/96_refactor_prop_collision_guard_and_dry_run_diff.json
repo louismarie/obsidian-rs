@@ -1,0 +1,32 @@
+{
+  "files": {
+    "Collide.md": "---\nold_key: 1\nnew_key: 2\n---\nCollision test.\n"
+  },
+  "expected_notes": 1,
+  "refactor_checks": [
+    {
+      "kind": "prop",
+      "old": "old_key",
+      "new": "new_key",
+      "dry_run": true,
+      "expected_error_contains": "property collision"
+    },
+    {
+      "kind": "prop",
+      "old": "old_key",
+      "new": "safe_key",
+      "dry_run": true,
+      "expected_files_modified": ["Collide.md"],
+      "expected_diff_contains": [
+        "--- a/Collide.md",
+        "-old_key: 1",
+        "+safe_key: 1"
+      ],
+      "expected_file_contains": {
+        "Collide.md": [
+          "old_key: 1"
+        ]
+      }
+    }
+  ]
+}

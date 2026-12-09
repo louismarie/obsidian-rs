@@ -1,0 +1,35 @@
+{
+  "files": {
+    "Projects/Engine.md": "---\ncreated: 2026-12-09 10:30\ntags: [rust]\n---\n# Engine Overview\nRead [[Guides/Quick Start#Install Steps|Setup]] and [[Guides/Quick Start#^blk1]] and ![[Assets/logo.png|240]].\nExtra inline #performance tag.\n```md\n[[StayRawInCode]]\n```\n",
+    "Guides/Quick Start.md": "---\ntitle: Quick Start\ndate: 2026-12-01\n---\n## Install Steps\nRun cargo build ^blk1\n",
+    "Drafts/WIP.md": "---\ndraft: true\n---\nUnpublished draft.\n",
+    "Assets/logo.png": "PNG"
+  },
+  "expected_notes": 3,
+  "hugo_export_checks": [
+    {
+      "section": "docs",
+      "expected_exported_notes": 2,
+      "expected_skipped_drafts": 1,
+      "expected_links_converted": 3,
+      "expected_file_contains": {
+        "content/docs/Projects/Engine.md": [
+          "title: Engine Overview",
+          "date: 2026-12-09",
+          "tags: [performance, rust]",
+          "draft: false",
+          "[Setup](../Guides/Quick%20Start.md#install-steps)",
+          "[Quick Start](../Guides/Quick%20Start.md#blk1)",
+          "![logo](/assets/Assets/logo.png)",
+          "[[StayRawInCode]]"
+        ],
+        "static/assets/Assets/logo.png": [
+          "PNG"
+        ]
+      },
+      "expected_absent_files": [
+        "content/docs/Drafts/WIP.md"
+      ]
+    }
+  ]
+}

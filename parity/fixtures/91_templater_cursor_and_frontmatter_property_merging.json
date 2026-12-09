@@ -1,0 +1,44 @@
+{
+  "files": {
+    "Templates/Standup.md": "---\ntitle: \"<% tp.file.title %>\"\ntags: [standup, team]\nstatus: draft\n---\n# {{title}}\n\n## Today\n- <% tp.file.cursor() %>\n"
+  },
+  "expected_notes": 1,
+  "templater_checks": [
+    {
+      "template": "Line 1\nLine 2: <% tp.file.cursor() %>after\nLine 3",
+      "title": "Cursor Test",
+      "date": "2026-12-09",
+      "time": "09:00",
+      "file_path": "Notes/Cursor Test.md",
+      "expected_contains": [
+        "Line 2: after"
+      ],
+      "expected_not_contains": [
+        "tp.file.cursor"
+      ],
+      "expected_cursor_line": 2
+    },
+    {
+      "note_path": "Daily/Standup Notes.md",
+      "template_name": "Standup",
+      "date": "2026-12-09",
+      "time": "09:30",
+      "frontmatter_props": {
+        "status": "active",
+        "owner": "Alice",
+        "tags": ["sprint", "team"]
+      },
+      "expected_path": "Daily/Standup Notes.md",
+      "expected_has_cursor": true,
+      "expected_contains": [
+        "owner: Alice",
+        "status: active",
+        "tags: [standup, team, sprint]",
+        "# Standup Notes"
+      ],
+      "expected_not_contains": [
+        "tp.file.cursor"
+      ]
+    }
+  ]
+}

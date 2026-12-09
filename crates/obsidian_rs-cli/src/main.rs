@@ -2,10 +2,15 @@
 
 use clap::{Parser, Subcommand};
 use obsidian_rs_core::{
-    create_or_open_daily_note, doctor_directory, generate_synthetic_vault, index_directory,
-    publish_vault, rename_note_in_vault, render_base_view_to_html, start_server, start_vault_watch,
-    DailyNoteConfig, GraphAnalyticsConfig, PublishConfig, RenderOptions, ServerConfig, VaultStore,
-    WatchConfig,
+    create_encrypted_snapshot, create_note_from_template, create_or_open_daily_note,
+    doctor_directory, export_hugo_vault, export_json_graph, generate_synthetic_vault,
+    import_roam_json_to_vault, index_directory, merge_markdown_files, publish_vault,
+    refactor_prop_in_vault, refactor_tag_in_vault, rename_note_in_vault, render_base_view_to_html,
+    restore_encrypted_snapshot, start_server, start_vault_watch, verify_encrypted_snapshot,
+    DailyNoteConfig, GraphAnalyticsConfig, HugoExportConfig, MergeOptions, NewNoteConfig,
+    PublishConfig, RenderOptions, RoamImportOptions, ServerConfig, SnapshotCreateOptions,
+    SnapshotRestoreOptions, VaultStore, WatchConfig, YamlValue, DEFAULT_KDF_ITERATIONS,
+    DEFAULT_MAX_FILES, DEFAULT_MAX_TOTAL_BYTES,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -236,6 +241,124 @@ enum Command {
         #[arg(long)]
         strict: bool,
     },
+    /// Perform a 3-way semantic YAML frontmatter + section-aware Markdown merge
+    Merge {
+        /// Common ancestor (base) Markdown file
+        base: PathBuf,
+        /// Local ("ours") Markdown file
+        ours: PathBuf,
+        /// Remote ("theirs") Markdown file
+        theirs: PathBuf,
+        /// Optional output file path (writes atomically; prints to stdout if omitted)
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+        /// Label for ours conflict markers
+        #[arg(long, default_value = "ours")]
+        ours_label: String,
+        /// Label for theirs conflict markers
+        #[arg(long, default_value = "theirs")]
+        theirs_label: String,
+        /// Include diff3-style `||||||| base` sections inside conflict blocks
+        #[arg(long)]
+        show_base: bool,
+        /// Exit with non-zero status if any conflict remains
+        #[arg(long)]
+        fail_on_conflict: bool,
+        /// Output structured JSON merge report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Create, verify, or restore AES-256-GCM encrypted vault snapshots with zip-bomb & path-traversal protection
+    Snapshot {
+        #[command(subcommand)]
+        action: SnapshotSubcommand,
+    },
+    /// Create a new note from a core/Templater template ({{title}}, {{date:FORMAT}}, <% tp.file.title %>, <% tp.file.folder() %>, <% tp.date.now(...) %>, <% tp.file.cursor() %>)
+    New {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Vault-relative path for the new note (e.g. Projects/RFC.md)
+        note_path: String,
+        /// Optional template name (looked up in Templates/) or vault-relative template path
+        #[arg(long)]
+        template: Option<String>,
+        /// Optional explicit title override (defaults to file stem)
+        #[arg(long)]
+        title: Option<String>,
+        /// Optional explicit ISO date (YYYY-MM-DD); defaults to today UTC
+        #[arg(long)]
+        date: Option<String>,
+        /// Optional explicit time (HH:MM); defaults to current UTC time
+        #[arg(long)]
+        time: Option<String>,
+        /// Merge YAML frontmatter property (`key=value`, repeatable; comma-separated values for `tags`/`aliases`)
+        #[arg(long = "prop")]
+        props: Vec<String>,
+        /// Overwrite existing note at target path
+        #[arg(long)]
+        overwrite: bool,
+        /// Output structured JSON result (including cursor offset/line/col)
+        #[arg(long)]
+        json: bool,
+    },
+    /// Atomically refactor tags (#old/nested -> #new/path) or properties (old_key -> new_key) across frontmatter, inline fields, body, Dataview, and .base files
+    Refactor {
+        #[command(subcommand)]
+        action: RefactorSubcommand,
+    },
+    /// Import a Roam Research JSON export (nested bullets, ((uid)) -> ^uid & [[Note#^uid]], daily pages) into an Obsidian vault
+    #[command(name = "import-roam")]
+    ImportRoam {
+        /// Path to the Roam Research JSON export file
+        roam_json: PathBuf,
+        /// Target Obsidian vault directory
+        target_vault_dir: PathBuf,
+        /// Vault-relative folder for converted daily pages (default: Daily)
+        #[arg(long, default_value = "Daily")]
+        daily_folder: String,
+        /// Preview import without writing files to disk
+        #[arg(long)]
+        dry_run: bool,
+        /// Output structured JSON import report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Export an Obsidian vault into a Hugo / Astro-compatible Markdown bundle (relative Markdown links + normalized frontmatter)
+    #[command(name = "export-hugo")]
+    ExportHugo {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Output directory for the Hugo/Astro bundle
+        #[arg(short = 'o', long = "output")]
+        output_dir: PathBuf,
+        /// Content section under content/ (default: notes; pass "" for root of content/)
+        #[arg(long, default_value = "notes")]
+        section: String,
+        /// Canonical base URL
+        #[arg(long, default_value = "https://example.com")]
+        base_url: String,
+        /// Export ONLY notes with frontmatter `publish: true`
+        #[arg(long)]
+        only_publish: bool,
+        /// Include `draft: true` notes (marked `draft: true` in exported frontmatter)
+        #[arg(long)]
+        include_drafts: bool,
+        /// Output structured JSON export report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Export the deterministic vault knowledge graph as JSON (nodes, edges, optional PageRank/clusters/bridges analytics)
+    #[command(name = "export-json-graph")]
+    ExportJsonGraph {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Optional output JSON file path (prints to stdout if omitted)
+        #[arg(short = 'o', long = "output")]
+        output_file: Option<PathBuf>,
+        /// Enrich nodes and edges with PageRank, topic cluster IDs, and Tarjan bridge flags
+        #[arg(long)]
+        analytics: bool,
+    },
     /// Generate a temporary synthetic Obsidian vault and benchmark cold index, FTS5, incremental refresh, Dataview, .base views, PageRank & RSS
     BenchVault {
         /// Number of synthetic Markdown notes to generate and benchmark
@@ -259,6 +382,108 @@ enum GraphSubcommand {
         #[arg(long)]
         undirected: bool,
         /// Output structured JSON
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum SnapshotSubcommand {
+    /// Create an authenticated AES-256-GCM encrypted snapshot of a vault
+    Create {
+        /// Path to the source Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Destination encrypted snapshot file path (e.g. vault.obrsnap)
+        output_file: PathBuf,
+        /// Passphrase for PBKDF2-HMAC-SHA256 key derivation
+        #[arg(long)]
+        passphrase: Option<String>,
+        /// Environment variable containing the passphrase
+        #[arg(long)]
+        passphrase_env: Option<String>,
+        /// PBKDF2-HMAC-SHA256 iterations
+        #[arg(long, default_value_t = DEFAULT_KDF_ITERATIONS)]
+        iterations: u32,
+        /// Output structured JSON report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Decrypt, verify, and restore an encrypted vault snapshot into a confined target directory
+    Restore {
+        /// Path to the encrypted snapshot file
+        snapshot_file: PathBuf,
+        /// Target vault directory to restore into
+        target_dir: PathBuf,
+        /// Passphrase for decryption
+        #[arg(long)]
+        passphrase: Option<String>,
+        /// Environment variable containing the passphrase
+        #[arg(long)]
+        passphrase_env: Option<String>,
+        /// Overwrite existing files in target directory
+        #[arg(long)]
+        force: bool,
+        /// Maximum number of restored files allowed (zip-bomb guard)
+        #[arg(long, default_value_t = DEFAULT_MAX_FILES)]
+        max_files: usize,
+        /// Maximum total uncompressed bytes allowed (zip-bomb guard)
+        #[arg(long, default_value_t = DEFAULT_MAX_TOTAL_BYTES)]
+        max_bytes: u64,
+        /// Output structured JSON report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Authenticate and verify snapshot integrity without extracting files
+    Verify {
+        /// Path to the encrypted snapshot file
+        snapshot_file: PathBuf,
+        /// Passphrase for decryption
+        #[arg(long)]
+        passphrase: Option<String>,
+        /// Environment variable containing the passphrase
+        #[arg(long)]
+        passphrase_env: Option<String>,
+        /// Maximum number of files allowed
+        #[arg(long, default_value_t = DEFAULT_MAX_FILES)]
+        max_files: usize,
+        /// Maximum total uncompressed bytes allowed
+        #[arg(long, default_value_t = DEFAULT_MAX_TOTAL_BYTES)]
+        max_bytes: u64,
+        /// Output structured JSON report
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum RefactorSubcommand {
+    /// Atomically rename a tag (#old/nested -> #new/path) across frontmatter, body, Dataview, and .base files
+    Tag {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Existing tag (with or without leading `#`)
+        old_tag: String,
+        /// Replacement tag (with or without leading `#`)
+        new_tag: String,
+        /// Preview unified diff without modifying any files on disk
+        #[arg(long)]
+        dry_run: bool,
+        /// Output structured JSON report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Atomically rename a property key (old_key -> new_key) across frontmatter, inline fields, Dataview, and .base files
+    Prop {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Existing property key name
+        old_key: String,
+        /// New property key name
+        new_key: String,
+        /// Preview unified diff without modifying any files on disk
+        #[arg(long)]
+        dry_run: bool,
+        /// Output structured JSON report
         #[arg(long)]
         json: bool,
     },
@@ -340,7 +565,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let Some(command) = cli.command else {
         println!(
-            "obsidian-rs v{} — run `obsidian-rs --help` for subcommands (index, search, query, base, graph, watch, rename, serve, publish, daily, doctor, bench-vault).",
+            "obsidian-rs v{} — run `obsidian-rs --help` for subcommands (index, search, query, base, graph, watch, rename, merge, snapshot, new, refactor, import-roam, export-hugo, export-json-graph, serve, publish, daily, doctor, bench-vault).",
             env!("CARGO_PKG_VERSION")
         );
         return Ok(());
@@ -814,6 +1039,314 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
 
+        Command::Merge {
+            base,
+            ours,
+            theirs,
+            output,
+            ours_label,
+            theirs_label,
+            show_base,
+            fail_on_conflict,
+            json,
+        } => {
+            let opts = MergeOptions {
+                ours_label,
+                theirs_label,
+                show_base,
+                ..MergeOptions::default()
+            };
+            let res = merge_markdown_files(&base, &ours, &theirs, output.as_deref(), &opts)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            } else if output.is_some() {
+                println!(
+                    "Merged cleanly={} (frontmatter_conflicts={}, body_conflicts={})",
+                    !res.has_conflicts, res.frontmatter_conflicts, res.body_conflicts
+                );
+            } else {
+                print!("{}", res.merged);
+            }
+            if fail_on_conflict && res.has_conflicts {
+                return Err(format!(
+                    "merge produced {} conflict(s) ({} frontmatter, {} body)",
+                    res.conflicts.len(),
+                    res.frontmatter_conflicts,
+                    res.body_conflicts
+                )
+                .into());
+            }
+        }
+
+        Command::Snapshot { action } => match action {
+            SnapshotSubcommand::Create {
+                vault_dir,
+                output_file,
+                passphrase,
+                passphrase_env,
+                iterations,
+                json,
+            } => {
+                let pass = resolve_passphrase(passphrase, passphrase_env)?;
+                let opts = SnapshotCreateOptions {
+                    kdf_iterations: iterations,
+                    ..SnapshotCreateOptions::default()
+                };
+                let report = create_encrypted_snapshot(&vault_dir, &output_file, &pass, &opts)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                } else {
+                    println!(
+                        "Encrypted snapshot created: {} ({} files, {} raw -> {} encrypted bytes, {})",
+                        output_file.display(),
+                        report.file_count,
+                        report.raw_bytes,
+                        report.encrypted_bytes,
+                        report.cipher
+                    );
+                }
+            }
+            SnapshotSubcommand::Restore {
+                snapshot_file,
+                target_dir,
+                passphrase,
+                passphrase_env,
+                force,
+                max_files,
+                max_bytes,
+                json,
+            } => {
+                let pass = resolve_passphrase(passphrase, passphrase_env)?;
+                let opts = SnapshotRestoreOptions {
+                    max_files,
+                    max_total_bytes: max_bytes,
+                    overwrite_existing: force,
+                    ..SnapshotRestoreOptions::default()
+                };
+                let report = restore_encrypted_snapshot(&snapshot_file, &target_dir, &pass, &opts)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                } else {
+                    println!(
+                        "Restored {} verified file(s) ({} bytes) -> {}",
+                        report.file_count,
+                        report.restored_bytes,
+                        target_dir.display()
+                    );
+                }
+            }
+            SnapshotSubcommand::Verify {
+                snapshot_file,
+                passphrase,
+                passphrase_env,
+                max_files,
+                max_bytes,
+                json,
+            } => {
+                let pass = resolve_passphrase(passphrase, passphrase_env)?;
+                let opts = SnapshotRestoreOptions {
+                    max_files,
+                    max_total_bytes: max_bytes,
+                    ..SnapshotRestoreOptions::default()
+                };
+                let report = verify_encrypted_snapshot(&snapshot_file, &pass, &opts)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                } else {
+                    println!(
+                        "Snapshot verified OK: {} file(s), {} uncompressed bytes",
+                        report.file_count, report.restored_bytes
+                    );
+                }
+            }
+        },
+
+        Command::New {
+            vault_dir,
+            note_path,
+            template,
+            title,
+            date,
+            time,
+            props,
+            overwrite,
+            json,
+        } => {
+            let mut fm_props = BTreeMap::new();
+            for raw in props {
+                let Some((k, v)) = raw.split_once('=') else {
+                    return Err(format!("invalid --prop '{raw}', expected key=value").into());
+                };
+                let key = k.trim().to_string();
+                let val_str = v.trim();
+                let yval = if matches!(
+                    key.to_ascii_lowercase().as_str(),
+                    "tags" | "aliases" | "cssclasses"
+                ) && val_str.contains(',')
+                {
+                    YamlValue::List(
+                        val_str
+                            .split(',')
+                            .map(|s| YamlValue::String(s.trim().to_string()))
+                            .filter(|yv| yv.as_str().is_some_and(|s| !s.is_empty()))
+                            .collect(),
+                    )
+                } else {
+                    obsidian_rs_core::yaml::parse_scalar(val_str)
+                };
+                fm_props.insert(key, yval);
+            }
+            let cfg = NewNoteConfig {
+                note_path,
+                template,
+                title,
+                date,
+                time,
+                extra: BTreeMap::new(),
+                frontmatter_props: fm_props,
+                overwrite,
+            };
+            let res = create_note_from_template(&vault_dir, &cfg)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            } else {
+                println!("Created note: {} ({})", res.path, res.abs_path.display());
+                if let (Some(line), Some(col)) = (res.cursor_line, res.cursor_col) {
+                    println!("Cursor position: line {line}, col {col}");
+                }
+            }
+        }
+
+        Command::Refactor { action } => match action {
+            RefactorSubcommand::Tag {
+                vault_dir,
+                old_tag,
+                new_tag,
+                dry_run,
+                json,
+            } => {
+                let report = refactor_tag_in_vault(&vault_dir, &old_tag, &new_tag, dry_run)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                } else {
+                    let mode = if report.dry_run { " [DRY RUN]" } else { "" };
+                    println!(
+                        "Refactor tag{mode}: #{} -> #{} ({} file(s), {} replacement(s))",
+                        report.old_value,
+                        report.new_value,
+                        report.files_modified.len(),
+                        report.total_replacements
+                    );
+                    if !report.unified_diff.is_empty() {
+                        print!("{}", report.unified_diff);
+                    }
+                }
+            }
+            RefactorSubcommand::Prop {
+                vault_dir,
+                old_key,
+                new_key,
+                dry_run,
+                json,
+            } => {
+                let report = refactor_prop_in_vault(&vault_dir, &old_key, &new_key, dry_run)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                } else {
+                    let mode = if report.dry_run { " [DRY RUN]" } else { "" };
+                    println!(
+                        "Refactor prop{mode}: {} -> {} ({} file(s), {} replacement(s))",
+                        report.old_value,
+                        report.new_value,
+                        report.files_modified.len(),
+                        report.total_replacements
+                    );
+                    if !report.unified_diff.is_empty() {
+                        print!("{}", report.unified_diff);
+                    }
+                }
+            }
+        },
+
+        Command::ImportRoam {
+            roam_json,
+            target_vault_dir,
+            daily_folder,
+            dry_run,
+            json,
+        } => {
+            let opts = RoamImportOptions {
+                daily_folder,
+                dry_run,
+                ..RoamImportOptions::default()
+            };
+            let report = import_roam_json_to_vault(&roam_json, &target_vault_dir, &opts)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                let mode = if report.dry_run { " [DRY RUN]" } else { "" };
+                println!(
+                    "Imported Roam export{mode}: {} page(s) ({} daily), {} block(s), {} block ref(s) resolved",
+                    report.pages_imported,
+                    report.daily_pages_converted,
+                    report.blocks_converted,
+                    report.block_refs_resolved
+                );
+            }
+        }
+
+        Command::ExportHugo {
+            vault_dir,
+            output_dir,
+            section,
+            base_url,
+            only_publish,
+            include_drafts,
+            json,
+        } => {
+            let cfg = HugoExportConfig {
+                section,
+                base_url,
+                only_publish_true: only_publish,
+                include_drafts,
+                ..HugoExportConfig::default()
+            };
+            let report = export_hugo_vault(&vault_dir, &output_dir, &cfg)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!(
+                    "Exported Hugo/Astro bundle -> {}: {} note(s), {} asset(s), {} link(s) converted ({} drafts skipped)",
+                    output_dir.display(),
+                    report.exported_notes,
+                    report.copied_assets,
+                    report.links_converted,
+                    report.skipped_drafts
+                );
+            }
+        }
+
+        Command::ExportJsonGraph {
+            vault_dir,
+            output_file,
+            analytics,
+        } => {
+            let idx = index_directory(&vault_dir)?;
+            let graph_export = export_json_graph(&idx, analytics);
+            let serialized = serde_json::to_string_pretty(&graph_export)?;
+            if let Some(out) = output_file {
+                obsidian_rs_core::atomic_write_file(&out, serialized.as_bytes())?;
+                println!(
+                    "Exported JSON graph ({} nodes, {} edges) -> {}",
+                    graph_export.stats.node_count,
+                    graph_export.stats.edge_count,
+                    out.display()
+                );
+            } else {
+                println!("{serialized}");
+            }
+        }
+
         Command::BenchVault { notes, json } => {
             let report = run_scale_benchmark(notes)?;
             if json {
@@ -1024,6 +1557,27 @@ fn run_scale_benchmark(notes: usize) -> Result<BenchVaultReport, Box<dyn std::er
         tags,
         total_tasks,
     })
+}
+
+fn resolve_passphrase(
+    direct: Option<String>,
+    env_var: Option<String>,
+) -> Result<String, Box<dyn std::error::Error>> {
+    if let Some(p) = direct {
+        if p.is_empty() {
+            return Err("passphrase cannot be empty".into());
+        }
+        return Ok(p);
+    }
+    if let Some(var) = env_var {
+        let val =
+            std::env::var(&var).map_err(|_| format!("environment variable '{var}' is not set"))?;
+        if val.is_empty() {
+            return Err(format!("environment variable '{var}' is empty").into());
+        }
+        return Ok(val);
+    }
+    Err("missing passphrase: provide --passphrase <PASS> or --passphrase-env <ENV_VAR>".into())
 }
 
 fn read_peak_rss_mb() -> f64 {

@@ -725,3 +725,257 @@ fn is_plain_float(s: &str) -> bool {
     }
     digits > 0
 }
+
+/// Parsed frontmatter block: `(raw_yaml_inner, parsed_properties)`.
+pub type FrontmatterSection = (String, BTreeMap<String, YamlValue>);
+
+/// Split a Markdown note into `(Option<(raw_yaml_inner, parsed_map)>, body_after_frontmatter)`.
+/// Line endings are normalized to `\n`.
+pub fn split_frontmatter_and_body(content: &str) -> (Option<FrontmatterSection>, String) {
+    let normalized = content.replace("\r\n", "\n").replace('\r', "\n");
+    let stripped = normalized.strip_prefix('\u{feff}').unwrap_or(&normalized);
+    let lines: Vec<&str> = stripped.split('\n').collect();
+    let (props, body_start) = parse_frontmatter(&lines);
+    if body_start == 0 {
+        return (None, stripped.to_string());
+    }
+    let raw_yaml = lines
+        .get(1..body_start.saturating_sub(1))
+        .map(|slice| slice.join("\n"))
+        .unwrap_or_default();
+    let body = lines
+        .get(body_start..)
+        .map(|slice| slice.join("\n"))
+        .unwrap_or_default();
+    (Some((raw_yaml, props)), body)
+}
+
+/// Deterministically serialize a `BTreeMap<String, YamlValue>` into clean YAML frontmatter body
+/// (without `---` fences). Keys are emitted in canonical sorted `BTreeMap` order.
+pub fn serialize_yaml_document(map: &BTreeMap<String, YamlValue>) -> String {
+    let mut out = String::new();
+    for (k, v) in map {
+        out.push_str(&serialize_yaml_entry(k, v, 0));
+    }
+    out
+}
+
+/// Serialize a single `key: value` YAML entry at `indent` spaces (always ending with `\n`).
+pub fn serialize_yaml_entry(key: &str, value: &YamlValue, indent: usize) -> String {
+    let pad = " ".repeat(indent);
+    let safe_key = format_yaml_key(key);
+    match value {
+        YamlValue::Null => format!("{pad}{safe_key}: null\n"),
+        YamlValue::Bool(b) => format!("{pad}{safe_key}: {b}\n"),
+        YamlValue::Int(i) => format!("{pad}{safe_key}: {i}\n"),
+        YamlValue::Float(f) => {
+            if f.is_finite() {
+                if f.fract() == 0.0 {
+                    format!("{pad}{safe_key}: {f:.1}\n")
+                } else {
+                    format!("{pad}{safe_key}: {f}\n")
+                }
+            } else {
+                format!("{pad}{safe_key}: null\n")
+            }
+        }
+        YamlValue::String(s) => {
+            if s.contains('\n') {
+                let mut block = format!("{pad}{safe_key}: |\n");
+                let child_pad = " ".repeat(indent + 2);
+                for line in s.split('\n') {
+                    if line.is_empty() {
+                        block.push('\n');
+                    } else {
+                        block.push_str(&child_pad);
+                        block.push_str(line);
+                        block.push('\n');
+                    }
+                }
+                block
+            } else {
+                format!("{pad}{safe_key}: {}\n", format_yaml_scalar_str(s))
+            }
+        }
+        YamlValue::List(items) => {
+            if items.is_empty() {
+                return format!("{pad}{safe_key}: []\n");
+            }
+            let all_simple = items.iter().all(|it| {
+                matches!(
+                    it,
+                    YamlValue::Bool(_) | YamlValue::Int(_) | YamlValue::Float(_) | YamlValue::Null
+                ) || matches!(it, YamlValue::String(s) if !s.contains('\n') && s.len() <= 48)
+            });
+            if all_simple && items.len() <= 6 {
+                let rendered: Vec<String> = items.iter().map(format_yaml_inline_scalar).collect();
+                let inline = format!("[{}]", rendered.join(", "));
+                if inline.len() <= 80 {
+                    return format!("{pad}{safe_key}: {inline}\n");
+                }
+            }
+            let mut out = format!("{pad}{safe_key}:\n");
+            let child_pad = " ".repeat(indent + 2);
+            for item in items {
+                match item {
+                    YamlValue::Map(m) => {
+                        if m.is_empty() {
+                            out.push_str(&format!("{child_pad}- {{}}\n"));
+                        } else {
+                            for (idx, (mk, mv)) in m.iter().enumerate() {
+                                let entry = serialize_yaml_entry(mk, mv, indent + 4);
+                                if idx == 0 {
+                                    let trimmed = entry.trim_start();
+                                    out.push_str(&format!("{child_pad}- {trimmed}"));
+                                } else {
+                                    out.push_str(&entry);
+                                }
+                            }
+                        }
+                    }
+                    YamlValue::List(_) => {
+                        out.push_str(&format!(
+                            "{child_pad}- {}\n",
+                            format_yaml_inline_scalar(item)
+                        ));
+                    }
+                    _ => {
+                        out.push_str(&format!(
+                            "{child_pad}- {}\n",
+                            format_yaml_inline_scalar(item)
+                        ));
+                    }
+                }
+            }
+            out
+        }
+        YamlValue::Map(m) => {
+            if m.is_empty() {
+                return format!("{pad}{safe_key}: {{}}\n");
+            }
+            let mut out = format!("{pad}{safe_key}:\n");
+            for (mk, mv) in m {
+                out.push_str(&serialize_yaml_entry(mk, mv, indent + 2));
+            }
+            out
+        }
+    }
+}
+
+fn format_yaml_key(key: &str) -> String {
+    if key.is_empty()
+        || key
+            .bytes()
+            .any(|b| !b.is_ascii_alphanumeric() && b != b'_' && b != b'-' && b != b'.')
+    {
+        format!("\"{}\"", escape_yaml_double_quoted(key))
+    } else {
+        key.to_string()
+    }
+}
+
+fn format_yaml_inline_scalar(val: &YamlValue) -> String {
+    match val {
+        YamlValue::Null => "null".to_string(),
+        YamlValue::Bool(b) => b.to_string(),
+        YamlValue::Int(i) => i.to_string(),
+        YamlValue::Float(f) => {
+            if f.is_finite() {
+                if f.fract() == 0.0 {
+                    format!("{f:.1}")
+                } else {
+                    f.to_string()
+                }
+            } else {
+                "null".to_string()
+            }
+        }
+        YamlValue::String(s) => format_yaml_scalar_str(s),
+        YamlValue::List(items) => {
+            let parts: Vec<String> = items.iter().map(format_yaml_inline_scalar).collect();
+            format!("[{}]", parts.join(", "))
+        }
+        YamlValue::Map(m) => {
+            let parts: Vec<String> = m
+                .iter()
+                .map(|(k, v)| format!("{}: {}", format_yaml_key(k), format_yaml_inline_scalar(v)))
+                .collect();
+            format!("{{{}}}", parts.join(", "))
+        }
+    }
+}
+
+/// Format a YAML string scalar safely so that re-parsing yields the exact same `YamlValue::String`.
+pub fn format_yaml_scalar_str(s: &str) -> String {
+    if needs_yaml_quotes(s) {
+        format!("\"{}\"", escape_yaml_double_quoted(s))
+    } else {
+        s.to_string()
+    }
+}
+
+fn needs_yaml_quotes(s: &str) -> bool {
+    if s.is_empty() {
+        return true;
+    }
+    if s.starts_with(' ') || s.ends_with(' ') || s.starts_with('\t') || s.ends_with('\t') {
+        return true;
+    }
+    if matches!(
+        s,
+        "null" | "Null" | "NULL" | "~" | "true" | "True" | "TRUE" | "false" | "False" | "FALSE"
+    ) {
+        return true;
+    }
+    if !is_iso_date(s) && (is_plain_integer(s) || is_plain_float(s)) {
+        return true;
+    }
+    if s.starts_with('-')
+        || s.starts_with('?')
+        || s.starts_with(':')
+        || s.starts_with('#')
+        || s.starts_with('&')
+        || s.starts_with('*')
+        || s.starts_with('!')
+        || s.starts_with('|')
+        || s.starts_with('>')
+        || s.starts_with('\'')
+        || s.starts_with('"')
+        || s.starts_with('%')
+        || s.starts_with('@')
+        || s.starts_with('`')
+        || s.starts_with('[')
+        || s.starts_with(']')
+        || s.starts_with('{')
+        || s.starts_with('}')
+    {
+        return true;
+    }
+    s.contains(": ")
+        || s.contains(" #")
+        || s.contains('\n')
+        || s.contains('\r')
+        || s.contains('\t')
+        || s.contains(',')
+        || s.contains('[')
+        || s.contains(']')
+        || s.contains('{')
+        || s.contains('}')
+        || s.contains('"')
+        || s.ends_with(':')
+}
+
+fn escape_yaml_double_quoted(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            other => out.push(other),
+        }
+    }
+    out
+}

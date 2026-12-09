@@ -1,5 +1,6 @@
 use crate::error::VaultError;
 use crate::parser::normalize_vault_path;
+use crate::yaml::{serialize_yaml_document, split_frontmatter_and_body, YamlValue};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -22,7 +23,9 @@ pub const DEFAULT_DAILY_TEMPLATE: &str = concat!(
     "## Notes\n\n",
 );
 
-/// Context values substituted during template variable expansion (`{{date}}`, `{{time}}`, `{{title}}`, etc.).
+/// Context values substituted during template variable & Templater macro expansion
+/// (`{{date}}`, `{{time}}`, `{{title}}`, `<% tp.file.title %>`, `<% tp.file.folder() %>`,
+/// `<% tp.date.now("YYYY-MM-DD", offset_days) %>`, `<% tp.file.cursor() %>`, etc.).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TemplateContext {
     pub title: String,
@@ -30,6 +33,12 @@ pub struct TemplateContext {
     pub date: String,
     /// Time string `HH:MM`.
     pub time: String,
+    /// Vault-relative folder of the target note (e.g. `"Projects/Specs"` or `""` for root).
+    #[serde(default)]
+    pub folder: String,
+    /// Full vault-relative path of the target note (e.g. `"Projects/Specs/RFC.md"`).
+    #[serde(default)]
+    pub file_path: String,
     /// Optional custom template variables (`{{key}}`).
     #[serde(default)]
     pub extra: BTreeMap<String, String>,
@@ -42,6 +51,8 @@ impl TemplateContext {
             title: title.into(),
             date: date.into(),
             time: time.into(),
+            folder: String::new(),
+            file_path: String::new(),
             extra: BTreeMap::new(),
         }
     }
@@ -53,9 +64,91 @@ impl TemplateContext {
             title: title.into(),
             date: format!("{y:04}-{m:02}-{d:02}"),
             time: format!("{hh:02}:{mm:02}"),
+            folder: String::new(),
+            file_path: String::new(),
             extra: BTreeMap::new(),
         }
     }
+
+    /// Populate `file_path` and `folder` from a normalized vault-relative note path.
+    pub fn with_vault_path(mut self, rel_path: &str) -> Self {
+        let norm = normalize_vault_path(rel_path);
+        let folder = norm
+            .rsplit_once('/')
+            .map(|(dir, _)| dir.to_string())
+            .unwrap_or_default();
+        self.file_path = norm;
+        self.folder = folder;
+        self
+    }
+}
+
+/// Output of rendering a template containing core `{{...}}` and Templater `<% ... %>` tokens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TemplateRenderResult {
+    /// Final rendered Markdown content (with `<% tp.file.cursor() %>` markers stripped).
+    pub content: String,
+    /// Byte offset of the first `<% tp.file.cursor() %>` token in `content`, if present.
+    pub cursor_offset: Option<usize>,
+    /// 1-based line number of the first `<% tp.file.cursor() %>` token, if present.
+    pub cursor_line: Option<usize>,
+    /// 1-based column (UTF-8 char offset) of the first `<% tp.file.cursor() %>` token, if present.
+    pub cursor_col: Option<usize>,
+}
+
+/// Configuration for `create_note_from_template` (`obsidian-rs new`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NewNoteConfig {
+    /// Target vault-relative note path (e.g. `"Projects/RFC.md"` or `"Projects/RFC"`).
+    pub note_path: String,
+    /// Optional template name or vault-relative path (e.g. `"Meeting"` -> `"Templates/Meeting.md"`, or `"Templates/Meeting.md"`).
+    pub template: Option<String>,
+    /// Optional explicit title override (defaults to target file stem).
+    pub title: Option<String>,
+    /// Optional explicit ISO date (`YYYY-MM-DD`); defaults to current UTC date.
+    pub date: Option<String>,
+    /// Optional explicit time (`HH:MM`); defaults to current UTC time.
+    pub time: Option<String>,
+    /// Optional extra `{{key}}` template variables.
+    #[serde(default)]
+    pub extra: BTreeMap<String, String>,
+    /// Optional YAML frontmatter properties merged into the rendered note's frontmatter.
+    #[serde(default)]
+    pub frontmatter_props: BTreeMap<String, YamlValue>,
+    /// Allow overwriting an existing note at `note_path` (default `false`).
+    #[serde(default)]
+    pub overwrite: bool,
+}
+
+impl NewNoteConfig {
+    pub fn new(note_path: impl Into<String>) -> Self {
+        Self {
+            note_path: note_path.into(),
+            template: None,
+            title: None,
+            date: None,
+            time: None,
+            extra: BTreeMap::new(),
+            frontmatter_props: BTreeMap::new(),
+            overwrite: false,
+        }
+    }
+}
+
+/// Outcome of `create_note_from_template` (`obsidian-rs new`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewNoteResult {
+    pub path: String,
+    pub abs_path: PathBuf,
+    pub title: String,
+    pub folder: String,
+    pub date: String,
+    pub time: String,
+    pub template_used: Option<String>,
+    pub cursor_offset: Option<usize>,
+    pub cursor_line: Option<usize>,
+    pub cursor_col: Option<usize>,
+    pub content: String,
 }
 
 /// Configuration for `create_or_open_daily_note` (`obsidian-rs daily`).
@@ -256,24 +349,86 @@ pub fn atomic_write_file(target: &Path, content: &[u8]) -> Result<(), VaultError
     Ok(())
 }
 
-/// Expand Obsidian/Templater-style template placeholders deterministically:
-/// - `{{title}}`
-/// - `{{date}}` and `{{date:FORMAT}}` (`YYYY`, `MM`, `DD`, `dddd`, `ddd`, `MMMM`, `MMM`, `HH`, `mm`)
+/// Expand Obsidian core (`{{...}}`) and Templater (`<% ... %>`) template tokens deterministically:
+/// - `{{title}}`, `{{folder}}`
+/// - `{{date}}` and `{{date:FORMAT}}` (`YYYY`, `YY`, `MM`, `DD`, `dddd`, `ddd`, `MMMM`, `MMM`, `HH`, `mm`)
 /// - `{{time}}` and `{{time:FORMAT}}` (`HH`, `mm`)
 /// - `{{yesterday}}` and `{{tomorrow}}`
 /// - `{{key}}` for any key present in `ctx.extra`
+/// - `<% tp.file.title %>`
+/// - `<% tp.file.folder() %>` and `<% tp.file.folder(true) %>`
+/// - `<% tp.file.path() %>` and `<% tp.file.path(true) %>`
+/// - `<% tp.file.creation_date("FORMAT") %>`
+/// - `<% tp.date.now("FORMAT", offset_days) %>`, `<% tp.date.tomorrow("FORMAT") %>`, `<% tp.date.yesterday("FORMAT") %>`
+/// - `<% tp.file.cursor() %>` (stripped from content; cursor position recorded in `TemplateRenderResult`)
 ///
 /// Unknown placeholders are preserved verbatim.
-pub fn expand_template(template: &str, ctx: &TemplateContext) -> String {
+pub fn expand_template_with_metadata(
+    template: &str,
+    ctx: &TemplateContext,
+) -> TemplateRenderResult {
     let bytes = template.as_bytes();
     let len = bytes.len();
     let mut out = String::with_capacity(len + 64);
     let mut i = 0usize;
+    let mut cursor_offset: Option<usize> = None;
 
     let parsed_date = parse_iso_date(&ctx.date).ok();
     let parsed_time = parse_hm_time(&ctx.time).unwrap_or((0, 0));
 
     while i < len {
+        // Templater tag `<% ... %>`
+        if bytes.get(i) == Some(&b'<') && bytes.get(i + 1) == Some(&b'%') {
+            if let Some(rel_end) = template.get(i + 2..).and_then(|s| s.find("%>")) {
+                let raw_inner = template.get(i + 2..i + 2 + rel_end).unwrap_or("");
+                let trim_left = raw_inner.starts_with('-') || raw_inner.starts_with('_');
+                let trim_right = raw_inner.ends_with('-') || raw_inner.ends_with('_');
+                let mut expr = raw_inner;
+                if trim_left {
+                    expr = expr.get(1..).unwrap_or("");
+                }
+                if trim_right && !expr.is_empty() {
+                    expr = expr.get(..expr.len() - 1).unwrap_or("");
+                }
+                let expr_trimmed = expr.trim();
+
+                match resolve_templater_expr(expr_trimmed, ctx, parsed_date, parsed_time) {
+                    TemplaterResolution::Replaced(val) => {
+                        if trim_left {
+                            trim_trailing_horizontal_ws(&mut out);
+                        }
+                        out.push_str(&val);
+                        i = i + 2 + rel_end + 2;
+                        if trim_right {
+                            i = skip_leading_horizontal_ws_and_one_newline(template, i);
+                        }
+                        continue;
+                    }
+                    TemplaterResolution::Cursor => {
+                        if trim_left {
+                            trim_trailing_horizontal_ws(&mut out);
+                        }
+                        if cursor_offset.is_none() {
+                            cursor_offset = Some(out.len());
+                        }
+                        i = i + 2 + rel_end + 2;
+                        if trim_right {
+                            i = skip_leading_horizontal_ws_and_one_newline(template, i);
+                        }
+                        continue;
+                    }
+                    TemplaterResolution::Unknown => {
+                        out.push_str("<%");
+                        out.push_str(raw_inner);
+                        out.push_str("%>");
+                        i = i + 2 + rel_end + 2;
+                        continue;
+                    }
+                }
+            }
+        }
+
+        // Core Obsidian `{{...}}` placeholder
         if bytes.get(i) == Some(&b'{') && bytes.get(i + 1) == Some(&b'{') {
             if let Some(rel_end) = template.get(i + 2..).and_then(|s| s.find("}}")) {
                 let inner_raw = template.get(i + 2..i + 2 + rel_end).unwrap_or("");
@@ -290,6 +445,7 @@ pub fn expand_template(template: &str, ctx: &TemplateContext) -> String {
                 continue;
             }
         }
+
         if let Some(ch) = template.get(i..).and_then(|s| s.chars().next()) {
             out.push(ch);
             i += ch.len_utf8();
@@ -298,7 +454,299 @@ pub fn expand_template(template: &str, ctx: &TemplateContext) -> String {
         }
     }
 
-    out
+    let (cursor_line, cursor_col) = cursor_offset
+        .map(|off| compute_line_col(&out, off))
+        .map(|(l, c)| (Some(l), Some(c)))
+        .unwrap_or((None, None));
+
+    TemplateRenderResult {
+        content: out,
+        cursor_offset,
+        cursor_line,
+        cursor_col,
+    }
+}
+
+/// Expand Obsidian core (`{{...}}`) and Templater (`<% ... %>`) placeholders into a rendered string.
+pub fn expand_template(template: &str, ctx: &TemplateContext) -> String {
+    expand_template_with_metadata(template, ctx).content
+}
+
+enum TemplaterResolution {
+    Replaced(String),
+    Cursor,
+    Unknown,
+}
+
+fn trim_trailing_horizontal_ws(s: &mut String) {
+    while s.ends_with(' ') || s.ends_with('\t') {
+        s.pop();
+    }
+}
+
+fn skip_leading_horizontal_ws_and_one_newline(s: &str, mut pos: usize) -> usize {
+    let bytes = s.as_bytes();
+    while matches!(bytes.get(pos), Some(b' ' | b'\t')) {
+        pos += 1;
+    }
+    if bytes.get(pos) == Some(&b'\r') && bytes.get(pos + 1) == Some(&b'\n') {
+        pos += 2;
+    } else if bytes.get(pos) == Some(&b'\n') {
+        pos += 1;
+    }
+    pos
+}
+
+fn compute_line_col(text: &str, byte_offset: usize) -> (usize, usize) {
+    let clamped = byte_offset.min(text.len());
+    let prefix = text.get(..clamped).unwrap_or("");
+    let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
+    let last_line = prefix.rsplit('\n').next().unwrap_or("");
+    let col = last_line.chars().count() + 1;
+    (line, col)
+}
+
+fn resolve_templater_expr(
+    expr: &str,
+    ctx: &TemplateContext,
+    parsed_date: Option<(i32, u32, u32)>,
+    parsed_time: (u32, u32),
+) -> TemplaterResolution {
+    let clean = expr.trim().trim_end_matches(';').trim();
+
+    if clean == "tp.file.title" {
+        return TemplaterResolution::Replaced(ctx.title.clone());
+    }
+
+    if let Some(args) = parse_tp_call(clean, "tp.file.folder") {
+        let relative_full = args
+            .first()
+            .map(|a| a.trim().eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+        let folder = if relative_full {
+            ctx.folder.clone()
+        } else {
+            ctx.folder.rsplit('/').next().unwrap_or("").to_string()
+        };
+        return TemplaterResolution::Replaced(folder);
+    }
+
+    if let Some(_args) = parse_tp_call(clean, "tp.file.path") {
+        return TemplaterResolution::Replaced(ctx.file_path.clone());
+    }
+
+    if let Some(_args) = parse_tp_call(clean, "tp.file.cursor") {
+        return TemplaterResolution::Cursor;
+    }
+
+    if let Some(args) = parse_tp_call(clean, "tp.file.creation_date") {
+        let fmt = args
+            .first()
+            .and_then(|a| unquote_js_string(a))
+            .unwrap_or("YYYY-MM-DD HH:mm");
+        if let Some((y, m, d)) = parsed_date {
+            return TemplaterResolution::Replaced(format_date_pattern(
+                fmt,
+                y,
+                m,
+                d,
+                parsed_time.0,
+                parsed_time.1,
+            ));
+        }
+        return TemplaterResolution::Replaced(format!("{} {}", ctx.date, ctx.time));
+    }
+
+    if let Some(args) = parse_tp_call(clean, "tp.date.now") {
+        let fmt = args
+            .first()
+            .and_then(|a| unquote_js_string(a))
+            .unwrap_or("YYYY-MM-DD");
+        let offset_days: i64 = args.get(1).and_then(|a| parse_offset_days(a)).unwrap_or(0);
+        if let Some((y, m, d)) = parsed_date {
+            let shifted = ymd_to_unix_days(y, m, d).saturating_add(offset_days);
+            let (ny, nm, nd) = unix_days_to_ymd(shifted);
+            return TemplaterResolution::Replaced(format_date_pattern(
+                fmt,
+                ny,
+                nm,
+                nd,
+                parsed_time.0,
+                parsed_time.1,
+            ));
+        }
+        return TemplaterResolution::Replaced(ctx.date.clone());
+    }
+
+    if let Some(args) = parse_tp_call(clean, "tp.date.tomorrow") {
+        let fmt = args
+            .first()
+            .and_then(|a| unquote_js_string(a))
+            .unwrap_or("YYYY-MM-DD");
+        if let Some((y, m, d)) = parsed_date {
+            let shifted = ymd_to_unix_days(y, m, d).saturating_add(1);
+            let (ny, nm, nd) = unix_days_to_ymd(shifted);
+            return TemplaterResolution::Replaced(format_date_pattern(
+                fmt,
+                ny,
+                nm,
+                nd,
+                parsed_time.0,
+                parsed_time.1,
+            ));
+        }
+        return TemplaterResolution::Unknown;
+    }
+
+    if let Some(args) = parse_tp_call(clean, "tp.date.yesterday") {
+        let fmt = args
+            .first()
+            .and_then(|a| unquote_js_string(a))
+            .unwrap_or("YYYY-MM-DD");
+        if let Some((y, m, d)) = parsed_date {
+            let shifted = ymd_to_unix_days(y, m, d).saturating_sub(1);
+            let (ny, nm, nd) = unix_days_to_ymd(shifted);
+            return TemplaterResolution::Replaced(format_date_pattern(
+                fmt,
+                ny,
+                nm,
+                nd,
+                parsed_time.0,
+                parsed_time.1,
+            ));
+        }
+        return TemplaterResolution::Unknown;
+    }
+
+    if let Some(key) = clean.strip_prefix("tp.frontmatter.") {
+        let key = key.trim();
+        if let Some(val) = ctx.extra.get(key) {
+            return TemplaterResolution::Replaced(val.clone());
+        }
+    }
+
+    TemplaterResolution::Unknown
+}
+
+fn parse_tp_call<'a>(expr: &'a str, fn_name: &str) -> Option<Vec<&'a str>> {
+    let rest = expr.strip_prefix(fn_name)?.trim();
+    if !rest.starts_with('(') || !rest.ends_with(')') || rest.len() < 2 {
+        return None;
+    }
+    let inner = rest.get(1..rest.len() - 1)?.trim();
+    if inner.is_empty() {
+        return Some(Vec::new());
+    }
+    Some(split_js_args(inner))
+}
+
+fn split_js_args(s: &str) -> Vec<&str> {
+    let mut args = Vec::new();
+    let bytes = s.as_bytes();
+    let mut start = 0usize;
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escape = false;
+
+    for (idx, &b) in bytes.iter().enumerate() {
+        if escape {
+            escape = false;
+            continue;
+        }
+        if (in_single || in_double) && b == b'\\' {
+            escape = true;
+            continue;
+        }
+        if !in_double && b == b'\'' {
+            in_single = !in_single;
+            continue;
+        }
+        if !in_single && b == b'"' {
+            in_double = !in_double;
+            continue;
+        }
+        if !in_single && !in_double && b == b',' {
+            if let Some(arg) = s.get(start..idx) {
+                args.push(arg.trim());
+            }
+            start = idx + 1;
+        }
+    }
+    if let Some(tail) = s.get(start..) {
+        args.push(tail.trim());
+    }
+    args
+}
+
+fn unquote_js_string(raw: &str) -> Option<&str> {
+    let s = raw.trim();
+    if s.len() >= 2
+        && ((s.starts_with('"') && s.ends_with('"')) || (s.starts_with('\'') && s.ends_with('\'')))
+    {
+        s.get(1..s.len() - 1)
+    } else {
+        None
+    }
+}
+
+fn parse_offset_days(raw: &str) -> Option<i64> {
+    let s = unquote_js_string(raw).unwrap_or(raw).trim();
+    if let Ok(days) = s.parse::<i64>() {
+        return Some(days);
+    }
+    // Support ISO-8601 simple day duration like `P7D` or `-P3D`
+    let (sign, body) = if let Some(rest) = s.strip_prefix('-') {
+        (-1i64, rest)
+    } else if let Some(rest) = s.strip_prefix('+') {
+        (1i64, rest)
+    } else {
+        (1i64, s)
+    };
+    if let Some(inner) = body.strip_prefix('P').and_then(|b| b.strip_suffix('D')) {
+        if let Ok(days) = inner.parse::<i64>() {
+            return Some(sign.saturating_mul(days));
+        }
+    }
+    None
+}
+
+/// Merge additional YAML frontmatter properties into a rendered Markdown note.
+/// Existing frontmatter properties are preserved; list fields (`tags`, `aliases`, `cssclasses`)
+/// are unioned without duplicates; other keys in `overrides` are added or updated.
+pub fn merge_frontmatter_properties(
+    rendered: &str,
+    overrides: &BTreeMap<String, YamlValue>,
+) -> String {
+    if overrides.is_empty() {
+        return rendered.to_string();
+    }
+    let (fm_opt, body) = split_frontmatter_and_body(rendered);
+    let mut merged_map = fm_opt.map(|(_, m)| m).unwrap_or_default();
+
+    for (k, v) in overrides {
+        if matches!(
+            k.to_ascii_lowercase().as_str(),
+            "tags" | "tag" | "aliases" | "alias" | "cssclasses" | "cssclass"
+        ) {
+            if let Some(existing) = merged_map.get(k) {
+                let mut combined = existing.to_string_list();
+                for item in v.to_string_list() {
+                    if !combined.iter().any(|x| x == &item) {
+                        combined.push(item);
+                    }
+                }
+                merged_map.insert(
+                    k.clone(),
+                    YamlValue::List(combined.into_iter().map(YamlValue::String).collect()),
+                );
+                continue;
+            }
+        }
+        merged_map.insert(k.clone(), v.clone());
+    }
+
+    let yaml = serialize_yaml_document(&merged_map);
+    format!("---\n{yaml}---\n{body}")
 }
 
 fn resolve_placeholder(
@@ -309,6 +757,9 @@ fn resolve_placeholder(
 ) -> Option<String> {
     if inner.eq_ignore_ascii_case("title") {
         return Some(ctx.title.clone());
+    }
+    if inner.eq_ignore_ascii_case("folder") {
+        return Some(ctx.folder.clone());
     }
     if inner.eq_ignore_ascii_case("date") {
         return Some(ctx.date.clone());
@@ -376,6 +827,9 @@ fn format_date_pattern(fmt: &str, y: i32, m: u32, d: u32, hh: u32, mm: u32) -> S
     while !rest.is_empty() {
         if let Some(after) = rest.strip_prefix("YYYY") {
             out.push_str(&format!("{y:04}"));
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix("YY") {
+            out.push_str(&format!("{:02}", y.rem_euclid(100)));
             rest = after;
         } else if let Some(after) = rest.strip_prefix("MMMM") {
             out.push_str(month_name_long(m));
@@ -484,7 +938,7 @@ pub fn create_or_open_daily_note(
         .filter(|t| !t.trim().is_empty())
         .unwrap_or_else(|| date_str.clone());
 
-    let mut ctx = TemplateContext::new(title, &date_str, &time_str);
+    let mut ctx = TemplateContext::new(title, &date_str, &time_str).with_vault_path(&rel_path);
     ctx.extra = config.extra.clone();
 
     let rendered = expand_template(&template_body, &ctx);
@@ -499,6 +953,146 @@ pub fn create_or_open_daily_note(
         template_used,
         content: rendered,
     })
+}
+
+/// Create a new note inside `vault_root` from an optional core/Templater template with
+/// YAML frontmatter property merging and strict vault path confinement.
+pub fn create_note_from_template(
+    vault_root: impl AsRef<Path>,
+    config: &NewNoteConfig,
+) -> Result<NewNoteResult, VaultError> {
+    let root = vault_root.as_ref();
+    if !root.is_dir() {
+        return Err(VaultError::InvalidVaultDir(root.to_path_buf()));
+    }
+
+    let raw_target = ensure_markdown_ext(config.note_path.trim());
+    let (rel_path, abs_path) = resolve_confined_vault_path(root, &raw_target)?;
+
+    if abs_path.exists() && !config.overwrite {
+        return Err(VaultError::Template(format!(
+            "target note already exists (pass overwrite=true to replace): {rel_path}"
+        )));
+    }
+
+    let (cur_y, cur_m, cur_d, cur_hh, cur_mm) = current_utc_ymdhms();
+    let date_str = match &config.date {
+        Some(raw) => {
+            let (y, m, d) = parse_iso_date(raw)?;
+            format!("{y:04}-{m:02}-{d:02}")
+        }
+        None => format!("{cur_y:04}-{cur_m:02}-{cur_d:02}"),
+    };
+    let time_str = match &config.time {
+        Some(raw) => {
+            let (hh, mm) = parse_hm_time(raw)?;
+            format!("{hh:02}:{mm:02}")
+        }
+        None => format!("{cur_hh:02}:{cur_mm:02}"),
+    };
+
+    let (template_body, template_used) = match &config.template {
+        Some(tpl_raw) => {
+            let (tpl_norm, tpl_abs) = resolve_template_file_confined(root, tpl_raw)?;
+            let body = fs::read_to_string(&tpl_abs).map_err(|source| VaultError::Io {
+                path: tpl_abs,
+                source,
+            })?;
+            (body, Some(tpl_norm))
+        }
+        None => ("# {{title}}\n\n".to_string(), None),
+    };
+
+    let stem = rel_path
+        .rsplit('/')
+        .next()
+        .unwrap_or(&rel_path)
+        .strip_suffix(".md")
+        .or_else(|| {
+            rel_path
+                .rsplit('/')
+                .next()
+                .unwrap_or(&rel_path)
+                .strip_suffix(".MD")
+        })
+        .unwrap_or(&rel_path)
+        .to_string();
+
+    let title = config
+        .title
+        .clone()
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or(stem);
+
+    let mut ctx = TemplateContext::new(&title, &date_str, &time_str).with_vault_path(&rel_path);
+    ctx.extra = config.extra.clone();
+
+    let rendered = expand_template_with_metadata(&template_body, &ctx);
+    let final_content = if config.frontmatter_props.is_empty() {
+        rendered.content.clone()
+    } else {
+        merge_frontmatter_properties(&rendered.content, &config.frontmatter_props)
+    };
+
+    // Recompute cursor offset if frontmatter merge shifted the body offset
+    let (cursor_offset, cursor_line, cursor_col) = if let Some(orig_off) = rendered.cursor_offset {
+        let delta = final_content.len() as isize - rendered.content.len() as isize;
+        let adjusted = if delta >= 0 {
+            orig_off.saturating_add(delta as usize)
+        } else {
+            orig_off.saturating_sub(delta.unsigned_abs())
+        }
+        .min(final_content.len());
+        let (l, c) = compute_line_col(&final_content, adjusted);
+        (Some(adjusted), Some(l), Some(c))
+    } else {
+        (None, None, None)
+    };
+
+    atomic_write_file(&abs_path, final_content.as_bytes())?;
+
+    Ok(NewNoteResult {
+        path: rel_path,
+        abs_path,
+        title,
+        folder: ctx.folder,
+        date: date_str,
+        time: time_str,
+        template_used,
+        cursor_offset,
+        cursor_line,
+        cursor_col,
+        content: final_content,
+    })
+}
+
+fn resolve_template_file_confined(
+    vault_root: &Path,
+    raw_name: &str,
+) -> Result<(String, PathBuf), VaultError> {
+    let safe_raw = validate_safe_vault_rel_path(raw_name)?;
+    let candidates: Vec<String> =
+        if safe_raw.contains('/') || safe_raw.to_lowercase().ends_with(".md") {
+            vec![ensure_markdown_ext(&safe_raw)]
+        } else {
+            vec![
+                format!("Templates/{safe_raw}.md"),
+                format!("templates/{safe_raw}.md"),
+                format!("{safe_raw}.md"),
+            ]
+        };
+
+    for cand in &candidates {
+        let (norm, abs) = resolve_confined_vault_path(vault_root, cand)?;
+        if abs.is_file() {
+            return Ok((norm, abs));
+        }
+    }
+
+    Err(VaultError::Template(format!(
+        "template not found in vault: '{raw_name}' (searched: {})",
+        candidates.join(", ")
+    )))
 }
 
 /// Validate and parse an ISO date `YYYY-MM-DD`, checking real calendar bounds including leap years.

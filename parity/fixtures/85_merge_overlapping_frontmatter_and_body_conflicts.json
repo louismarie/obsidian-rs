@@ -1,0 +1,25 @@
+{
+  "files": {
+    "Conflict.md": "# Conflict\n"
+  },
+  "expected_notes": 1,
+  "merge_checks": [
+    {
+      "base": "---\nstatus: draft\nowner: Alice\n---\n# Plan\n\n## Summary\nTarget Q3\n\n## Notes\nShared note\n",
+      "ours": "---\nstatus: active\nowner: Alice\n---\n# Plan\n\n## Summary\nTarget Q4\n\n## Notes\nShared note\n",
+      "theirs": "---\nstatus: archived\nowner: Alice\nreviewer: Bob\n---\n# Plan\n\n## Summary\nTarget Q1\n\n## Notes\nShared note updated\n",
+      "ours_label": "LOCAL",
+      "theirs_label": "REMOTE",
+      "show_base": true,
+      "expected_has_conflicts": true,
+      "expected_frontmatter_conflicts": 1,
+      "expected_body_conflicts": 1,
+      "expected_merged_contains": [
+        "<<<<<<< LOCAL\nstatus: active\n||||||| base\nstatus: draft\n=======\nstatus: archived\n>>>>>>> REMOTE\n",
+        "reviewer: Bob",
+        "<<<<<<< LOCAL\nTarget Q4\n||||||| base\nTarget Q3\n=======\nTarget Q1\n>>>>>>> REMOTE\n",
+        "Shared note updated"
+      ]
+    }
+  ]
+}

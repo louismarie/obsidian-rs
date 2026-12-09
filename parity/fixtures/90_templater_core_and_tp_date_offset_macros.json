@@ -1,0 +1,44 @@
+{
+  "files": {
+    "Templates/RFC.md": "---\ntitle: \"<% tp.file.title %>\"\nfolder: \"<% tp.file.folder(true) %>\"\nleaf: \"<% tp.file.folder() %>\"\ndate: \"{{date:YYYY-MM-DD}}\"\ntime: \"{{time:HH:mm}}\"\nreview_by: \"<% tp.date.now('YYYY-MM-DD', 7) %>\"\nprev: \"<% tp.date.now('YYYY-MM-DD', -1) %>\"\ntomorrow: \"<% tp.date.tomorrow('YYYY-MM-DD') %>\"\nyesterday: \"<% tp.date.yesterday('YYYY-MM-DD') %>\"\n---\n# {{title}}\nPath: <% tp.file.path(true) %>\n"
+  },
+  "expected_notes": 1,
+  "templater_checks": [
+    {
+      "template": "Title=<% tp.file.title %>|Folder=<% tp.file.folder() %>|Full=<% tp.file.folder(true) %>|Now=<% tp.date.now(\"YYYY-MM-DD\", 0) %>|Plus7=<% tp.date.now(\"YYYY-MM-DD\", 7) %>|Minus3=<% tp.date.now(\"YYYY-MM-DD\", -3) %>|Core={{date:YYYY-MM-DD}} {{time:HH:mm}}",
+      "title": "Design Doc",
+      "date": "2026-12-09",
+      "time": "16:45",
+      "file_path": "Engineering/Specs/Design Doc.md",
+      "expected_contains": [
+        "Title=Design Doc",
+        "Folder=Specs",
+        "Full=Engineering/Specs",
+        "Now=2026-12-09",
+        "Plus7=2026-12-16",
+        "Minus3=2026-12-06",
+        "Core=2026-12-09 16:45"
+      ]
+    },
+    {
+      "note_path": "Engineering/Specs/Storage RFC",
+      "template_name": "RFC",
+      "date": "2026-12-09",
+      "time": "08:15",
+      "expected_path": "Engineering/Specs/Storage RFC.md",
+      "expected_contains": [
+        "title: \"Storage RFC\"",
+        "folder: \"Engineering/Specs\"",
+        "leaf: \"Specs\"",
+        "date: \"2026-12-09\"",
+        "time: \"08:15\"",
+        "review_by: \"2026-12-16\"",
+        "prev: \"2026-12-08\"",
+        "tomorrow: \"2026-12-10\"",
+        "yesterday: \"2026-12-08\"",
+        "# Storage RFC",
+        "Path: Engineering/Specs/Storage RFC.md"
+      ]
+    }
+  ]
+}

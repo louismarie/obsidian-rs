@@ -1,0 +1,42 @@
+{
+  "files": {
+    "Tasks/Item.md": "---\nold_key: high\nstatus: active\n---\nold_key:: high\n**old_key**:: boldval\n- [ ] Ship [old_key:: medium] (old_key:: low) `[old_key:: code_keep]`\n```rust\nlet old_key = 42;\n```\n```dataview\nTABLE old_key FROM \"Tasks\" WHERE old_key = \"high\" SORT old_key ASC\n```\n",
+    "Board.base": "filters:\n  and:\n    - file.hasProperty(\"old_key\")\n    - old_key == \"high\"\nformulas:\n  label: old_key\nproperties:\n  old_key:\n    displayName: Priority Level\nviews:\n  - type: table\n    name: Main\n    order:\n      - file.name\n      - old_key\n    sort:\n      - property: old_key\n        direction: ASC\n    groupBy:\n      property: old_key\n      direction: ASC\n"
+  },
+  "expected_notes": 1,
+  "refactor_checks": [
+    {
+      "kind": "prop",
+      "old": "old_key",
+      "new": "new_key",
+      "dry_run": false,
+      "expected_files_modified": ["Board.base", "Tasks/Item.md"],
+      "expected_min_replacements": 10,
+      "expected_file_contains": {
+        "Tasks/Item.md": [
+          "new_key: high",
+          "new_key:: high",
+          "**new_key**:: boldval",
+          "[new_key:: medium]",
+          "(new_key:: low)",
+          "`[old_key:: code_keep]`",
+          "let old_key = 42;",
+          "TABLE new_key FROM \"Tasks\" WHERE new_key = \"high\" SORT new_key ASC"
+        ],
+        "Board.base": [
+          "file.hasProperty(\"new_key\")",
+          "new_key == \"high\"",
+          "label: new_key",
+          "  new_key:",
+          "      - new_key",
+          "      - property: new_key",
+          "      property: new_key"
+        ]
+      },
+      "post_base_eval": {
+        "path": "Board.base",
+        "expected_row_count": 1
+      }
+    }
+  ]
+}

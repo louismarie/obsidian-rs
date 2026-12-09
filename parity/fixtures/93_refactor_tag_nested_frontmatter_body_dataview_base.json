@@ -1,0 +1,43 @@
+{
+  "files": {
+    "Projects/Alpha.md": "---\ntags:\n  - old/nested\n  - old/nested/deep\n  - old/nested_other\nstatus: active\n---\n# Alpha\nWork on #old/nested and #old/nested/sub while keeping #old/nested_other untouched.\n```dataview\nTABLE status FROM #old/nested WHERE contains(file.tags, \"#old/nested/deep\")\n```\n",
+    "Projects/Beta.md": "---\ntags: [old/nested, shared]\n---\nBody tag #old/nested.\n",
+    "Board.base": "filters:\n  and:\n    - file.hasTag(\"old/nested\")\nviews:\n  - type: table\n    name: Main\n"
+  },
+  "expected_notes": 2,
+  "refactor_checks": [
+    {
+      "kind": "tag",
+      "old": "#old/nested",
+      "new": "#new/path",
+      "dry_run": false,
+      "expected_files_modified": ["Board.base", "Projects/Alpha.md", "Projects/Beta.md"],
+      "expected_min_replacements": 8,
+      "expected_diff_contains": [
+        "--- a/Projects/Alpha.md",
+        "+++ b/Projects/Alpha.md",
+        "--- a/Board.base"
+      ],
+      "expected_file_contains": {
+        "Projects/Alpha.md": [
+          "  - new/path",
+          "  - new/path/deep",
+          "  - old/nested_other",
+          "Work on #new/path and #new/path/sub while keeping #old/nested_other untouched.",
+          "TABLE status FROM #new/path WHERE contains(file.tags, \"#new/path/deep\")"
+        ],
+        "Projects/Beta.md": [
+          "tags: [new/path, shared]",
+          "Body tag #new/path."
+        ],
+        "Board.base": [
+          "file.hasTag(\"new/path\")"
+        ]
+      },
+      "post_base_eval": {
+        "path": "Board.base",
+        "expected_row_count": 2
+      }
+    }
+  ]
+}

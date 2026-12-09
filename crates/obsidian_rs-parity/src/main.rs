@@ -2,12 +2,19 @@
 
 use clap::{Parser, Subcommand};
 use obsidian_rs_core::{
-    apply_rename_in_memory, create_or_open_daily_note, doctor_vault, generate_synthetic_vault,
-    generate_synthetic_vault_in_memory, index_directory, index_vault, parse_base, parse_canvas,
-    publish_vault, rename_note_in_vault, render_base_view_to_html, render_note_to_html,
-    render_synthetic_note, sanitize_html, start_server, start_vault_watch, DailyNoteConfig,
-    DataviewResult, FoldState, GraphAnalyticsConfig, PublishConfig, RenderOptions, ServerConfig,
-    VaultIndex, VaultStore, WatchConfig,
+    apply_refactor_prop_in_memory, apply_refactor_tag_in_memory, apply_rename_in_memory,
+    create_encrypted_snapshot, create_encrypted_snapshot_bytes, create_note_from_template,
+    create_or_open_daily_note, decrypt_snapshot_bytes, doctor_vault, encrypt_raw_archive_payload,
+    expand_template_with_metadata, export_hugo_in_memory, export_json_graph,
+    generate_synthetic_vault, generate_synthetic_vault_in_memory, import_roam_json_in_memory,
+    index_directory, index_vault, merge_markdown_three_way, pack_unvalidated_archive_for_test,
+    parse_base, parse_canvas, publish_vault, refactor_prop_in_vault, refactor_tag_in_vault,
+    rename_note_in_vault, render_base_view_to_html, render_note_to_html, render_synthetic_note,
+    restore_encrypted_snapshot, sanitize_html, start_server, start_vault_watch,
+    validate_safe_vault_rel_path, verify_encrypted_snapshot, DailyNoteConfig, DataviewResult,
+    FoldState, GraphAnalyticsConfig, HugoExportConfig, MergeOptions, NewNoteConfig, PublishConfig,
+    RenderOptions, RoamImportOptions, ServerConfig, SnapshotCreateOptions, SnapshotRestoreOptions,
+    TemplateContext, VaultIndex, VaultStore, WatchConfig, YamlValue,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -402,6 +409,12 @@ fn eval_fixture(
     check_base_cases(&idx, &files, fixture, &mut checks_run, &mut failures)?;
     check_graph_analytics_cases(&idx, fixture, &mut checks_run, &mut failures)?;
     check_watch_daemon_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_merge_cases(fixture, &mut checks_run, &mut failures)?;
+    check_snapshot_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_templater_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_refactor_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_interop_cases(&idx, &files, fixture, &mut checks_run, &mut failures)?;
+    check_pass6_e2e_cases(&files, fixture, &mut checks_run, &mut failures)?;
 
     // Optional latency gate (debug builds get 5x headroom vs release threshold)
     if let Some(max_ms) = fixture
@@ -3305,6 +3318,1110 @@ fn check_watch_daemon_cases(
     }
 
     drop(store);
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+fn check_merge_cases(
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("merge_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+    for check in checks {
+        *checks_run += 1;
+        let base = check
+            .get("base")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("merge_check missing base")?;
+        let ours = check
+            .get("ours")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("merge_check missing ours")?;
+        let theirs = check
+            .get("theirs")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("merge_check missing theirs")?;
+        let mut opts = MergeOptions::default();
+        if let Some(lbl) = check.get("ours_label").and_then(serde_json::Value::as_str) {
+            opts.ours_label = lbl.to_string();
+        }
+        if let Some(lbl) = check
+            .get("theirs_label")
+            .and_then(serde_json::Value::as_str)
+        {
+            opts.theirs_label = lbl.to_string();
+        }
+        if let Some(sb) = check.get("show_base").and_then(serde_json::Value::as_bool) {
+            opts.show_base = sb;
+        }
+        let res = merge_markdown_three_way(base, ours, theirs, &opts);
+
+        if let Some(exp) = check
+            .get("expected_has_conflicts")
+            .and_then(serde_json::Value::as_bool)
+        {
+            if res.has_conflicts != exp {
+                failures.push(format!(
+                    "merge has_conflicts: got {}, expected {exp} (conflicts={:?})",
+                    res.has_conflicts, res.conflicts
+                ));
+            }
+        }
+        if let Some(exp) = check
+            .get("expected_frontmatter_conflicts")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if res.frontmatter_conflicts != exp as usize {
+                failures.push(format!(
+                    "merge frontmatter_conflicts: got {}, expected {exp}",
+                    res.frontmatter_conflicts
+                ));
+            }
+        }
+        if let Some(exp) = check
+            .get("expected_body_conflicts")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if res.body_conflicts != exp as usize {
+                failures.push(format!(
+                    "merge body_conflicts: got {}, expected {exp}",
+                    res.body_conflicts
+                ));
+            }
+        }
+        if let Some(arr) = check
+            .get("expected_merged_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            for sub in arr.iter().filter_map(serde_json::Value::as_str) {
+                if !res.merged.contains(sub) {
+                    failures.push(format!(
+                        "merge output missing expected substring '{sub}' in:\n{}",
+                        res.merged
+                    ));
+                }
+            }
+        }
+        if let Some(arr) = check
+            .get("expected_merged_not_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            for sub in arr.iter().filter_map(serde_json::Value::as_str) {
+                if res.merged.contains(sub) {
+                    failures.push(format!("merge output unexpectedly contained '{sub}'"));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_snapshot_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("snapshot_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+    for check in checks {
+        *checks_run += 1;
+        let kind = check
+            .get("kind")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("disk_roundtrip");
+        let passphrase = check
+            .get("passphrase")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("test-passphrase");
+        let create_opts = SnapshotCreateOptions {
+            kdf_iterations: 1_000,
+            ..SnapshotCreateOptions::default()
+        };
+
+        match kind {
+            "disk_roundtrip" => {
+                let dir = make_temp_dir("snap_rt")?;
+                let src = dir.join("src");
+                let dst = dir.join("dst");
+                let snap = dir.join("vault.obrsnap");
+                fs::create_dir_all(&src)?;
+                write_vault_files(&src, files)?;
+                // Also drop a hidden dotfile to prove hidden files are excluded
+                fs::create_dir_all(src.join(".obsidian"))?;
+                fs::write(src.join(".obsidian/cache.json"), "{}")?;
+
+                let crep = create_encrypted_snapshot(&src, &snap, passphrase, &create_opts)?;
+                if let Some(exp_n) = check
+                    .get("expected_file_count")
+                    .and_then(serde_json::Value::as_u64)
+                {
+                    if crep.file_count != exp_n as usize {
+                        failures.push(format!(
+                            "snapshot create file_count: got {}, expected {exp_n}",
+                            crep.file_count
+                        ));
+                    }
+                }
+                let vrep = verify_encrypted_snapshot(
+                    &snap,
+                    passphrase,
+                    &SnapshotRestoreOptions::default(),
+                )?;
+                if !vrep.verified {
+                    failures.push("snapshot verify returned verified=false".to_string());
+                }
+                let rrep = restore_encrypted_snapshot(
+                    &snap,
+                    &dst,
+                    passphrase,
+                    &SnapshotRestoreOptions::default(),
+                )?;
+                if rrep.file_count != crep.file_count {
+                    failures.push(format!(
+                        "snapshot restore file_count mismatch: {} vs {}",
+                        rrep.file_count, crep.file_count
+                    ));
+                }
+                for (rel, expected_content) in files {
+                    let restored_path = dst.join(rel);
+                    let got = fs::read_to_string(&restored_path).unwrap_or_default();
+                    if &got != expected_content {
+                        failures.push(format!("snapshot restored mismatch on {rel}"));
+                    }
+                }
+                if dst.join(".obsidian/cache.json").exists() {
+                    failures.push("snapshot unexpectedly restored hidden .obsidian file".into());
+                }
+                // Second restore without overwrite_existing must fail
+                if restore_encrypted_snapshot(
+                    &snap,
+                    &dst,
+                    passphrase,
+                    &SnapshotRestoreOptions::default(),
+                )
+                .is_ok()
+                {
+                    failures.push("snapshot restore unexpectedly overwrote existing files".into());
+                }
+                let _ = fs::remove_dir_all(&dir);
+            }
+            "tamper_and_auth" => {
+                let raw_files: BTreeMap<String, Vec<u8>> = files
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.as_bytes().to_vec()))
+                    .collect();
+                let (blob, _) =
+                    create_encrypted_snapshot_bytes(&raw_files, passphrase, &create_opts)?;
+
+                // Wrong passphrase
+                if decrypt_snapshot_bytes(&blob, "wrong-pass", &SnapshotRestoreOptions::default())
+                    .is_ok()
+                {
+                    failures.push("snapshot accepted wrong passphrase".into());
+                }
+                // Ciphertext / tag flip
+                let mut flipped_ct = blob.clone();
+                if let Some(last) = flipped_ct.last_mut() {
+                    *last ^= 0x01;
+                }
+                if decrypt_snapshot_bytes(
+                    &flipped_ct,
+                    passphrase,
+                    &SnapshotRestoreOptions::default(),
+                )
+                .is_ok()
+                {
+                    failures.push("snapshot accepted tampered ciphertext/tag".into());
+                }
+                // Header AAD flip (salt/iterations byte)
+                let mut flipped_hdr = blob.clone();
+                if let Some(b) = flipped_hdr.get_mut(20) {
+                    *b ^= 0x80;
+                }
+                if decrypt_snapshot_bytes(
+                    &flipped_hdr,
+                    passphrase,
+                    &SnapshotRestoreOptions::default(),
+                )
+                .is_ok()
+                {
+                    failures.push("snapshot accepted tampered AAD header".into());
+                }
+                // Truncated blob
+                let trunc = blob.get(..24).unwrap_or(&[]);
+                if decrypt_snapshot_bytes(trunc, passphrase, &SnapshotRestoreOptions::default())
+                    .is_ok()
+                {
+                    failures.push("snapshot accepted truncated blob".into());
+                }
+            }
+            "zip_bomb_and_traversal" => {
+                // 1. Path traversal inside authenticated archive
+                for bad_path in ["../escape.md", "/etc/passwd", ".git/config", "a\\..\\b.md"] {
+                    let raw = pack_unvalidated_archive_for_test(&[(bad_path, b"evil")]);
+                    let blob = encrypt_raw_archive_payload(&raw, passphrase, &create_opts)?;
+                    if decrypt_snapshot_bytes(&blob, passphrase, &SnapshotRestoreOptions::default())
+                        .is_ok()
+                    {
+                        failures.push(format!(
+                            "snapshot accepted malicious archive path '{bad_path}'"
+                        ));
+                    }
+                }
+                // 2. Zip bomb exceeding max_total_bytes and max_compression_ratio
+                let zeroes = vec![0u8; 2 * 1024 * 1024];
+                let raw_bomb = pack_unvalidated_archive_for_test(&[("bomb.bin", &zeroes)]);
+                let bomb_blob = encrypt_raw_archive_payload(&raw_bomb, passphrase, &create_opts)?;
+                let tight_size = SnapshotRestoreOptions {
+                    max_total_bytes: 256 * 1024,
+                    ..SnapshotRestoreOptions::default()
+                };
+                if decrypt_snapshot_bytes(&bomb_blob, passphrase, &tight_size).is_ok() {
+                    failures.push("snapshot failed to reject zip-bomb via max_total_bytes".into());
+                }
+                let tight_ratio = SnapshotRestoreOptions {
+                    max_total_bytes: 4 * 1024 * 1024,
+                    max_compression_ratio: 50,
+                    ..SnapshotRestoreOptions::default()
+                };
+                if decrypt_snapshot_bytes(&bomb_blob, passphrase, &tight_ratio).is_ok() {
+                    failures.push(
+                        "snapshot failed to reject zip-bomb via max_compression_ratio".into(),
+                    );
+                }
+                // 3. Symlink escape on disk restore
+                #[cfg(unix)]
+                {
+                    let dir = make_temp_dir("snap_symlink")?;
+                    let outside = dir.join("outside");
+                    let target = dir.join("target");
+                    fs::create_dir_all(&outside)?;
+                    fs::create_dir_all(&target)?;
+                    std::os::unix::fs::symlink(&outside, target.join("Sub"))?;
+
+                    let mut map = BTreeMap::new();
+                    map.insert("Sub/Secret.md".to_string(), b"escaped".to_vec());
+                    let (blob, _) =
+                        create_encrypted_snapshot_bytes(&map, passphrase, &create_opts)?;
+                    let snap = dir.join("s.obrsnap");
+                    fs::write(&snap, blob)?;
+                    if restore_encrypted_snapshot(
+                        &snap,
+                        &target,
+                        passphrase,
+                        &SnapshotRestoreOptions {
+                            overwrite_existing: true,
+                            ..SnapshotRestoreOptions::default()
+                        },
+                    )
+                    .is_ok()
+                    {
+                        failures.push("snapshot restore allowed symlink escape".into());
+                    }
+                    if outside.join("Secret.md").exists() {
+                        failures.push("snapshot restore wrote outside target via symlink".into());
+                    }
+                    let _ = fs::remove_dir_all(&dir);
+                }
+            }
+            other => {
+                failures.push(format!("unknown snapshot_check kind: {other}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_templater_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("templater_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+    for check in checks {
+        *checks_run += 1;
+        if let Some(inline_tpl) = check.get("template").and_then(serde_json::Value::as_str) {
+            let title = check
+                .get("title")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("Untitled");
+            let date = check
+                .get("date")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("2026-12-09");
+            let time = check
+                .get("time")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("09:00");
+            let rel_path = check
+                .get("file_path")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("Note.md");
+            let ctx = TemplateContext::new(title, date, time).with_vault_path(rel_path);
+            let res = expand_template_with_metadata(inline_tpl, &ctx);
+
+            if let Some(arr) = check
+                .get("expected_contains")
+                .and_then(serde_json::Value::as_array)
+            {
+                for sub in arr.iter().filter_map(serde_json::Value::as_str) {
+                    if !res.content.contains(sub) {
+                        failures.push(format!("templater missing '{sub}' in:\n{}", res.content));
+                    }
+                }
+            }
+            if let Some(arr) = check
+                .get("expected_not_contains")
+                .and_then(serde_json::Value::as_array)
+            {
+                for sub in arr.iter().filter_map(serde_json::Value::as_str) {
+                    if res.content.contains(sub) {
+                        failures.push(format!("templater unexpectedly contained '{sub}'"));
+                    }
+                }
+            }
+            if let Some(exp_line) = check
+                .get("expected_cursor_line")
+                .and_then(serde_json::Value::as_u64)
+            {
+                if res.cursor_line != Some(exp_line as usize) {
+                    failures.push(format!(
+                        "templater cursor_line: got {:?}, expected Some({exp_line})",
+                        res.cursor_line
+                    ));
+                }
+            }
+            continue;
+        }
+
+        // Disk `create_note_from_template` check
+        let dir = make_temp_dir("templater")?;
+        write_vault_files(&dir, files)?;
+
+        let note_path = check
+            .get("note_path")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("templater disk check missing note_path")?;
+        let mut cfg = NewNoteConfig::new(note_path);
+        cfg.template = check
+            .get("template_name")
+            .and_then(serde_json::Value::as_str)
+            .map(ToString::to_string);
+        cfg.title = check
+            .get("title")
+            .and_then(serde_json::Value::as_str)
+            .map(ToString::to_string);
+        cfg.date = check
+            .get("date")
+            .and_then(serde_json::Value::as_str)
+            .map(ToString::to_string);
+        cfg.time = check
+            .get("time")
+            .and_then(serde_json::Value::as_str)
+            .map(ToString::to_string);
+        cfg.overwrite = check
+            .get("overwrite")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        if let Some(props) = check
+            .get("frontmatter_props")
+            .and_then(serde_json::Value::as_object)
+        {
+            for (k, v) in props {
+                let yv: YamlValue = serde_json::from_value(v.clone())?;
+                cfg.frontmatter_props.insert(k.clone(), yv);
+            }
+        }
+
+        let res = create_note_from_template(&dir, &cfg);
+        if let Some(exp_err) = check
+            .get("expected_error_contains")
+            .and_then(serde_json::Value::as_str)
+        {
+            match res {
+                Ok(_) => failures.push(format!(
+                    "templater expected error containing '{exp_err}', got Ok"
+                )),
+                Err(e) => {
+                    if !e.to_string().contains(exp_err) {
+                        failures.push(format!("templater error '{e}' missing '{exp_err}'"));
+                    }
+                }
+            }
+            let _ = fs::remove_dir_all(&dir);
+            continue;
+        }
+
+        let created = match res {
+            Ok(c) => c,
+            Err(e) => {
+                failures.push(format!("templater create_note failed: {e}"));
+                let _ = fs::remove_dir_all(&dir);
+                continue;
+            }
+        };
+
+        if let Some(exp_path) = check
+            .get("expected_path")
+            .and_then(serde_json::Value::as_str)
+        {
+            if created.path != exp_path {
+                failures.push(format!(
+                    "templater path: got {}, expected {exp_path}",
+                    created.path
+                ));
+            }
+        }
+        if let Some(exp_has_cursor) = check
+            .get("expected_has_cursor")
+            .and_then(serde_json::Value::as_bool)
+        {
+            if created.cursor_offset.is_some() != exp_has_cursor {
+                failures.push(format!(
+                    "templater has_cursor: got {}, expected {exp_has_cursor}",
+                    created.cursor_offset.is_some()
+                ));
+            }
+        }
+        if let Some(arr) = check
+            .get("expected_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            for sub in arr.iter().filter_map(serde_json::Value::as_str) {
+                if !created.content.contains(sub) {
+                    failures.push(format!(
+                        "templater created note missing '{sub}' in:\n{}",
+                        created.content
+                    ));
+                }
+            }
+        }
+        if let Some(arr) = check
+            .get("expected_not_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            for sub in arr.iter().filter_map(serde_json::Value::as_str) {
+                if created.content.contains(sub) {
+                    failures.push(format!(
+                        "templater created note unexpectedly contained '{sub}'"
+                    ));
+                }
+            }
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+    Ok(())
+}
+
+fn check_refactor_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("refactor_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+    for check in checks {
+        *checks_run += 1;
+        let kind = check
+            .get("kind")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("refactor_check missing kind")?;
+        let old_val = check
+            .get("old")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("refactor_check missing old")?;
+        let new_val = check
+            .get("new")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("refactor_check missing new")?;
+        let dry_run = check
+            .get("dry_run")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+
+        let mut working = files.clone();
+        let res = match kind {
+            "tag" => apply_refactor_tag_in_memory(&mut working, old_val, new_val, dry_run),
+            "prop" => apply_refactor_prop_in_memory(&mut working, old_val, new_val, dry_run),
+            other => {
+                failures.push(format!("unknown refactor kind: {other}"));
+                continue;
+            }
+        };
+
+        if let Some(exp_err) = check
+            .get("expected_error_contains")
+            .and_then(serde_json::Value::as_str)
+        {
+            match res {
+                Ok(_) => failures.push(format!(
+                    "refactor({kind} {old_val}->{new_val}) expected error '{exp_err}', got Ok"
+                )),
+                Err(e) => {
+                    if !e.to_string().contains(exp_err) {
+                        failures.push(format!("refactor error '{e}' missing '{exp_err}'"));
+                    }
+                }
+            }
+            continue;
+        }
+
+        let report = match res {
+            Ok(r) => r,
+            Err(e) => {
+                failures.push(format!("refactor({kind}) failed: {e}"));
+                continue;
+            }
+        };
+
+        if let Some(exp_files) = check
+            .get("expected_files_modified")
+            .and_then(sorted_string_array)
+        {
+            let mut got = report.files_modified.clone();
+            got.sort();
+            if got != exp_files {
+                failures.push(format!(
+                    "refactor files_modified: got {got:?}, expected {exp_files:?}"
+                ));
+            }
+        }
+        if let Some(exp_total) = check
+            .get("expected_min_replacements")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.total_replacements < exp_total as usize {
+                failures.push(format!(
+                    "refactor total_replacements: got {}, expected >= {exp_total}",
+                    report.total_replacements
+                ));
+            }
+        }
+        if let Some(arr) = check
+            .get("expected_diff_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            for sub in arr.iter().filter_map(serde_json::Value::as_str) {
+                if !report.unified_diff.contains(sub) {
+                    failures.push(format!(
+                        "refactor unified_diff missing '{sub}' in:\n{}",
+                        report.unified_diff
+                    ));
+                }
+            }
+        }
+        if let Some(map) = check
+            .get("expected_file_contains")
+            .and_then(serde_json::Value::as_object)
+        {
+            for (fpath, needles) in map {
+                let Some(content) = working.get(fpath) else {
+                    failures.push(format!("refactor file missing: {fpath}"));
+                    continue;
+                };
+                if let Some(arr) = needles.as_array() {
+                    for sub in arr.iter().filter_map(serde_json::Value::as_str) {
+                        if !content.contains(sub) {
+                            failures
+                                .push(format!("refactor[{fpath}] missing '{sub}' in:\n{content}"));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(map) = check
+            .get("expected_file_not_contains")
+            .and_then(serde_json::Value::as_object)
+        {
+            for (fpath, needles) in map {
+                let Some(content) = working.get(fpath) else {
+                    continue;
+                };
+                if let Some(arr) = needles.as_array() {
+                    for sub in arr.iter().filter_map(serde_json::Value::as_str) {
+                        if content.contains(sub) {
+                            failures
+                                .push(format!("refactor[{fpath}] unexpectedly contained '{sub}'"));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(base_eval) = check.get("post_base_eval") {
+            let post_idx = index_vault(&working);
+            let bpath = base_eval
+                .get("path")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("Board.base");
+            match post_idx.evaluate_base(bpath, None) {
+                Ok(v) => {
+                    if let Some(exp_rows) = base_eval
+                        .get("expected_row_count")
+                        .and_then(serde_json::Value::as_u64)
+                    {
+                        if v.rows.len() != exp_rows as usize {
+                            failures.push(format!(
+                                "post-refactor base({bpath}) row count: got {}, expected {exp_rows}",
+                                v.rows.len()
+                            ));
+                        }
+                    }
+                }
+                Err(e) => failures.push(format!("post-refactor base({bpath}) failed: {e}")),
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_interop_cases(
+    idx: &VaultIndex,
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    // 1. Roam Research JSON import checks
+    if let Some(checks) = fixture
+        .get("roam_import_checks")
+        .and_then(serde_json::Value::as_array)
+    {
+        for check in checks {
+            *checks_run += 1;
+            let raw_json =
+                if let Some(s) = check.get("roam_json").and_then(serde_json::Value::as_str) {
+                    s.to_string()
+                } else if let Some(v) = check.get("roam_pages") {
+                    serde_json::to_string(v)?
+                } else {
+                    return Err("roam_import_check missing roam_json or roam_pages".into());
+                };
+
+            let mut opts = RoamImportOptions::default();
+            if let Some(d) = check.get("max_depth").and_then(serde_json::Value::as_u64) {
+                opts.max_depth = d as usize;
+            }
+            if let Some(p) = check.get("max_pages").and_then(serde_json::Value::as_u64) {
+                opts.max_pages = p as usize;
+            }
+            if let Some(b) = check
+                .get("max_input_bytes")
+                .and_then(serde_json::Value::as_u64)
+            {
+                opts.max_input_bytes = b as usize;
+            }
+
+            let res = import_roam_json_in_memory(&raw_json, &opts);
+            if let Some(exp_err) = check
+                .get("expected_error_contains")
+                .and_then(serde_json::Value::as_str)
+            {
+                match res {
+                    Ok(_) => {
+                        failures.push(format!("roam_import expected error '{exp_err}', got Ok"))
+                    }
+                    Err(e) => {
+                        if !e.to_string().contains(exp_err) {
+                            failures.push(format!("roam_import error '{e}' missing '{exp_err}'"));
+                        }
+                    }
+                }
+                continue;
+            }
+
+            let (out_files, report) = match res {
+                Ok(v) => v,
+                Err(e) => {
+                    failures.push(format!("roam_import failed: {e}"));
+                    continue;
+                }
+            };
+
+            // Every generated path must be strictly confined
+            for p in out_files.keys() {
+                if validate_safe_vault_rel_path(p).is_err() {
+                    failures.push(format!("roam_import emitted unsafe path: {p}"));
+                }
+            }
+
+            if let Some(exp) = check
+                .get("expected_pages_imported")
+                .and_then(serde_json::Value::as_u64)
+            {
+                if report.pages_imported != exp as usize {
+                    failures.push(format!(
+                        "roam pages_imported: got {}, expected {exp}",
+                        report.pages_imported
+                    ));
+                }
+            }
+            if let Some(exp) = check
+                .get("expected_daily_pages")
+                .and_then(serde_json::Value::as_u64)
+            {
+                if report.daily_pages_converted != exp as usize {
+                    failures.push(format!(
+                        "roam daily_pages: got {}, expected {exp}",
+                        report.daily_pages_converted
+                    ));
+                }
+            }
+            if let Some(exp) = check
+                .get("expected_block_refs_resolved")
+                .and_then(serde_json::Value::as_u64)
+            {
+                if report.block_refs_resolved != exp as usize {
+                    failures.push(format!(
+                        "roam block_refs_resolved: got {}, expected {exp}",
+                        report.block_refs_resolved
+                    ));
+                }
+            }
+            if let Some(map) = check
+                .get("expected_file_contains")
+                .and_then(serde_json::Value::as_object)
+            {
+                for (fpath, needles) in map {
+                    let Some(content) = out_files.get(fpath) else {
+                        failures.push(format!(
+                            "roam imported file missing: {fpath} (files={:?})",
+                            report.files
+                        ));
+                        continue;
+                    };
+                    if let Some(arr) = needles.as_array() {
+                        for sub in arr.iter().filter_map(serde_json::Value::as_str) {
+                            if !content.contains(sub) {
+                                failures
+                                    .push(format!("roam[{fpath}] missing '{sub}' in:\n{content}"));
+                            }
+                        }
+                    }
+                }
+            }
+            if check
+                .get("verify_post_index_zero_unresolved")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false)
+            {
+                let post_idx = index_vault(&out_files);
+                if !post_idx.unresolved_links.is_empty() {
+                    failures.push(format!(
+                        "roam imported vault had unresolved links: {:?}",
+                        post_idx.unresolved_links
+                    ));
+                }
+            }
+        }
+    }
+
+    // 2. Hugo / Astro bundle export checks
+    if let Some(checks) = fixture
+        .get("hugo_export_checks")
+        .and_then(serde_json::Value::as_array)
+    {
+        for check in checks {
+            *checks_run += 1;
+            let mut cfg = HugoExportConfig::default();
+            if let Some(sec) = check.get("section").and_then(serde_json::Value::as_str) {
+                cfg.section = sec.to_string();
+            }
+            if let Some(only_pub) = check
+                .get("only_publish_true")
+                .and_then(serde_json::Value::as_bool)
+            {
+                cfg.only_publish_true = only_pub;
+            }
+            let (out, rep) = export_hugo_in_memory(files, &cfg)?;
+
+            if let Some(exp) = check
+                .get("expected_exported_notes")
+                .and_then(serde_json::Value::as_u64)
+            {
+                if rep.exported_notes != exp as usize {
+                    failures.push(format!(
+                        "hugo exported_notes: got {}, expected {exp}",
+                        rep.exported_notes
+                    ));
+                }
+            }
+            if let Some(exp) = check
+                .get("expected_skipped_drafts")
+                .and_then(serde_json::Value::as_u64)
+            {
+                if rep.skipped_drafts != exp as usize {
+                    failures.push(format!(
+                        "hugo skipped_drafts: got {}, expected {exp}",
+                        rep.skipped_drafts
+                    ));
+                }
+            }
+            if let Some(exp) = check
+                .get("expected_links_converted")
+                .and_then(serde_json::Value::as_u64)
+            {
+                if rep.links_converted != exp as usize {
+                    failures.push(format!(
+                        "hugo links_converted: got {}, expected {exp}",
+                        rep.links_converted
+                    ));
+                }
+            }
+            if let Some(map) = check
+                .get("expected_file_contains")
+                .and_then(serde_json::Value::as_object)
+            {
+                for (fpath, needles) in map {
+                    let Some(content) = out.get(fpath) else {
+                        failures.push(format!(
+                            "hugo output missing '{fpath}' (got {:?})",
+                            rep.output_files
+                        ));
+                        continue;
+                    };
+                    if let Some(arr) = needles.as_array() {
+                        for sub in arr.iter().filter_map(serde_json::Value::as_str) {
+                            if !content.contains(sub) {
+                                failures
+                                    .push(format!("hugo[{fpath}] missing '{sub}' in:\n{content}"));
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(arr) = check
+                .get("expected_absent_files")
+                .and_then(serde_json::Value::as_array)
+            {
+                for fpath in arr.iter().filter_map(serde_json::Value::as_str) {
+                    if out.contains_key(fpath) {
+                        failures.push(format!("hugo unexpectedly exported '{fpath}'"));
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. JSON graph export checks
+    if let Some(checks) = fixture
+        .get("json_graph_checks")
+        .and_then(serde_json::Value::as_array)
+    {
+        for check in checks {
+            *checks_run += 1;
+            let analytics = check
+                .get("analytics")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(true);
+            let jg = export_json_graph(idx, analytics);
+            if let Some(exp) = check
+                .get("expected_node_count")
+                .and_then(serde_json::Value::as_u64)
+            {
+                if jg.stats.node_count != exp as usize {
+                    failures.push(format!(
+                        "json_graph node_count: got {}, expected {exp}",
+                        jg.stats.node_count
+                    ));
+                }
+            }
+            if let Some(exp) = check
+                .get("expected_edge_count")
+                .and_then(serde_json::Value::as_u64)
+            {
+                if jg.stats.edge_count != exp as usize {
+                    failures.push(format!(
+                        "json_graph edge_count: got {}, expected {exp}",
+                        jg.stats.edge_count
+                    ));
+                }
+            }
+            if analytics && !jg.nodes.is_empty() && jg.nodes.iter().any(|n| n.pagerank.is_none()) {
+                failures.push("json_graph analytics missing pagerank on node(s)".into());
+            }
+            if let Some(exp_bridges) = check
+                .get("expected_bridge_edge_count")
+                .and_then(serde_json::Value::as_u64)
+            {
+                let got_bridges = jg
+                    .edges
+                    .iter()
+                    .filter(|e| e.is_bridge == Some(true))
+                    .count();
+                if got_bridges != exp_bridges as usize {
+                    failures.push(format!(
+                        "json_graph bridge edges: got {got_bridges}, expected {exp_bridges}"
+                    ));
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn check_pass6_e2e_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(e2e) = fixture.get("pass6_e2e_check") else {
+        return Ok(());
+    };
+    *checks_run += 1;
+    let mode = e2e
+        .get("mode")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("workflow");
+
+    let dir = make_temp_dir("pass6_e2e")?;
+    let vault = dir.join("vault");
+    let snap = dir.join("vault.obrsnap");
+    let restored = dir.join("restored");
+    fs::create_dir_all(&vault)?;
+    write_vault_files(&vault, files)?;
+
+    if mode == "workflow" {
+        // 1. Create note from Templater template with frontmatter merge
+        let mut cfg = NewNoteConfig::new("Projects/Gamma.md");
+        cfg.template = Some("Project".into());
+        cfg.date = Some("2026-12-09".into());
+        cfg.time = Some("10:00".into());
+        cfg.frontmatter_props
+            .insert("owner_id".into(), YamlValue::String("Alice".into()));
+        let created = create_note_from_template(&vault, &cfg)?;
+
+        // 2. Simulate concurrent 3-way merge on created note
+        let ours = created.content.replace("status: draft", "status: active");
+        let theirs = format!("{}\n## Milestones\n- Launch v1\n", created.content);
+        let merged =
+            merge_markdown_three_way(&created.content, &ours, &theirs, &MergeOptions::default());
+        if merged.has_conflicts {
+            failures.push("pass6_e2e workflow merge had unexpected conflicts".into());
+        }
+        fs::write(&created.abs_path, &merged.merged)?;
+
+        // 3. Vault-wide tag + property refactor on disk
+        let tag_rep = refactor_tag_in_vault(&vault, "#legacy/proj", "#active/proj", false)?;
+        if tag_rep.files_modified.is_empty() {
+            failures.push("pass6_e2e tag refactor modified 0 files".into());
+        }
+        let prop_rep = refactor_prop_in_vault(&vault, "owner_id", "assignee", false)?;
+        if prop_rep.files_modified.is_empty() {
+            failures.push("pass6_e2e prop refactor modified 0 files".into());
+        }
+
+        // 4. Encrypted AES-256-GCM snapshot + restore
+        let c_opts = SnapshotCreateOptions {
+            kdf_iterations: 1_000,
+            ..SnapshotCreateOptions::default()
+        };
+        let c_rep = create_encrypted_snapshot(&vault, &snap, "e2e-pass-2026", &c_opts)?;
+        let r_rep = restore_encrypted_snapshot(
+            &snap,
+            &restored,
+            "e2e-pass-2026",
+            &SnapshotRestoreOptions::default(),
+        )?;
+        if c_rep.file_count != r_rep.file_count {
+            failures.push("pass6_e2e snapshot file count mismatch".into());
+        }
+
+        // 5. Index restored vault and verify .base & Dataview reflect refactored tags & props
+        let idx = index_directory(&restored)?;
+        let view = idx.evaluate_base("Projects.base", None)?;
+        let exp_rows = e2e
+            .get("expected_base_rows")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(1) as usize;
+        if view.rows.len() != exp_rows {
+            failures.push(format!(
+                "pass6_e2e restored base rows: got {}, expected {exp_rows}",
+                view.rows.len()
+            ));
+        }
+    } else if mode == "scale_gate" {
+        let t0 = Instant::now();
+        let tag_rep = refactor_tag_in_vault(&vault, "#vault/synthetic", "#vault/migrated", false)?;
+        let prop_rep = refactor_prop_in_vault(&vault, "priority", "urgency", false)?;
+        let c_opts = SnapshotCreateOptions {
+            kdf_iterations: 1_000,
+            ..SnapshotCreateOptions::default()
+        };
+        let c_rep = create_encrypted_snapshot(&vault, &snap, "scale-pass", &c_opts)?;
+        let r_rep = restore_encrypted_snapshot(
+            &snap,
+            &restored,
+            "scale-pass",
+            &SnapshotRestoreOptions::default(),
+        )?;
+        let restored_idx = index_directory(&restored)?;
+        let jg = export_json_graph(&restored_idx, true);
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let expected_notes = files.len();
+        if tag_rep.files_modified.len() != expected_notes {
+            failures.push(format!(
+                "scale_gate tag refactor modified {} != {expected_notes}",
+                tag_rep.files_modified.len()
+            ));
+        }
+        if prop_rep.files_modified.len() != expected_notes {
+            failures.push(format!(
+                "scale_gate prop refactor modified {} != {expected_notes}",
+                prop_rep.files_modified.len()
+            ));
+        }
+        if c_rep.file_count != expected_notes || r_rep.file_count != expected_notes {
+            failures.push(format!(
+                "scale_gate snapshot count mismatch: created={} restored={} expected={expected_notes}",
+                c_rep.file_count, r_rep.file_count
+            ));
+        }
+        if jg.stats.note_count != expected_notes {
+            failures.push(format!(
+                "scale_gate json_graph note_count {} != {expected_notes}",
+                jg.stats.note_count
+            ));
+        }
+        if let Some(max_ms) = e2e.get("max_e2e_ms").and_then(serde_json::Value::as_f64) {
+            let limit = if cfg!(debug_assertions) {
+                max_ms * 5.0
+            } else {
+                max_ms
+            };
+            if elapsed_ms > limit {
+                failures.push(format!(
+                    "scale_gate elapsed {:.2}ms exceeded {:.2}ms",
+                    elapsed_ms, limit
+                ));
+            }
+        }
+    }
+
     let _ = fs::remove_dir_all(&dir);
     Ok(())
 }

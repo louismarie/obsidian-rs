@@ -1,0 +1,51 @@
+{
+  "files": {
+    "Placeholder.md": "# Placeholder\n"
+  },
+  "expected_notes": 1,
+  "roam_import_checks": [
+    {
+      "roam_pages": [
+        {
+          "title": "December 9th, 2026",
+          "create-time": 1796774400000,
+          "children": [
+            {
+              "uid": "dailyBlk1",
+              "string": "Reviewed ((archBlk1)) with [[System Design]]",
+              "children": [
+                { "uid": "todo1", "string": "{{[[TODO]]}} Write ^^parity^^ tests" },
+                { "uid": "done1", "string": "{{[[DONE]]}} Implement __AES-256-GCM__" }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "System Design",
+          "children": [
+            {
+              "uid": "archBlk1",
+              "string": "Zero-unsafe engine invariant from [[December 9th, 2026]]",
+              "heading": 1
+            }
+          ]
+        }
+      ],
+      "expected_pages_imported": 2,
+      "expected_daily_pages": 1,
+      "expected_block_refs_resolved": 1,
+      "verify_post_index_zero_unresolved": true,
+      "expected_file_contains": {
+        "Daily/2026-12-09.md": [
+          "date: 2026-12-09",
+          "Reviewed [[System Design#^archBlk1]] with [[System Design]]",
+          "  - [ ] Write ==parity== tests",
+          "  - [x] Implement *AES-256-GCM*"
+        ],
+        "System Design.md": [
+          "## Zero-unsafe engine invariant from [[2026-12-09]] ^archBlk1"
+        ]
+      }
+    }
+  ]
+}
