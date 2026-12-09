@@ -1,0 +1,27 @@
+{
+  "files": {
+    "Note.md": "# Root Note\n",
+    "Projects/Note.md": "# Projects Note\n",
+    "Projects/Deep/Target.md": "# Deep Target\n",
+    "Projects/Target.md": "# Mid Target\n",
+    "Index.md": "Links: [[Note]], [[Projects/Note]], [[Target]], [[Deep/Target]], [[projects/deep/target]]\n",
+    "Projects/Sibling.md": "Relative: [[./Note]], [[../Note]], [[./Deep/Target]]\n"
+  },
+  "expected_notes": 6,
+  "expected_resolved_links": 8,
+  "expected_unresolved_links": [],
+  "expected_resolved_link_targets": {
+    "Index.md": [
+      "Note.md",
+      "Projects/Note.md",
+      "Projects/Target.md",
+      "Projects/Deep/Target.md",
+      "Projects/Deep/Target.md"
+    ],
+    "Projects/Sibling.md": [
+      "Projects/Note.md",
+      "Note.md",
+      "Projects/Deep/Target.md"
+    ]
+  }
+}

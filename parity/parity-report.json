@@ -1,8 +1,8 @@
 {
   "repo": "obsidian-rs",
   "upstream": "Obsidian (Electron / Markdown Vault Format)",
-  "passed": 2,
-  "total": 2,
+  "passed": 16,
+  "total": 16,
   "pass_rate_pct": 100.0,
   "live_oracle": false,
   "cases": [
@@ -10,15 +10,113 @@
       "id": "01_wikilinks_and_backlinks",
       "description": "Wikilinks with aliases, headings, embeds, and frontmatter tags",
       "passed": true,
-      "elapsed_us": 44,
-      "detail": "notes=2 links=3 tags=3"
+      "elapsed_us": 575,
+      "detail": "notes=2 links=3 tags=3 tasks=0 checks=5"
     },
     {
       "id": "02_tasks_and_dataview",
       "description": "Task extraction and property filtering across folder hierarchy",
       "passed": true,
-      "elapsed_us": 13,
-      "detail": "notes=2 links=0 tags=0"
+      "elapsed_us": 305,
+      "detail": "notes=2 links=0 tags=0 tasks=3 checks=4"
+    },
+    {
+      "id": "03_shortest_path_disambiguation",
+      "description": "Shortest-path, explicit path, suffix path, and relative ./ ../ link resolution",
+      "passed": true,
+      "elapsed_us": 475,
+      "detail": "notes=6 links=8 tags=0 tasks=0 checks=6"
+    },
+    {
+      "id": "04_aliases_and_case_insensitivity",
+      "description": "YAML aliases (singular & multiline) and case-insensitive link resolution",
+      "passed": true,
+      "elapsed_us": 366,
+      "detail": "notes=2 links=4 tags=0 tasks=0 checks=8"
+    },
+    {
+      "id": "05_headings_and_block_ids",
+      "description": "H1-H6 heading outline, anchor slugs, block IDs, and self-links",
+      "passed": true,
+      "elapsed_us": 353,
+      "detail": "notes=2 links=5 tags=0 tasks=0 checks=7"
+    },
+    {
+      "id": "06_embeds_vs_links",
+      "description": "Embeds (![[Note]], ![[Image.png|300]]) vs wikilinks and Markdown links",
+      "passed": true,
+      "elapsed_us": 356,
+      "detail": "notes=2 links=2 tags=0 tasks=0 checks=7"
+    },
+    {
+      "id": "07_code_block_and_url_tag_exclusion",
+      "description": "Strict tag & link exclusion in fenced code blocks, inline code, URLs, and hex colors",
+      "passed": true,
+      "elapsed_us": 320,
+      "detail": "notes=1 links=0 tags=4 tasks=0 checks=5"
+    },
+    {
+      "id": "08_yaml_frontmatter_complex",
+      "description": "YAML scalars, dates, inline & multiline lists, cssclasses, and nested maps",
+      "passed": true,
+      "elapsed_us": 477,
+      "detail": "notes=2 links=0 tags=4 tasks=0 checks=13"
+    },
+    {
+      "id": "09_callouts_and_footnotes",
+      "description": "Obsidian callouts (standard, collapsed -, expanded +) and multiline footnotes",
+      "passed": true,
+      "elapsed_us": 313,
+      "detail": "notes=1 links=0 tags=0 tasks=0 checks=4"
+    },
+    {
+      "id": "10_tasks_and_inline_fields",
+      "description": "Task statuses ([ ], [x], [/], [-], [>]) and Dataview inline fields",
+      "passed": true,
+      "elapsed_us": 322,
+      "detail": "notes=1 links=0 tags=1 tasks=5 checks=12"
+    },
+    {
+      "id": "11_dataview_table_query",
+      "description": "Dataview TABLE with FROM #tag OR folder, WHERE, SORT, LIMIT, WITHOUT ID, AS",
+      "passed": true,
+      "elapsed_us": 505,
+      "detail": "notes=5 links=0 tags=3 tasks=0 checks=4"
+    },
+    {
+      "id": "12_dataview_list_and_task_queries",
+      "description": "Dataview LIST and TASK queries with !completed, !archived, and inline due sorting",
+      "passed": true,
+      "elapsed_us": 453,
+      "detail": "notes=3 links=0 tags=1 tasks=4 checks=6"
+    },
+    {
+      "id": "13_obsidian_search_queries",
+      "description": "Obsidian search syntax: tag:, path:, file:, line:(), exact phrase, OR, -exclude",
+      "passed": true,
+      "elapsed_us": 334,
+      "detail": "notes=3 links=0 tags=3 tasks=0 checks=6"
+    },
+    {
+      "id": "14_backlinks_orphans_and_cycles",
+      "description": "Bidirectional backlinks graph, orphan detection, dead links, and cycle detection",
+      "passed": true,
+      "elapsed_us": 455,
+      "detail": "notes=7 links=6 tags=0 tasks=0 checks=14"
+    },
+    {
+      "id": "15_unicode_filenames_and_tags",
+      "description": "Unicode filenames, percent-encoded Markdown links, headings, and nested Unicode tags",
+      "passed": true,
+      "elapsed_us": 467,
+      "detail": "notes=3 links=5 tags=3 tasks=0 checks=9"
+    },
+    {
+      "id": "16_scale_2000_notes_parity_gate",
+      "description": "2,000-note synthetic vault parity, Dataview/search accuracy, and latency gate",
+      "passed": true,
+      "elapsed_us": 240719,
+      "detail": "notes=2000 links=4000 tags=21 tasks=4000 checks=11"
     }
   ]
 }

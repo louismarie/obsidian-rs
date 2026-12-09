@@ -1,0 +1,25 @@
+{
+  "files": {
+    "Areas/Health.md": "---\narchived: false\nrank: 2\ntags: [sprint]\n---\n- [ ] Run 5km [due:: 2026-12-18]\n- [x] Stretch [due:: 2026-12-01]\n",
+    "Areas/Finance.md": "---\narchived: false\nrank: 1\ntags: [sprint]\n---\n- [ ] Reconcile budget [due:: 2026-12-12]\n",
+    "Areas/Old.md": "---\narchived: true\nrank: 3\ntags: [sprint]\n---\n- [ ] Legacy cleanup [due:: 2026-12-05]\n"
+  },
+  "expected_notes": 3,
+  "expected_open_tasks": 3,
+  "expected_done_tasks": 1,
+  "dataview_checks": [
+    {
+      "query": "LIST FROM \"Areas\" WHERE !archived SORT rank ASC",
+      "expected_kind": "list",
+      "expected_files": ["Areas/Finance.md", "Areas/Health.md"]
+    },
+    {
+      "query": "TASK FROM #sprint WHERE !completed AND !archived SORT due ASC",
+      "expected_kind": "task",
+      "expected_task_texts": [
+        "Reconcile budget [due:: 2026-12-12]",
+        "Run 5km [due:: 2026-12-18]"
+      ]
+    }
+  ]
+}

@@ -12,6 +12,76 @@
       "id": "02_tasks_and_dataview",
       "description": "Task extraction and property filtering across folder hierarchy",
       "fixture": "fixtures/02_tasks_and_dataview.json"
+    },
+    {
+      "id": "03_shortest_path_disambiguation",
+      "description": "Shortest-path, explicit path, suffix path, and relative ./ ../ link resolution",
+      "fixture": "fixtures/03_shortest_path_disambiguation.json"
+    },
+    {
+      "id": "04_aliases_and_case_insensitivity",
+      "description": "YAML aliases (singular & multiline) and case-insensitive link resolution",
+      "fixture": "fixtures/04_aliases_and_case_insensitivity.json"
+    },
+    {
+      "id": "05_headings_and_block_ids",
+      "description": "H1-H6 heading outline, anchor slugs, block IDs, and self-links",
+      "fixture": "fixtures/05_headings_and_block_ids.json"
+    },
+    {
+      "id": "06_embeds_vs_links",
+      "description": "Embeds (![[Note]], ![[Image.png|300]]) vs wikilinks and Markdown links",
+      "fixture": "fixtures/06_embeds_vs_links.json"
+    },
+    {
+      "id": "07_code_block_and_url_tag_exclusion",
+      "description": "Strict tag & link exclusion in fenced code blocks, inline code, URLs, and hex colors",
+      "fixture": "fixtures/07_code_block_and_url_tag_exclusion.json"
+    },
+    {
+      "id": "08_yaml_frontmatter_complex",
+      "description": "YAML scalars, dates, inline & multiline lists, cssclasses, and nested maps",
+      "fixture": "fixtures/08_yaml_frontmatter_complex.json"
+    },
+    {
+      "id": "09_callouts_and_footnotes",
+      "description": "Obsidian callouts (standard, collapsed -, expanded +) and multiline footnotes",
+      "fixture": "fixtures/09_callouts_and_footnotes.json"
+    },
+    {
+      "id": "10_tasks_and_inline_fields",
+      "description": "Task statuses ([ ], [x], [/], [-], [>]) and Dataview inline fields",
+      "fixture": "fixtures/10_tasks_and_inline_fields.json"
+    },
+    {
+      "id": "11_dataview_table_query",
+      "description": "Dataview TABLE with FROM #tag OR folder, WHERE, SORT, LIMIT, WITHOUT ID, AS",
+      "fixture": "fixtures/11_dataview_table_query.json"
+    },
+    {
+      "id": "12_dataview_list_and_task_queries",
+      "description": "Dataview LIST and TASK queries with !completed, !archived, and inline due sorting",
+      "fixture": "fixtures/12_dataview_list_and_task_queries.json"
+    },
+    {
+      "id": "13_obsidian_search_queries",
+      "description": "Obsidian search syntax: tag:, path:, file:, line:(), exact phrase, OR, -exclude",
+      "fixture": "fixtures/13_obsidian_search_queries.json"
+    },
+    {
+      "id": "14_backlinks_orphans_and_cycles",
+      "description": "Bidirectional backlinks graph, orphan detection, dead links, and cycle detection",
+      "fixture": "fixtures/14_backlinks_orphans_and_cycles.json"
+    },
+    {
+      "id": "15_unicode_filenames_and_tags",
+      "description": "Unicode filenames, percent-encoded Markdown links, headings, and nested Unicode tags",
+      "fixture": "fixtures/15_unicode_filenames_and_tags.json"
+    },
+    {
+      "id": "16_scale_2000_notes_parity_gate",
+      "description": "2,000-note synthetic vault parity, Dataview/search accuracy, and latency gate",
+      "fixture": "fixtures/16_scale_2000_notes_parity_gate.json"
     }
   ]
 }

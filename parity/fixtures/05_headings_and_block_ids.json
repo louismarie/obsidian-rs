@@ -1,0 +1,22 @@
+{
+  "files": {
+    "Spec.md": "# Rust Vault Spec ^spec-title\n## Parser Rules (v2) ##\n### Inline Fields\nDetails about indexing. ^idx-block\n\n^standalone-block\nSee [[#Parser Rules (v2)]] and [[#^idx-block]].\n",
+    "Consumer.md": "Read [[Spec#Parser Rules (v2)|Rules]] and [[Spec#^idx-block]] and [[Spec#Inline Fields]].\n"
+  },
+  "expected_notes": 2,
+  "expected_resolved_links": 5,
+  "expected_unresolved_links": [],
+  "expected_headings": {
+    "Spec.md": [
+      { "level": 1, "text": "Rust Vault Spec", "slug": "rust-vault-spec" },
+      { "level": 2, "text": "Parser Rules (v2)", "slug": "parser-rules-v2" },
+      { "level": 3, "text": "Inline Fields", "slug": "inline-fields" }
+    ]
+  },
+  "expected_block_ids": {
+    "Spec.md": ["spec-title", "idx-block", "standalone-block"]
+  },
+  "expected_backlinks": {
+    "Spec.md": ["Consumer.md", "Spec.md"]
+  }
+}

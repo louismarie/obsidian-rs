@@ -1,0 +1,30 @@
+{
+  "files": {
+    "Projects/Alpha.md": "---\nstatus: active\npriority: 2\ndue: 2026-12-20\ntags: [work/rust]\n---\nAlpha body\n",
+    "Projects/Beta.md": "---\nstatus: active\npriority: 1\ndue: 2026-12-10\n---\nBeta body\n",
+    "Projects/Gamma.md": "---\nstatus: archived\npriority: 1\ndue: 2026-11-01\n---\nGamma body\n",
+    "Areas/Delta.md": "---\nstatus: active\npriority: 2\ndue: 2026-12-15\ntags: [work/infra]\n---\nDelta body\n",
+    "Areas/Epsilon.md": "---\nstatus: active\npriority: 4\ndue: 2026-12-30\ntags: [work/ops]\n---\nEpsilon body\n"
+  },
+  "expected_notes": 5,
+  "dataview_checks": [
+    {
+      "query": "TABLE status, priority, due FROM #work OR \"Projects\" WHERE status = \"active\" AND priority <= 2 SORT priority ASC, due ASC LIMIT 50",
+      "expected_kind": "table",
+      "expected_headers": ["File", "status", "priority", "due"],
+      "expected_rows": [
+        ["Projects/Beta.md", "active", 1, "2026-12-10"],
+        ["Areas/Delta.md", "active", 2, "2026-12-15"],
+        ["Projects/Alpha.md", "active", 2, "2026-12-20"]
+      ]
+    },
+    {
+      "query": "TABLE WITHOUT ID file.name AS \"Name\", priority FROM \"Projects\" WHERE status = \"active\" SORT priority ASC LIMIT 1",
+      "expected_kind": "table",
+      "expected_headers": ["Name", "priority"],
+      "expected_rows": [
+        ["Beta", 1]
+      ]
+    }
+  ]
+}

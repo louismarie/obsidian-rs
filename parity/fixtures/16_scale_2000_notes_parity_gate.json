@@ -1,0 +1,30 @@
+{
+  "synthetic": {
+    "note_count": 2000
+  },
+  "expected_notes": 2000,
+  "expected_resolved_links": 4000,
+  "expected_unresolved_links": [],
+  "expected_open_tasks": 2000,
+  "expected_done_tasks": 2000,
+  "expected_total_tasks": 4000,
+  "max_latency_ms": 250.0,
+  "search_checks": [
+    {
+      "query": "tag:#topic/t0 path:\"Projects/\"",
+      "expected_count": 200
+    }
+  ],
+  "dataview_checks": [
+    {
+      "query": "TABLE status, priority FROM \"Projects\" WHERE status = \"active\" AND priority <= 2 SORT priority ASC LIMIT 50",
+      "expected_kind": "table",
+      "expected_count": 50
+    },
+    {
+      "query": "TASK FROM #topic/t0 WHERE !completed LIMIT 25",
+      "expected_kind": "task",
+      "expected_count": 25
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "files": {
+    "A.md": "Links to [[B]] and [[MissingTarget]].\n",
+    "B.md": "Links to [[C]].\n",
+    "C.md": "Closes cycle to [[A]].\n",
+    "Pair1.md": "Links [[Pair2]].\n",
+    "Pair2.md": "Links [[Pair1]].\n",
+    "OrphanOne.md": "Completely isolated note.\n",
+    "OrphanSelf.md": "Only self-link [[#Intro]].\n# Intro\n"
+  },
+  "expected_notes": 7,
+  "expected_resolved_links": 6,
+  "expected_unresolved_links": ["MissingTarget"],
+  "expected_orphans": ["OrphanOne.md", "OrphanSelf.md"],
+  "expected_cycles": [
+    ["A.md", "B.md", "C.md", "A.md"],
+    ["OrphanSelf.md", "OrphanSelf.md"],
+    ["Pair1.md", "Pair2.md", "Pair1.md"]
+  ],
+  "expected_backlinks": {
+    "A.md": ["C.md"],
+    "B.md": ["A.md"],
+    "C.md": ["B.md"],
+    "Pair1.md": ["Pair2.md"],
+    "Pair2.md": ["Pair1.md"]
+  },
+  "expected_outgoing": {
+    "A.md": ["B.md"],
+    "B.md": ["C.md"],
+    "C.md": ["A.md"]
+  }
+}

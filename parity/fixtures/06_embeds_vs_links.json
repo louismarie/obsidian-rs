@@ -1,0 +1,15 @@
+{
+  "files": {
+    "Overview.md": "Link [[Child]] and [MD Link](Child.md#Details) and [External](https://example.com/#frag).\nEmbeds: ![[Child]], ![[Assets/Diagram.png|300]], ![[Child#Details]], ![[Missing.png]].\n",
+    "Child.md": "# Details\nEmbedded content.\n",
+    "Assets/Diagram.png": ""
+  },
+  "expected_notes": 2,
+  "expected_resolved_links": 2,
+  "expected_unresolved_links": [],
+  "expected_resolved_embeds": 3,
+  "expected_unresolved_embeds": ["Missing.png"],
+  "expected_backlinks": {
+    "Child.md": ["Overview.md"]
+  }
+}

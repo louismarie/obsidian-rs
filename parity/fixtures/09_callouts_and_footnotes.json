@@ -1,0 +1,19 @@
+{
+  "files": {
+    "CalloutsAndFootnotes.md": "> [!note] Design Principle\n> Keep all outputs deterministic.\n> Never panic in library code.\n\n> [!WARNING]- Breaking Caveat\n> Requires schema migration.\n\n> [!tip]+ Fast Path\n> Parallel scan scales linearly.\n\nHere is a claim[^1] and another[^ref-a].\n\n[^1]: First citation\n  with continuation.\n[^ref-a]: Second citation.\n"
+  },
+  "expected_notes": 1,
+  "expected_callouts": {
+    "CalloutsAndFootnotes.md": [
+      { "type": "note", "title": "Design Principle", "foldable": null },
+      { "type": "warning", "title": "Breaking Caveat", "foldable": "collapsed" },
+      { "type": "tip", "title": "Fast Path", "foldable": "expanded" }
+    ]
+  },
+  "expected_footnotes": {
+    "CalloutsAndFootnotes.md": {
+      "refs": ["1", "ref-a"],
+      "defs": ["1", "ref-a"]
+    }
+  }
+}

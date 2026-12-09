@@ -1,0 +1,31 @@
+{
+  "files": {
+    "ComplexFrontmatter.md": "---\ntitle: \"Vault Engine: Spec\"\nversion: 2\nscore: 98.5\npublished: true\ncreated: 2026-12-09\ntags:\n  - #architecture/core\n  - rust\naliases: [Core Engine, Engine Spec]\ncssclasses:\n  - wide-page\n  - dark-accent\nmeta:\n  owner: Alice\n  team: Systems\n  tier: 1\n---\n# Complex Frontmatter\n",
+    "InlineListTags.md": "---\ntags: [inline/one, #inline/two]\ncssclass: compact\n---\nBody\n"
+  },
+  "expected_notes": 2,
+  "expected_tags": [
+    "architecture/core",
+    "inline/one",
+    "inline/two",
+    "rust"
+  ],
+  "expected_cssclasses": {
+    "ComplexFrontmatter.md": ["wide-page", "dark-accent"],
+    "InlineListTags.md": ["compact"]
+  },
+  "expected_aliases": {
+    "ComplexFrontmatter.md": ["Core Engine", "Engine Spec"]
+  },
+  "expected_properties": {
+    "ComplexFrontmatter.md": {
+      "title": "Vault Engine: Spec",
+      "version": 2,
+      "score": 98.5,
+      "published": true,
+      "created": "2026-12-09",
+      "meta.owner": "Alice",
+      "meta.tier": 1
+    }
+  }
+}

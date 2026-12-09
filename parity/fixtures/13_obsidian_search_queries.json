@@ -1,0 +1,26 @@
+{
+  "files": {
+    "Projects/Alpha.md": "---\ntags: [rust/core]\n---\nBuilding a zero-copy async runtime in Rust.\nExact target phrase appears here.\n",
+    "Projects/Beta.md": "---\ntags: [rust/cli, archived]\n---\nasync on line one\nruntime on line two\nExact target phrase appears here.\n",
+    "Areas/Gamma.md": "---\ntags: [rust/core]\n---\nBuilding a zero-copy async runtime in Rust.\n"
+  },
+  "expected_notes": 3,
+  "search_checks": [
+    {
+      "query": "tag:#rust path:\"Projects/\" file:Alpha line:(async runtime) \"exact target phrase\" -archived",
+      "expected_paths": ["Projects/Alpha.md"]
+    },
+    {
+      "query": "tag:#rust -tag:#archived",
+      "expected_paths": ["Areas/Gamma.md", "Projects/Alpha.md"]
+    },
+    {
+      "query": "file:Beta OR file:Gamma",
+      "expected_paths": ["Areas/Gamma.md", "Projects/Beta.md"]
+    },
+    {
+      "query": "line:(zero-copy runtime)",
+      "expected_paths": ["Areas/Gamma.md", "Projects/Alpha.md"]
+    }
+  ]
+}

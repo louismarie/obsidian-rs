@@ -1,0 +1,20 @@
+{
+  "files": {
+    "Sprint.md": "---\nstatus: active\n---\nlead:: Clara\n- [ ] Ship parser [due:: 2026-12-31] [priority:: 1] #sprint/q4\n- [x] Setup CI (effort:: 2)\n- [/] Benchmark 10k notes [due:: 2026-12-20]\n- [-] Drop legacy shim\n- [>] Defer optional plugin\n"
+  },
+  "expected_notes": 1,
+  "expected_open_tasks": 1,
+  "expected_done_tasks": 1,
+  "expected_in_progress_tasks": 1,
+  "expected_cancelled_tasks": 1,
+  "expected_total_tasks": 5,
+  "expected_tags": ["sprint/q4"],
+  "expected_properties": {
+    "Sprint.md": {
+      "status": "active",
+      "lead": "Clara",
+      "priority": 1,
+      "effort": 2
+    }
+  }
+}

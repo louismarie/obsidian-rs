@@ -1,0 +1,17 @@
+{
+  "files": {
+    "Guides/Architecture.md": "---\naliases:\n  - System Design\n  - Arch Doc\n---\n# Architecture\nBack to [[home page]].\n",
+    "Home.md": "---\nalias: Home Page\n---\nSee [[SYSTEM DESIGN]] and [[arch doc|Specs]] and [[guides/architecture]].\n"
+  },
+  "expected_notes": 2,
+  "expected_resolved_links": 4,
+  "expected_unresolved_links": [],
+  "expected_aliases": {
+    "Guides/Architecture.md": ["System Design", "Arch Doc"],
+    "Home.md": ["Home Page"]
+  },
+  "expected_backlinks": {
+    "Guides/Architecture.md": ["Home.md"],
+    "Home.md": ["Guides/Architecture.md"]
+  }
+}

@@ -1,146 +1,205 @@
 #![forbid(unsafe_code)]
 
+pub mod dataview;
+pub mod error;
+pub mod fs;
+pub mod graph;
+pub mod parser;
+pub mod search;
+pub mod yaml;
+
+pub use dataview::{
+    eval_dataview_query, execute_dataview, parse_dataview_query, DataviewListItem, DataviewQuery,
+    DataviewResult,
+};
+pub use error::VaultError;
+pub use fs::{
+    generate_synthetic_vault, generate_synthetic_vault_in_memory, index_directory,
+    render_synthetic_note, SyntheticVaultSummary,
+};
+pub use graph::{DeadLink, LinkResolver, VaultGraph};
+pub use parser::{
+    heading_slug, normalize_vault_path, parse_note, BlockId, Callout, Embed, FoldState,
+    FootnoteDef, Heading, Link, LinkKind, Note, Task, TaskStatus,
+};
+pub use search::{execute_search, parse_search_query, SearchExpr, SearchHit};
+pub use yaml::{parse_frontmatter, parse_yaml_document, YamlValue};
+
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+/// Complete deterministic index of an Obsidian vault.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VaultIndex {
     pub note_count: usize,
     pub resolved_links: usize,
     pub unresolved_links: Vec<String>,
+    pub resolved_embeds: usize,
+    pub unresolved_embeds: Vec<String>,
     pub tags: Vec<String>,
     pub open_tasks: usize,
     pub done_tasks: usize,
+    pub in_progress_tasks: usize,
+    pub cancelled_tasks: usize,
+    pub total_tasks: usize,
+    pub notes: BTreeMap<String, Note>,
+    pub graph: VaultGraph,
 }
 
+impl VaultIndex {
+    /// Run an Obsidian search query (`tag:`, `path:`, `file:`, `line:(...)`, `"phrase"`, `-exclude`).
+    pub fn search(&self, query: &str) -> Result<Vec<SearchHit>, VaultError> {
+        execute_search(&self.notes, query)
+    }
+
+    /// Run a Dataview query (`TABLE`, `LIST`, or `TASK`).
+    pub fn query_dataview(&self, query: &str) -> Result<DataviewResult, VaultError> {
+        execute_dataview(&self.notes, &self.graph, query)
+    }
+
+    /// Export the resolved link graph as Graphviz DOT.
+    pub fn to_dot(&self) -> String {
+        self.graph.to_dot()
+    }
+}
+
+/// Index an in-memory map of `vault-relative path -> file content`.
+/// Automatically parses in parallel on multi-core machines for large vaults while guaranteeing
+/// 100% deterministic output.
 pub fn index_vault(files: &BTreeMap<String, String>) -> VaultIndex {
-    let mut known_titles: BTreeSet<String> = BTreeSet::new();
-    let mut aliases_map: BTreeSet<String> = BTreeSet::new();
-    let mut tags: BTreeSet<String> = BTreeSet::new();
-    let mut raw_links: Vec<String> = Vec::new();
-    let mut open_tasks = 0usize;
-    let mut done_tasks = 0usize;
+    let mut md_pairs: Vec<(&String, &String)> = Vec::new();
+    let mut attachments: BTreeSet<String> = BTreeSet::new();
 
     for (path, content) in files {
-        if let Some(stem) = path.rsplit('/').next().and_then(|f| f.strip_suffix(".md")) {
-            known_titles.insert(stem.to_lowercase());
-        }
-        let lines: Vec<&str> = content.lines().collect();
-        let mut body_start = 0usize;
-        if lines.first().copied() == Some("---") {
-            for (idx, line) in lines.iter().enumerate().skip(1) {
-                if *line == "---" {
-                    body_start = idx + 1;
-                    break;
-                }
-                if let Some(rest) = line.strip_prefix("tags:") {
-                    for t in rest
-                        .trim()
-                        .trim_matches(|c| c == '[' || c == ']')
-                        .split(',')
-                    {
-                        let clean = t.trim().trim_start_matches('#');
-                        if !clean.is_empty() {
-                            tags.insert(clean.to_string());
-                        }
-                    }
-                } else if let Some(rest) = line.strip_prefix("aliases:") {
-                    for a in rest
-                        .trim()
-                        .trim_matches(|c| c == '[' || c == ']')
-                        .split(',')
-                    {
-                        let clean = a.trim();
-                        if !clean.is_empty() {
-                            aliases_map.insert(clean.to_lowercase());
-                        }
-                    }
-                }
-            }
-        }
-
-        for line in &lines[body_start..] {
-            let trimmed = line.trim();
-            if trimmed.starts_with("- [ ] ") {
-                open_tasks += 1;
-            } else if trimmed.starts_with("- [x] ") || trimmed.starts_with("- [X] ") {
-                done_tasks += 1;
-            }
-
-            // Parse wikilinks [[target|alias]] ignoring embeds ![[...]]
-            let mut rest = *line;
-            while let Some(pos) = rest.find("[[") {
-                let is_embed = pos > 0 && rest.as_bytes()[pos - 1] == b'!';
-                rest = &rest[pos + 2..];
-                if let Some(end) = rest.find("]]") {
-                    if !is_embed {
-                        let inner = &rest[..end];
-                        let target = inner
-                            .split('|')
-                            .next()
-                            .unwrap_or("")
-                            .split('#')
-                            .next()
-                            .unwrap_or("")
-                            .trim();
-                        if !target.is_empty() {
-                            raw_links.push(target.to_string());
-                        }
-                    }
-                    rest = &rest[end + 2..];
-                } else {
-                    break;
-                }
-            }
-
-            // Parse inline #tags outside inline backticks
-            let mut in_code = false;
-            let bytes = line.as_bytes();
-            let mut i = 0;
-            while i < bytes.len() {
-                if bytes[i] == b'`' {
-                    in_code = !in_code;
-                    i += 1;
-                    continue;
-                }
-                if !in_code && bytes[i] == b'#' && (i == 0 || bytes[i - 1].is_ascii_whitespace()) {
-                    let start = i + 1;
-                    let mut end = start;
-                    while end < bytes.len()
-                        && (bytes[end].is_ascii_alphanumeric()
-                            || matches!(bytes[end], b'/' | b'-' | b'_'))
-                    {
-                        end += 1;
-                    }
-                    if end > start {
-                        tags.insert(line[start..end].to_string());
-                    }
-                    i = end;
-                    continue;
-                }
-                i += 1;
-            }
-        }
-    }
-
-    let mut resolved_links = 0usize;
-    let mut unresolved: BTreeSet<String> = BTreeSet::new();
-    for link in raw_links {
-        let lower = link.to_lowercase();
-        if known_titles.contains(&lower) || aliases_map.contains(&lower) {
-            resolved_links += 1;
+        let norm = normalize_vault_path(path);
+        if is_attachment_path(&norm) {
+            attachments.insert(norm);
         } else {
-            unresolved.insert(link);
+            md_pairs.push((path, content));
         }
     }
+
+    let worker_count = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .min(16);
+
+    let parsed: Vec<Note> = if md_pairs.len() < 128 || worker_count <= 1 {
+        md_pairs.iter().map(|(p, c)| parse_note(p, c)).collect()
+    } else {
+        let chunk_size = md_pairs.len().div_ceil(worker_count);
+        let mut all = Vec::with_capacity(md_pairs.len());
+        std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for chunk in md_pairs.chunks(chunk_size) {
+                handles.push(scope.spawn(move || -> Vec<Note> {
+                    chunk.iter().map(|(p, c)| parse_note(p, c)).collect()
+                }));
+            }
+            for handle in handles {
+                if let Ok(part) = handle.join() {
+                    all.extend(part);
+                }
+            }
+        });
+        all
+    };
+
+    build_vault_index_from_vec(parsed, &attachments)
+}
+
+pub(crate) fn build_vault_index_from_vec(
+    mut parsed_notes: Vec<Note>,
+    attachments: &BTreeSet<String>,
+) -> VaultIndex {
+    parsed_notes.sort_by(|a, b| a.path.cmp(&b.path));
+    // Deduplicate identical normalized paths keeping the last deterministically
+    let mut deduped: Vec<Note> = Vec::with_capacity(parsed_notes.len());
+    for note in parsed_notes {
+        if deduped.last().is_some_and(|prev| prev.path == note.path) {
+            if let Some(last) = deduped.last_mut() {
+                *last = note;
+            }
+        } else {
+            deduped.push(note);
+        }
+    }
+
+    let (graph, resolved_links, unresolved_set, resolved_embeds, unresolved_embed_set) =
+        graph::build_graph_from_sorted_notes(&mut deduped, attachments);
+
+    let mut all_tags: BTreeSet<String> = BTreeSet::new();
+    let mut open_tasks = 0usize;
+    let mut done_tasks = 0usize;
+    let mut in_progress_tasks = 0usize;
+    let mut cancelled_tasks = 0usize;
+    let mut total_tasks = 0usize;
+
+    for note in &deduped {
+        for tag in &note.tags {
+            all_tags.insert(tag.clone());
+        }
+        for task in &note.tasks {
+            total_tasks += 1;
+            match task.status {
+                TaskStatus::Open => open_tasks += 1,
+                TaskStatus::Done => done_tasks += 1,
+                TaskStatus::InProgress => in_progress_tasks += 1,
+                TaskStatus::Cancelled => cancelled_tasks += 1,
+                TaskStatus::Other(_) => {}
+            }
+        }
+    }
+    let notes: BTreeMap<String, Note> = deduped
+        .into_iter()
+        .map(|note| (note.path.clone(), note))
+        .collect();
 
     VaultIndex {
-        note_count: files.len(),
+        note_count: notes.len(),
         resolved_links,
-        unresolved_links: unresolved.into_iter().collect(),
-        tags: tags.into_iter().collect(),
+        unresolved_links: unresolved_set.into_iter().collect(),
+        resolved_embeds,
+        unresolved_embeds: unresolved_embed_set.into_iter().collect(),
+        tags: all_tags.into_iter().collect(),
         open_tasks,
         done_tasks,
+        in_progress_tasks,
+        cancelled_tasks,
+        total_tasks,
+        notes,
+        graph,
+    }
+}
+
+fn is_attachment_path(path: &str) -> bool {
+    let lower = path.to_lowercase();
+    if lower.ends_with(".md") {
+        return false;
+    }
+    let file_name = lower.rsplit('/').next().unwrap_or(&lower);
+    if let Some((_, ext)) = file_name.rsplit_once('.') {
+        matches!(
+            ext,
+            "png"
+                | "jpg"
+                | "jpeg"
+                | "gif"
+                | "svg"
+                | "webp"
+                | "bmp"
+                | "pdf"
+                | "mp3"
+                | "wav"
+                | "ogg"
+                | "mp4"
+                | "webm"
+                | "canvas"
+                | "csv"
+                | "json"
+        )
+    } else {
+        false
     }
 }
 
@@ -149,16 +208,664 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
+    fn vault_from(entries: &[(&str, &str)]) -> VaultIndex {
+        let mut map = BTreeMap::new();
+        for (k, v) in entries {
+            map.insert((*k).to_string(), (*v).to_string());
+        }
+        index_vault(&map)
+    }
+
     #[test]
     fn resolves_aliases_and_ignores_code_tags() {
-        let mut m = BTreeMap::new();
-        m.insert(
-            "A.md".into(),
-            "---\naliases: [Alpha]\n---\nLink [[Alpha]] `#fake` #real/tag\n".into(),
-        );
-        let idx = index_vault(&m);
+        let idx = vault_from(&[(
+            "A.md",
+            "---\naliases: [Alpha]\n---\nLink [[Alpha]] `#fake` #real/tag\n",
+        )]);
         assert_eq!(idx.resolved_links, 1);
         assert_eq!(idx.tags, vec!["real/tag"]);
+    }
+
+    #[test]
+    fn parses_yaml_scalars_lists_and_nested_maps() {
+        let note = parse_note(
+            "Meta.md",
+            concat!(
+                "---\n",
+                "title: \"Hello: World\"\n",
+                "count: 42\n",
+                "ratio: 3.5\n",
+                "published: true\n",
+                "created: 2026-12-09\n",
+                "empty_val: null\n",
+                "tags:\n",
+                "  - #project/rust\n",
+                "  - engine\n",
+                "aliases:\n",
+                "  - Core Spec\n",
+                "  - Spec\n",
+                "cssclasses: [wide, dark-mode]\n",
+                "meta:\n",
+                "  owner: Alice\n",
+                "  tier: 2\n",
+                "---\n",
+                "Body text\n",
+            ),
+        );
+        assert_eq!(
+            note.get_property("title"),
+            Some(&YamlValue::String("Hello: World".into()))
+        );
+        assert_eq!(note.get_property("count"), Some(&YamlValue::Int(42)));
+        assert_eq!(note.get_property("ratio"), Some(&YamlValue::Float(3.5)));
+        assert_eq!(note.get_property("published"), Some(&YamlValue::Bool(true)));
+        assert_eq!(
+            note.get_property("created"),
+            Some(&YamlValue::String("2026-12-09".into()))
+        );
+        assert_eq!(note.get_property("empty_val"), Some(&YamlValue::Null));
+        assert_eq!(
+            note.get_property("meta.owner"),
+            Some(&YamlValue::String("Alice".into()))
+        );
+        assert_eq!(note.get_property("meta.tier"), Some(&YamlValue::Int(2)));
+        assert_eq!(note.frontmatter_tags, vec!["project/rust", "engine"]);
+        assert_eq!(note.aliases, vec!["Core Spec", "Spec"]);
+        assert_eq!(note.cssclasses, vec!["wide", "dark-mode"]);
+    }
+
+    #[test]
+    fn parses_yaml_bom_and_crlf() {
+        let note = parse_note(
+            "Win.md",
+            "\u{feff}---\r\ntags: [win, crlf]\r\nstatus: active\r\n---\r\n# Title\r\n",
+        );
+        assert_eq!(note.frontmatter_tags, vec!["win", "crlf"]);
+        assert_eq!(
+            note.get_property("status"),
+            Some(&YamlValue::String("active".into()))
+        );
+        assert_eq!(note.headings.len(), 1);
+    }
+
+    #[test]
+    fn parses_all_wikilink_variants() {
+        let note = parse_note(
+            "Links.md",
+            "[[Note]] [[Folder/Note]] [[Note|Alias]] [[Note#Heading]] \
+             [[Note#Heading|Alias]] [[Note#^block-id]] [[#Local]] [[Note\\|TableAlias]]\n",
+        );
+        assert_eq!(note.links.len(), 8);
+        assert_eq!(note.links[0].target, "Note");
+        assert_eq!(note.links[1].target, "Folder/Note");
+        assert_eq!(note.links[2].alias.as_deref(), Some("Alias"));
+        assert_eq!(note.links[3].heading.as_deref(), Some("Heading"));
+        assert_eq!(note.links[4].heading.as_deref(), Some("Heading"));
+        assert_eq!(note.links[4].alias.as_deref(), Some("Alias"));
+        assert_eq!(note.links[5].block_id.as_deref(), Some("block-id"));
+        assert_eq!(note.links[6].target, "");
+        assert_eq!(note.links[6].heading.as_deref(), Some("Local"));
+        assert_eq!(note.links[7].alias.as_deref(), Some("TableAlias"));
+    }
+
+    #[test]
+    fn parses_markdown_links_and_ignores_external_urls() {
+        let note = parse_note(
+            "Docs/Index.md",
+            "See [Guide](Guide.md), [Space](My%20Note.md#Intro), [Angle](<Sub/File Name.md>), \
+             and [Web](https://example.com/#frag) and [Mail](mailto:a@b.com).\n",
+        );
+        assert_eq!(note.links.len(), 3);
+        assert_eq!(note.links[0].target, "Guide.md");
+        assert_eq!(note.links[0].kind, LinkKind::Markdown);
+        assert_eq!(note.links[1].target, "My Note.md");
+        assert_eq!(note.links[1].heading.as_deref(), Some("Intro"));
+        assert_eq!(note.links[2].target, "Sub/File Name.md");
+    }
+
+    #[test]
+    fn parses_embeds_distinct_from_links() {
+        let idx = vault_from(&[
+            (
+                "Home.md",
+                "![[Child]] ![[Assets/Pic.png|300]] ![[Child#Sec]] ![[Child#^b1]] [[Child]]\n",
+            ),
+            ("Child.md", "# Sec\nParagraph ^b1\n"),
+            ("Assets/Pic.png", ""),
+        ]);
+        let home = idx.notes.get("Home.md");
+        assert!(home.is_some());
+        if let Some(h) = home {
+            assert_eq!(h.links.len(), 1);
+            assert_eq!(h.embeds.len(), 4);
+            assert_eq!(h.embeds[1].alias.as_deref(), Some("300"));
+            assert_eq!(h.embeds[1].resolved_path.as_deref(), Some("Assets/Pic.png"));
+            assert_eq!(h.embeds[2].heading.as_deref(), Some("Sec"));
+            assert_eq!(h.embeds[3].block_id.as_deref(), Some("b1"));
+        }
+        assert_eq!(idx.resolved_links, 1);
+        assert_eq!(idx.resolved_embeds, 4);
+        assert_eq!(idx.note_count, 2);
+    }
+
+    #[test]
+    fn parses_callouts_and_fold_states() {
+        let note = parse_note(
+            "Callouts.md",
+            "> [!note] Overview\n> Line one\n> Line two\n\n\
+             > [!WARNING]- Danger Zone\n> Hidden details\n\n\
+             > [!tip]+ Expanded Tip\n> Visible\n",
+        );
+        assert_eq!(note.callouts.len(), 3);
+        assert_eq!(note.callouts[0].callout_type, "note");
+        assert_eq!(note.callouts[0].title, "Overview");
+        assert_eq!(note.callouts[0].foldable, None);
+        assert_eq!(note.callouts[0].body, "Line one\nLine two");
+        assert_eq!(note.callouts[1].callout_type, "warning");
+        assert_eq!(note.callouts[1].foldable, Some(FoldState::Collapsed));
+        assert_eq!(note.callouts[2].foldable, Some(FoldState::Expanded));
+    }
+
+    #[test]
+    fn parses_footnotes_and_block_ids_and_headings() {
+        let note = parse_note(
+            "Doc.md",
+            "# Main Title ^h1-id\n\
+             ## Sub Section (2026) ##\n\
+             Text with ref[^1] and[^named] ^para-1\n\
+             \n\
+             [^1]: First footnote\n  continued line\n\
+             [^named]: Second footnote\n\
+             ^standalone-id\n",
+        );
+        assert_eq!(note.headings.len(), 2);
+        assert_eq!(note.headings[0].level, 1);
+        assert_eq!(note.headings[0].text, "Main Title");
+        assert_eq!(note.headings[0].slug, "main-title");
+        assert_eq!(note.headings[1].level, 2);
+        assert_eq!(note.headings[1].text, "Sub Section (2026)");
+        assert_eq!(note.headings[1].slug, "sub-section-2026");
+
+        assert_eq!(note.footnote_refs, vec!["1", "named"]);
+        assert_eq!(note.footnote_defs.len(), 2);
+        assert_eq!(note.footnote_defs[0].text, "First footnote continued line");
+
+        let bids: Vec<&str> = note.block_ids.iter().map(|b| b.id.as_str()).collect();
+        assert_eq!(bids, vec!["h1-id", "para-1", "standalone-id"]);
+    }
+
+    #[test]
+    fn ignores_tags_in_code_blocks_inline_code_urls_and_hex_colors() {
+        let note = parse_note(
+            "Tags.md",
+            "Valid #rust #project/v2 #team_alpha #français\n\
+             Ignored: `#inline` ``#multi`` https://example.com/page#anchor \
+             http://x.y/#hash #ff00aa #fff #123456 #999\n\
+             ```rust\n\
+             // #in-backtick-fence [[FakeLink]]\n\
+             ```\n\
+             ~~~\n\
+             #in-tilde-fence\n\
+             ~~~\n\
+             After #kept/nested\n",
+        );
+        let tags: Vec<&str> = note.tags.iter().map(String::as_str).collect();
+        assert_eq!(
+            tags,
+            vec![
+                "français",
+                "kept/nested",
+                "project/v2",
+                "rust",
+                "team_alpha"
+            ]
+        );
+        assert!(note.links.is_empty());
+    }
+
+    #[test]
+    fn parses_tasks_with_all_statuses_and_inline_fields() {
+        let note = parse_note(
+            "Tasks.md",
+            "owner:: Alice\n\
+             - [ ] Open item [due:: 2026-12-31] [priority:: 1] #sprint\n\
+             - [x] Done item (effort:: 3)\n\
+             - [/] In progress item\n\
+             - [-] Cancelled item\n\
+             - [>] Forwarded item\n",
+        );
+        assert_eq!(note.tasks.len(), 5);
+        assert_eq!(note.tasks[0].status, TaskStatus::Open);
+        assert!(!note.tasks[0].completed);
+        assert_eq!(
+            note.tasks[0].inline_fields.get("due"),
+            Some(&YamlValue::String("2026-12-31".into()))
+        );
+        assert_eq!(
+            note.tasks[0].inline_fields.get("priority"),
+            Some(&YamlValue::Int(1))
+        );
+        assert_eq!(note.tasks[0].tags, vec!["sprint"]);
+        assert_eq!(note.tasks[1].status, TaskStatus::Done);
+        assert!(note.tasks[1].completed);
+        assert_eq!(note.tasks[2].status, TaskStatus::InProgress);
+        assert_eq!(note.tasks[3].status, TaskStatus::Cancelled);
+        assert_eq!(note.tasks[4].status, TaskStatus::Other('>'));
+        assert_eq!(
+            note.get_property("owner"),
+            Some(&YamlValue::String("Alice".into()))
+        );
+    }
+
+    #[test]
+    fn resolves_shortest_path_and_relative_links() {
+        let idx = vault_from(&[
+            ("Note.md", "Root note"),
+            ("Sub/Note.md", "Sub note"),
+            ("Projects/Deep/Target.md", "Deep target"),
+            ("Projects/Target.md", "Mid target"),
+            (
+                "Index.md",
+                "[[Note]] [[Sub/Note]] [[Target]] [[Deep/Target]] [[projects/deep/target]]\n",
+            ),
+            ("Sub/Sibling.md", "[[./Note]] [[../Projects/Target]]\n"),
+        ]);
+
+        let index_note = &idx.notes["Index.md"];
+        let resolved: Vec<Option<&str>> = index_note
+            .links
+            .iter()
+            .map(|l| l.resolved_path.as_deref())
+            .collect();
+        assert_eq!(
+            resolved,
+            vec![
+                Some("Note.md"),
+                Some("Sub/Note.md"),
+                Some("Projects/Target.md"),
+                Some("Projects/Deep/Target.md"),
+                Some("Projects/Deep/Target.md"),
+            ]
+        );
+
+        let sib = &idx.notes["Sub/Sibling.md"];
+        let sib_res: Vec<Option<&str>> = sib
+            .links
+            .iter()
+            .map(|l| l.resolved_path.as_deref())
+            .collect();
+        assert_eq!(
+            sib_res,
+            vec![Some("Sub/Note.md"), Some("Projects/Target.md")]
+        );
+    }
+
+    #[test]
+    fn builds_backlinks_orphans_dead_links_and_cycles() {
+        let idx = vault_from(&[
+            ("A.md", "[[B]] [[Ghost]]"),
+            ("B.md", "[[C]]"),
+            ("C.md", "[[A]]"),
+            ("Lonely.md", "No links here"),
+        ]);
+
+        assert!(idx.graph.backlinks["A.md"].contains("C.md"));
+        assert!(idx.graph.backlinks["B.md"].contains("A.md"));
+        assert!(idx.graph.backlinks["C.md"].contains("B.md"));
+        assert_eq!(idx.graph.orphans, vec!["Lonely.md"]);
+        assert_eq!(idx.graph.dead_links.len(), 1);
+        assert_eq!(idx.graph.dead_links[0].source, "A.md");
+        assert_eq!(idx.graph.dead_links[0].target, "Ghost");
+        assert_eq!(
+            idx.graph.cycles,
+            vec![vec![
+                "A.md".to_string(),
+                "B.md".to_string(),
+                "C.md".to_string(),
+                "A.md".to_string()
+            ]]
+        );
+        let dot = idx.to_dot();
+        assert!(dot.contains("\"A.md\" -> \"B.md\";"));
+    }
+
+    #[test]
+    fn detects_self_loop_and_disjoint_cycles() {
+        let idx = vault_from(&[
+            ("Self.md", "[[Self]]"),
+            ("X.md", "[[Y]]"),
+            ("Y.md", "[[X]]"),
+        ]);
+        assert_eq!(
+            idx.graph.cycles,
+            vec![
+                vec!["Self.md".to_string(), "Self.md".to_string()],
+                vec!["X.md".to_string(), "Y.md".to_string(), "X.md".to_string()],
+            ]
+        );
+        assert_eq!(idx.graph.orphans, vec!["Self.md"]);
+    }
+
+    #[test]
+    fn search_tag_path_file_line_phrase_and_exclude() {
+        let idx = vault_from(&[
+            (
+                "Projects/Alpha.md",
+                "---\ntags: [rust/core]\n---\nBuilding a fast async runtime in Rust.\nExact target phrase here.\n",
+            ),
+            (
+                "Projects/Beta.md",
+                "---\ntags: [rust/cli, archived]\n---\nasync\nruntime on another line\nExact target phrase here.\n",
+            ),
+            (
+                "Areas/Gamma.md",
+                "---\ntags: [rust/core]\n---\nBuilding a fast async runtime in Rust.\n",
+            ),
+        ]);
+
+        let hits = idx
+            .search(r#"tag:#rust path:"Projects/" file:Alpha line:(async runtime) "exact target phrase" -archived"#)
+            .unwrap_or_default();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].path, "Projects/Alpha.md");
+
+        let or_hits = idx.search("file:Alpha OR file:Gamma").unwrap_or_default();
+        assert_eq!(or_hits.len(), 2);
+
+        let not_archived = idx.search("tag:#rust -tag:#archived").unwrap_or_default();
+        assert_eq!(not_archived.len(), 2);
+    }
+
+    #[test]
+    fn dataview_table_from_where_sort_limit() {
+        let idx = vault_from(&[
+            (
+                "Projects/Alpha.md",
+                "---\nstatus: active\npriority: 2\ntags: [work]\n---\n",
+            ),
+            (
+                "Projects/Beta.md",
+                "---\nstatus: active\npriority: 1\n---\n",
+            ),
+            (
+                "Projects/Gamma.md",
+                "---\nstatus: archived\npriority: 1\n---\n",
+            ),
+            (
+                "Areas/Delta.md",
+                "---\nstatus: active\npriority: 3\ntags: [work]\n---\n",
+            ),
+        ]);
+
+        let res = idx
+            .query_dataview(
+                r#"TABLE status, priority FROM #work OR "Projects" WHERE status = "active" AND priority <= 2 SORT priority ASC LIMIT 50"#,
+            )
+            .ok();
+        assert_eq!(
+            res,
+            Some(DataviewResult::Table {
+                headers: vec!["File".into(), "status".into(), "priority".into()],
+                rows: vec![
+                    vec![
+                        YamlValue::String("Projects/Beta.md".into()),
+                        YamlValue::String("active".into()),
+                        YamlValue::Int(1),
+                    ],
+                    vec![
+                        YamlValue::String("Projects/Alpha.md".into()),
+                        YamlValue::String("active".into()),
+                        YamlValue::Int(2),
+                    ],
+                ],
+            })
+        );
+    }
+
+    #[test]
+    fn dataview_table_without_id_and_alias_and_markdown() {
+        let idx = vault_from(&[(
+            "Projects/Alpha.md",
+            "---\nstatus: active\npriority: 1\n---\n",
+        )]);
+        let res = idx
+            .query_dataview(r#"TABLE WITHOUT ID file.name AS "Project", priority FROM "Projects""#)
+            .ok();
+        assert!(res.is_some());
+        if let Some(r) = res {
+            let md = r.render_markdown();
+            assert!(md.contains("| Project | priority |"));
+            assert!(md.contains("| Alpha | 1 |"));
+        }
+    }
+
+    #[test]
+    fn dataview_list_with_negation_and_sort_desc() {
+        let idx = vault_from(&[
+            ("Areas/A.md", "---\narchived: false\nscore: 10\n---\n"),
+            ("Areas/B.md", "---\narchived: true\nscore: 99\n---\n"),
+            ("Areas/C.md", "---\narchived: false\nscore: 25\n---\n"),
+        ]);
+        let res = idx
+            .query_dataview(r#"LIST score FROM "Areas" WHERE !archived SORT score DESC"#)
+            .ok();
+        assert_eq!(
+            res,
+            Some(DataviewResult::List {
+                items: vec![
+                    DataviewListItem {
+                        file: "Areas/C.md".into(),
+                        value: Some(YamlValue::Int(25)),
+                    },
+                    DataviewListItem {
+                        file: "Areas/A.md".into(),
+                        value: Some(YamlValue::Int(10)),
+                    },
+                ],
+            })
+        );
+    }
+
+    #[test]
+    fn dataview_task_query_filters_and_sorts_by_inline_due() {
+        let idx = vault_from(&[(
+            "Sprint.md",
+            "---\ntags: [sprint]\n---\n\
+             - [x] Finished [due:: 2026-10-01]\n\
+             - [ ] Later [due:: 2026-12-31]\n\
+             - [ ] Sooner [due:: 2026-11-15]\n",
+        )]);
+        let res = idx
+            .query_dataview("TASK FROM #sprint WHERE !completed SORT due ASC")
+            .ok();
+        assert!(res.is_some());
+        if let Some(DataviewResult::Task { tasks }) = res {
+            assert_eq!(tasks.len(), 2);
+            assert!(tasks[0].text.contains("Sooner"));
+            assert!(tasks[1].text.contains("Later"));
+        }
+    }
+
+    #[test]
+    fn dataview_from_incoming_and_outgoing_links() {
+        let idx = vault_from(&[
+            ("Hub.md", "[[Leaf1]] [[Leaf2]]"),
+            ("Leaf1.md", "Back to [[Hub]]"),
+            ("Leaf2.md", "No backlink"),
+            ("Other.md", "Links [[Hub]]"),
+        ]);
+        let incoming = idx.query_dataview("LIST FROM [[Hub]]").ok();
+        if let Some(DataviewResult::List { items }) = incoming {
+            let paths: Vec<&str> = items.iter().map(|i| i.file.as_str()).collect();
+            assert_eq!(paths, vec!["Leaf1.md", "Other.md"]);
+        } else {
+            panic!("expected list result");
+        }
+
+        let outgoing = idx.query_dataview("LIST FROM outgoing([[Hub]])").ok();
+        if let Some(DataviewResult::List { items }) = outgoing {
+            let paths: Vec<&str> = items.iter().map(|i| i.file.as_str()).collect();
+            assert_eq!(paths, vec!["Leaf1.md", "Leaf2.md"]);
+        } else {
+            panic!("expected list result");
+        }
+    }
+
+    #[test]
+    fn dataview_functions_contains_length_lower_default() {
+        let idx = vault_from(&[
+            ("A.md", "---\ntags: [rust, core]\nname: Alpha\n---\n"),
+            ("B.md", "---\ntags: [python]\n---\n"),
+        ]);
+        let res = idx
+            .query_dataview(
+                r#"TABLE lower(default(name, "unnamed")) AS label, length(tags) AS n WHERE contains(tags, "rust")"#,
+            )
+            .ok();
+        assert_eq!(
+            res,
+            Some(DataviewResult::Table {
+                headers: vec!["File".into(), "label".into(), "n".into()],
+                rows: vec![vec![
+                    YamlValue::String("A.md".into()),
+                    YamlValue::String("alpha".into()),
+                    YamlValue::Int(2),
+                ]],
+            })
+        );
+    }
+
+    #[test]
+    fn dataview_rejects_invalid_queries_gracefully() {
+        let idx = vault_from(&[("A.md", "hello")]);
+        assert!(idx.query_dataview("").is_err());
+        assert!(idx.query_dataview("SELECT * FROM notes").is_err());
+        assert!(idx.query_dataview("TABLE a LIMIT -5").is_err());
+        assert!(idx.query_dataview("TABLE a WHERE \"unclosed").is_err());
+    }
+
+    #[test]
+    fn search_rejects_unclosed_quote_gracefully() {
+        let idx = vault_from(&[("A.md", "hello")]);
+        assert!(idx.search("\"unterminated").is_err());
+        assert!(idx.search("line:(unterminated").is_err());
+    }
+
+    #[test]
+    fn unicode_filenames_links_headings_and_tags() {
+        let idx = vault_from(&[
+            (
+                "Idées/Café_Résumé.md",
+                "---\ntags: [français/idées]\n---\n# Café & Résumé\nLink [[日本語ノート]] and [url](Id%C3%A9es/Caf%C3%A9_R%C3%A9sum%C3%A9.md)\n",
+            ),
+            ("日本語ノート.md", "# 日本語\n#タグ/ネスト Back [[Café_Résumé]]\n"),
+        ]);
+        assert_eq!(idx.note_count, 2);
+        assert_eq!(idx.resolved_links, 3);
+        assert!(idx.unresolved_links.is_empty());
+        assert!(idx.tags.contains(&"français/idées".to_string()));
+        assert!(idx.tags.contains(&"タグ/ネスト".to_string()));
+    }
+
+    #[test]
+    fn filesystem_loader_skips_hidden_dirs_and_resolves_attachments() {
+        let unique = format!(
+            "obsidian_rs_test_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let dir = std::env::temp_dir().join(unique);
+        let _ = std::fs::create_dir_all(dir.join(".obsidian"));
+        let _ = std::fs::create_dir_all(dir.join("Projects"));
+        let _ = std::fs::create_dir_all(dir.join("Assets"));
+        let _ = std::fs::write(dir.join(".obsidian/workspace.md"), "# Hidden");
+        let _ = std::fs::write(
+            dir.join("Projects/Alpha.md"),
+            "---\nstatus: active\n---\n![[Logo.png|200]] [[Beta]]\n",
+        );
+        let _ = std::fs::write(dir.join("Projects/Beta.md"), "Back to [[Alpha]]\n");
+        let _ = std::fs::write(dir.join("Assets/Logo.png"), b"PNG");
+
+        let idx = index_directory(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(idx.is_ok());
+        if let Ok(vault) = idx {
+            assert_eq!(vault.note_count, 2);
+            assert_eq!(vault.resolved_links, 2);
+            assert_eq!(vault.resolved_embeds, 1);
+            assert!(!vault.notes.contains_key(".obsidian/workspace.md"));
+        }
+    }
+
+    #[test]
+    fn synthetic_vault_on_disk_matches_in_memory_deterministically() {
+        let unique = format!(
+            "obsidian_rs_synth_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let dir = std::env::temp_dir().join(unique);
+        let gen_res = generate_synthetic_vault(&dir, 200);
+        assert!(gen_res.is_ok());
+        let disk_idx = index_directory(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(disk_idx.is_ok());
+
+        let mem_files = generate_synthetic_vault_in_memory(200);
+        let mem_idx = index_vault(&mem_files);
+        if let Ok(disk_idx) = disk_idx {
+            assert_eq!(disk_idx.note_count, mem_idx.note_count);
+            assert_eq!(disk_idx.resolved_links, mem_idx.resolved_links);
+            assert_eq!(disk_idx.tags, mem_idx.tags);
+            assert_eq!(disk_idx.open_tasks, mem_idx.open_tasks);
+            assert_eq!(disk_idx.done_tasks, mem_idx.done_tasks);
+            assert_eq!(disk_idx.graph, mem_idx.graph);
+        }
+    }
+
+    #[test]
+    fn index_directory_returns_typed_error_for_missing_path() {
+        let err = index_directory("/nonexistent/path/obsidian-rs-vault-404");
+        assert!(matches!(err, Err(VaultError::InvalidVaultDir(_))));
+    }
+
+    #[test]
+    fn bare_inline_field_ignores_rust_double_colon_paths() {
+        let note = parse_note(
+            "CodeProse.md",
+            "We call std::collections::BTreeMap in Rust.\nauthor:: Bob\n",
+        );
+        assert_eq!(
+            note.get_property("author"),
+            Some(&YamlValue::String("Bob".into()))
+        );
+        assert!(note.get_property("std").is_none());
+    }
+
+    #[test]
+    fn nested_yaml_sequence_of_maps_parses_cleanly() {
+        let note = parse_note(
+            "SeqMap.md",
+            concat!(
+                "---\n",
+                "reviewers:\n",
+                "  - name: Alice\n",
+                "    approved: true\n",
+                "  - name: Bob\n",
+                "    approved: false\n",
+                "---\n",
+                "Body\n",
+            ),
+        );
+        let reviewers = note.get_property("reviewers").and_then(YamlValue::as_list);
+        assert_eq!(reviewers.map(<[YamlValue]>::len), Some(2));
     }
 
     proptest! {
@@ -168,6 +875,73 @@ mod tests {
             m.insert("Note.md".into(), body);
             let idx = index_vault(&m);
             prop_assert_eq!(idx.note_count, 1);
+        }
+
+        #[test]
+        fn never_panics_on_random_frontmatter(fm in ".*", body in ".*") {
+            let content = format!("---\n{fm}\n---\n{body}");
+            let mut m = BTreeMap::new();
+            m.insert("Random.md".into(), content);
+            let idx = index_vault(&m);
+            prop_assert_eq!(idx.note_count, 1);
+        }
+
+        #[test]
+        fn never_panics_on_random_dataview_queries(q in ".*") {
+            let idx = vault_from(&[
+                ("A.md", "---\nstatus: active\npriority: 1\n---\n- [ ] Task\n"),
+                ("B.md", "---\nstatus: archived\npriority: 3\n---\n- [x] Done\n"),
+            ]);
+            let _ = idx.query_dataview(&q);
+        }
+
+        #[test]
+        fn never_panics_on_random_search_queries(q in ".*") {
+            let idx = vault_from(&[
+                ("A.md", "---\ntags: [rust]\n---\nHello world\n"),
+            ]);
+            let _ = idx.search(&q);
+        }
+
+        #[test]
+        fn backlinks_graph_invariant_holds(
+            edges in prop::collection::vec((0usize..8, 0usize..8), 0..32)
+        ) {
+            let mut files = BTreeMap::new();
+            let mut links_per_note: Vec<Vec<usize>> = vec![Vec::new(); 8];
+            for (u, v) in edges {
+                links_per_note[u].push(v);
+            }
+            for (i, targets) in links_per_note.iter().enumerate() {
+                let mut body = String::new();
+                for t in targets {
+                    body.push_str(&format!("[[N{t}]] "));
+                }
+                files.insert(format!("N{i}.md"), body);
+            }
+
+            let idx = index_vault(&files);
+            // Invariant: A -> B in outgoing_links iff B.backlinks contains A
+            for (a, outs) in &idx.graph.outgoing_links {
+                for b in outs {
+                    prop_assert!(
+                        idx.graph.backlinks.get(b).is_some_and(|ins| ins.contains(a)),
+                        "missing backlink {} -> {}",
+                        a,
+                        b
+                    );
+                }
+            }
+            for (b, ins) in &idx.graph.backlinks {
+                for a in ins {
+                    prop_assert!(
+                        idx.graph.outgoing_links.get(a).is_some_and(|outs| outs.contains(b)),
+                        "missing outgoing link {} -> {}",
+                        a,
+                        b
+                    );
+                }
+            }
         }
     }
 }
