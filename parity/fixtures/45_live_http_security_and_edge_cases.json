@@ -1,0 +1,45 @@
+{
+  "files": {
+    "Safe.md": "# Safe\nContent.\n"
+  },
+  "expected_notes": 1,
+  "server_checks": [
+    {
+      "method": "PUT",
+      "path": "/api/note/../escape.md",
+      "body": "{\"content\":\"evil\"}",
+      "expected_status": 403
+    },
+    {
+      "method": "PUT",
+      "path": "/api/note/.hidden.md",
+      "body": "{\"content\":\"secret\"}",
+      "expected_status": 403
+    },
+    {
+      "method": "POST",
+      "path": "/api/note",
+      "body": "{\"path\":\"New.md\",\"template\":\"Templates/DoesNotExist.md\"}",
+      "expected_status": 404
+    },
+    {
+      "method": "POST",
+      "path": "/api/note",
+      "body": "not valid json",
+      "expected_status": 400
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/note/Safe.md",
+      "headers": {
+        "If-Match": "\"wrong-etag-value\""
+      },
+      "expected_status": 409
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/note/Missing.md",
+      "expected_status": 404
+    }
+  ]
+}

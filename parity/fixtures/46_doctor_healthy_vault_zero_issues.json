@@ -1,0 +1,18 @@
+{
+  "files": {
+    "Clean/Index.md": "---\ntitle: Healthy Vault\naliases: [Home]\n---\n# Healthy Vault\nSee [[Clean/Detail]] and ![[Clean/logo.svg]].\n\n> [!note] All Good\n> Properly closed callout and code fence.\n\n```rust\nlet ok = true;\n```\n\n$$\na^2 + b^2 = c^2\n$$\n",
+    "Clean/Detail.md": "# Detail\nBack to [[Home]].\n",
+    "Clean/logo.svg": "<svg></svg>"
+  },
+  "expected_notes": 2,
+  "doctor_checks": {
+    "expected_healthy": true,
+    "expected_broken_wikilinks_count": 0,
+    "expected_duplicate_aliases_count": 0,
+    "expected_invalid_yaml_count": 0,
+    "expected_orphaned_attachments": [],
+    "expected_circular_embeds": [],
+    "expected_unclosed_blocks_count": 0,
+    "expected_markdown_contains": ["HEALTHY (0 issues)"]
+  }
+}

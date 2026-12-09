@@ -744,6 +744,7 @@ fn resolve_field(name: &str, ctx: &EvalContext<'_>) -> YamlValue {
         return match sub {
             "name" | "title" => YamlValue::String(note.name.clone()),
             "path" => YamlValue::String(note.path.clone()),
+            "link" => YamlValue::String(format!("[[{}|{}]]", note.path, note.name)),
             "folder" => YamlValue::String(note.folder.clone()),
             "size" => YamlValue::Int(note.size_bytes as i64),
             "tags" | "etags" => YamlValue::List(
@@ -909,6 +910,28 @@ fn eval_function(name: &str, args: &[Expr], ctx: &EvalContext<'_>) -> YamlValue 
                 }
             }
             _ => YamlValue::Null,
+        },
+        "link" => match (evaled.first(), evaled.get(1)) {
+            (Some(YamlValue::Null), _) | (None, _) => YamlValue::Null,
+            (Some(target), Some(display)) if !matches!(display, YamlValue::Null) => {
+                let t = target.display_string();
+                let d = display.display_string();
+                if t.is_empty() {
+                    YamlValue::Null
+                } else if d.is_empty() {
+                    YamlValue::String(format!("[[{t}]]"))
+                } else {
+                    YamlValue::String(format!("[[{t}|{d}]]"))
+                }
+            }
+            (Some(target), _) => {
+                let t = target.display_string();
+                if t.is_empty() {
+                    YamlValue::Null
+                } else {
+                    YamlValue::String(format!("[[{t}]]"))
+                }
+            }
         },
         "sum" => {
             let items = flatten_func_args(&evaled);

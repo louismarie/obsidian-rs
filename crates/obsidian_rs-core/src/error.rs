@@ -36,4 +36,13 @@ pub enum VaultError {
 
     #[error("HTTP server error: {0}")]
     Server(String),
+
+    #[error("publish error: {0}")]
+    Publish(String),
+
+    #[error("template / daily note error: {0}")]
+    Template(String),
+
+    #[error("invalid path: {0}")]
+    InvalidPath(String),
 }

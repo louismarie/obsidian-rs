@@ -1,0 +1,35 @@
+{
+  "files": {
+    "A.md": "# A\n![[B]]\n![[Assets/UsedByNote.png]]\n",
+    "B.md": "# B\n![[A]]\n",
+    "SelfLoop.md": "# Self\n![[SelfLoop]]\n",
+    "Board.canvas": "{\n  \"nodes\": [\n    { \"id\": \"n1\", \"type\": \"file\", \"x\": 0, \"y\": 0, \"width\": 100, \"height\": 100, \"file\": \"Assets/UsedByCanvas.pdf\" }\n  ],\n  \"edges\": []\n}",
+    "Assets/UsedByNote.png": "",
+    "Assets/UsedByCanvas.pdf": "",
+    "Assets/OrphanedImage.jpg": "",
+    "Assets/UnusedDoc.pdf": ""
+  },
+  "expected_notes": 3,
+  "expected_canvases": 1,
+  "doctor_checks": {
+    "expected_healthy": false,
+    "expected_broken_wikilinks_count": 0,
+    "expected_duplicate_aliases_count": 0,
+    "expected_invalid_yaml_count": 0,
+    "expected_orphaned_attachments": [
+      "Assets/OrphanedImage.jpg",
+      "Assets/UnusedDoc.pdf"
+    ],
+    "expected_circular_embeds": [
+      ["A.md", "B.md", "A.md"],
+      ["SelfLoop.md", "SelfLoop.md"]
+    ],
+    "expected_unclosed_blocks_count": 0,
+    "expected_markdown_contains": [
+      "Orphaned Attachments",
+      "Assets/OrphanedImage.jpg",
+      "Circular Embeds",
+      "A.md -> B.md -> A.md"
+    ]
+  }
+}

@@ -14,6 +14,16 @@ pub struct RenderOptions {
     pub eval_dataview: bool,
     /// URL prefix for internal note links (default: `"/note/"`).
     pub note_link_prefix: String,
+    /// URL suffix appended to internal note links (default: `""`; static publish uses `".html"`).
+    pub note_link_suffix: String,
+    /// Whether to strip `.md` extension before appending `note_link_suffix` (default: `false`).
+    pub strip_md_extension: bool,
+    /// URL prefix for inline `#tag` links (default: `"#tag:"`; static publish uses `"{rel}tags/"`).
+    pub tag_link_prefix: String,
+    /// URL suffix for inline `#tag` links (default: `""`; static publish uses `".html"`).
+    pub tag_link_suffix: String,
+    /// URL prefix for embedded image/media assets (default: `"/raw/"`).
+    pub asset_link_prefix: String,
     /// Maximum recursive transclusion depth for `![[Note]]` embeds.
     pub max_embed_depth: usize,
 }
@@ -24,8 +34,39 @@ impl Default for RenderOptions {
             include_frontmatter: true,
             eval_dataview: true,
             note_link_prefix: "/note/".to_string(),
+            note_link_suffix: String::new(),
+            strip_md_extension: false,
+            tag_link_prefix: "#tag:".to_string(),
+            tag_link_suffix: String::new(),
+            asset_link_prefix: "/raw/".to_string(),
             max_embed_depth: 2,
         }
+    }
+}
+
+pub(crate) fn format_note_href(path: &str, opts: &RenderOptions) -> String {
+    let base = if opts.strip_md_extension {
+        strip_md_ext(path)
+    } else {
+        path
+    };
+    format!(
+        "{}{}{}",
+        opts.note_link_prefix,
+        encode_uri_path(base),
+        opts.note_link_suffix
+    )
+}
+
+fn strip_md_ext(path: &str) -> &str {
+    if path.len() >= 3
+        && path
+            .get(path.len() - 3..)
+            .is_some_and(|ext| ext.eq_ignore_ascii_case(".md"))
+    {
+        path.get(..path.len() - 3).unwrap_or(path)
+    } else {
+        path
     }
 }
 
@@ -47,6 +88,15 @@ pub fn render_note_to_html(
 
 /// Render a `DataviewResult` into clean HTML (`<table>`, `<ul>`, or task list).
 pub fn render_dataview_to_html(result: &DataviewResult, note_link_prefix: &str) -> String {
+    let opts = RenderOptions {
+        note_link_prefix: note_link_prefix.to_string(),
+        ..RenderOptions::default()
+    };
+    render_dataview_to_html_with_opts(result, &opts)
+}
+
+/// Render a `DataviewResult` into clean HTML using full `RenderOptions` (supporting static `.html` links).
+pub fn render_dataview_to_html_with_opts(result: &DataviewResult, opts: &RenderOptions) -> String {
     match result {
         DataviewResult::Table { headers, rows } => {
             if headers.is_empty() {
@@ -64,8 +114,10 @@ pub fn render_dataview_to_html(result: &DataviewResult, note_link_prefix: &str) 
                 for (col_idx, cell) in row.iter().enumerate() {
                     out.push_str("<td>");
                     let disp = cell.display_string();
-                    if col_idx == 0 && disp.ends_with(".md") {
-                        let href = format!("{}{}", note_link_prefix, encode_uri_path(&disp));
+                    if let Some(link_html) = try_render_dataview_wikilink(&disp, opts) {
+                        out.push_str(&link_html);
+                    } else if col_idx == 0 && disp.ends_with(".md") {
+                        let href = format_note_href(&disp, opts);
                         out.push_str(&format!(
                             "<a class=\"internal-link\" href=\"{}\">{}</a>",
                             escape_html(&href),
@@ -86,7 +138,7 @@ pub fn render_dataview_to_html(result: &DataviewResult, note_link_prefix: &str) 
             for item in items {
                 out.push_str("<li>");
                 if item.file.ends_with(".md") {
-                    let href = format!("{}{}", note_link_prefix, encode_uri_path(&item.file));
+                    let href = format_note_href(&item.file, opts);
                     out.push_str(&format!(
                         "<a class=\"internal-link\" href=\"{}\">{}</a>",
                         escape_html(&href),
@@ -97,7 +149,12 @@ pub fn render_dataview_to_html(result: &DataviewResult, note_link_prefix: &str) 
                 }
                 if let Some(val) = &item.value {
                     out.push_str(": ");
-                    out.push_str(&escape_html(&val.display_string()));
+                    let disp = val.display_string();
+                    if let Some(link_html) = try_render_dataview_wikilink(&disp, opts) {
+                        out.push_str(&link_html);
+                    } else {
+                        out.push_str(&escape_html(&disp));
+                    }
                 }
                 out.push_str("</li>");
             }
@@ -108,7 +165,7 @@ pub fn render_dataview_to_html(result: &DataviewResult, note_link_prefix: &str) 
             let mut out = String::from("<ul class=\"dataview-tasks task-list\">");
             for task in tasks {
                 let checked = if task.completed { " checked" } else { "" };
-                let href = format!("{}{}", note_link_prefix, encode_uri_path(&task.path));
+                let href = format_note_href(&task.path, opts);
                 out.push_str(&format!(
                     "<li class=\"task-list-item\" data-task=\"{}\"><input type=\"checkbox\" disabled{checked}> <span>{}</span> <a class=\"internal-link task-source\" href=\"{}\">({}:{})</a></li>",
                     escape_html(&task.status_char.to_string()),
@@ -122,6 +179,26 @@ pub fn render_dataview_to_html(result: &DataviewResult, note_link_prefix: &str) 
             out
         }
     }
+}
+
+fn try_render_dataview_wikilink(disp: &str, opts: &RenderOptions) -> Option<String> {
+    let inner = disp.strip_prefix("[[")?.strip_suffix("]]")?;
+    let (target, alias) = split_alias(inner);
+    let target = target.trim();
+    if target.is_empty() {
+        return None;
+    }
+    let label = alias
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(target);
+    let href = format_note_href(target, opts);
+    Some(format!(
+        "<a class=\"internal-link\" href=\"{}\" data-target=\"{}\">{}</a>",
+        escape_html(&href),
+        escape_html(target),
+        escape_html(label)
+    ))
 }
 
 fn render_note_inner(
@@ -224,7 +301,7 @@ fn render_blocks(
                     ));
                     match v.query_dataview(&code_body) {
                         Ok(res) => {
-                            out.push_str(&render_dataview_to_html(&res, &opts.note_link_prefix));
+                            out.push_str(&render_dataview_to_html_with_opts(&res, opts));
                         }
                         Err(err) => {
                             out.push_str(&format!(
@@ -731,9 +808,20 @@ fn render_inline(
                 && tag.chars().all(|c| c.is_ascii_hexdigit());
             let has_alpha = tag.chars().any(char::is_alphabetic);
             if !tag.is_empty() && has_alpha && !is_hex_color {
+                let tag_href = if opts.tag_link_prefix == "#tag:" && opts.tag_link_suffix.is_empty()
+                {
+                    format!("#tag:{tag}")
+                } else {
+                    format!(
+                        "{}{}{}",
+                        opts.tag_link_prefix,
+                        encode_uri_path(&tag.to_lowercase()),
+                        opts.tag_link_suffix
+                    )
+                };
                 out.push_str(&format!(
-                    "<a class=\"tag\" href=\"#tag:{}\">#{}</a>",
-                    escape_html(tag),
+                    "<a class=\"tag\" href=\"{}\">#{}</a>",
+                    escape_html(&tag_href),
                     escape_html(tag)
                 ));
                 i = j;
@@ -799,12 +887,7 @@ fn render_wikilink_html(
 
     match resolved {
         Some(path) => {
-            let href = format!(
-                "{}{}{}",
-                opts.note_link_prefix,
-                encode_uri_path(&path),
-                anchor_frag
-            );
+            let href = format!("{}{}", format_note_href(&path, opts), anchor_frag);
             format!(
                 "<a class=\"internal-link\" href=\"{}\" data-target=\"{}\">{}</a>",
                 escape_html(&href),
@@ -813,12 +896,7 @@ fn render_wikilink_html(
             )
         }
         None => {
-            let href = format!(
-                "{}{}{}",
-                opts.note_link_prefix,
-                encode_uri_path(target),
-                anchor_frag
-            );
+            let href = format!("{}{}", format_note_href(target, opts), anchor_frag);
             format!(
                 "<a class=\"internal-link is-unresolved\" href=\"{}\" data-target=\"{}\">{}</a>",
                 escape_html(&href),
@@ -861,7 +939,8 @@ fn render_embed_html(
             .map(|w| format!(" width=\"{w}\""))
             .unwrap_or_default();
         return format!(
-            "<img class=\"internal-embed\" src=\"/raw/{}\" alt=\"{}\"{width_attr}>",
+            "<img class=\"internal-embed\" src=\"{}{}\" alt=\"{}\"{width_attr}>",
+            escape_html(&opts.asset_link_prefix),
             escape_html(&encode_uri_path(target_for_ext)),
             escape_html(alias.unwrap_or(target))
         );
@@ -874,7 +953,7 @@ fn render_embed_html(
                 child_opts.include_frontmatter = false;
                 let inner_html =
                     render_note_inner(target_note, vault, resolver, &child_opts, depth + 1);
-                let href = format!("{}{}", opts.note_link_prefix, encode_uri_path(res_path));
+                let href = format_note_href(res_path, opts);
                 return format!(
                     "<div class=\"internal-embed note-embed\" data-target=\"{}\"><div class=\"embed-title\"><a class=\"internal-link\" href=\"{}\">{}</a></div><div class=\"embed-body\">{}</div></div>",
                     escape_html(res_path),
@@ -884,7 +963,7 @@ fn render_embed_html(
                 );
             }
         }
-        let href = format!("{}{}", opts.note_link_prefix, encode_uri_path(res_path));
+        let href = format_note_href(res_path, opts);
         return format!(
             "<div class=\"internal-embed\" data-target=\"{}\"><a class=\"internal-link\" href=\"{}\">{}</a></div>",
             escape_html(res_path),
@@ -941,12 +1020,7 @@ fn render_md_link_html(
 
     match resolved {
         Some(path) => {
-            let href = format!(
-                "{}{}{}",
-                opts.note_link_prefix,
-                encode_uri_path(&path),
-                frag
-            );
+            let href = format!("{}{}", format_note_href(&path, opts), frag);
             format!(
                 "<a class=\"internal-link\" href=\"{}\" data-target=\"{}\">{}</a>",
                 escape_html(&href),
@@ -955,12 +1029,7 @@ fn render_md_link_html(
             )
         }
         None => {
-            let href = format!(
-                "{}{}{}",
-                opts.note_link_prefix,
-                encode_uri_path(raw_path),
-                frag
-            );
+            let href = format!("{}{}", format_note_href(raw_path, opts), frag);
             format!(
                 "<a class=\"internal-link is-unresolved\" href=\"{}\">{}</a>",
                 escape_html(&href),

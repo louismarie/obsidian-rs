@@ -2,9 +2,10 @@
 
 use clap::{Parser, Subcommand};
 use obsidian_rs_core::{
-    apply_rename_in_memory, generate_synthetic_vault, generate_synthetic_vault_in_memory,
-    index_directory, index_vault, parse_canvas, render_note_to_html, render_synthetic_note,
-    start_server, DataviewResult, FoldState, RenderOptions, ServerConfig, VaultIndex, VaultStore,
+    apply_rename_in_memory, create_or_open_daily_note, doctor_vault, generate_synthetic_vault,
+    generate_synthetic_vault_in_memory, index_directory, index_vault, parse_canvas, publish_vault,
+    render_note_to_html, render_synthetic_note, start_server, DailyNoteConfig, DataviewResult,
+    FoldState, PublishConfig, RenderOptions, ServerConfig, VaultIndex, VaultStore,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,7 +35,7 @@ enum Command {
     },
     Bench {
         /// Number of notes for the full-scale disk + FTS5 benchmark
-        #[arg(long, default_value_t = 50_000)]
+        #[arg(long, default_value_t = 25_000)]
         notes: usize,
     },
 }
@@ -388,6 +389,9 @@ fn eval_fixture(
     check_render_cases(&idx, fixture, &mut checks_run, &mut failures)?;
     check_fts5_and_incremental_cases(&files, fixture, &mut checks_run, &mut failures)?;
     check_server_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_publish_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_daily_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_doctor_cases(&files, fixture, &mut checks_run, &mut failures)?;
 
     // Optional latency gate (debug builds get 5x headroom vs release threshold)
     if let Some(max_ms) = fixture
@@ -1402,66 +1406,212 @@ fn check_server_cases(
     checks_run: &mut usize,
     failures: &mut Vec<String>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let Some(checks) = fixture
-        .get("server_checks")
-        .and_then(serde_json::Value::as_array)
-    else {
+    let has_server = fixture.get("server_checks").is_some();
+    let has_sse = fixture.get("sse_checks").is_some();
+    if !has_server && !has_sse {
         return Ok(());
-    };
+    }
 
     let dir = make_temp_dir("server")?;
     write_vault_files(&dir, files)?;
+    let watch_ms = fixture
+        .get("server_watch_ms")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0);
     let mut cfg = ServerConfig::new(&dir, 0);
-    cfg.watch_interval_ms = 0;
+    cfg.watch_interval_ms = watch_ms;
     let handle = start_server(cfg)?;
     let addr = handle.addr();
 
-    for check in checks {
-        *checks_run += 1;
-        let method = check
-            .get("method")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("GET");
-        let path = check
-            .get("path")
-            .and_then(serde_json::Value::as_str)
-            .ok_or("server_check missing path")?;
-        let body = check.get("body").and_then(serde_json::Value::as_str);
+    let mut saved_etags: BTreeMap<String, String> = BTreeMap::new();
 
-        let (status, resp_body) = send_http(addr, method, path, body)?;
-        if let Some(exp_status) = check
-            .get("expected_status")
-            .and_then(serde_json::Value::as_u64)
-        {
-            if u64::from(status) != exp_status {
-                failures.push(format!(
-                    "server {method} {path} status: got {status}, expected {exp_status}"
-                ));
-            }
-        }
-        if let Some(subs) = check
-            .get("expected_body_contains")
-            .and_then(serde_json::Value::as_array)
-        {
-            for sub in subs.iter().filter_map(serde_json::Value::as_str) {
-                if !resp_body.contains(sub) {
-                    failures.push(format!("server {method} {path} body missing '{sub}'"));
+    if let Some(checks) = fixture
+        .get("server_checks")
+        .and_then(serde_json::Value::as_array)
+    {
+        for check in checks {
+            *checks_run += 1;
+            let method = check
+                .get("method")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("GET");
+            let path = check
+                .get("path")
+                .and_then(serde_json::Value::as_str)
+                .ok_or("server_check missing path")?;
+            let body = check.get("body").and_then(serde_json::Value::as_str);
+
+            let mut req_headers: Vec<(String, String)> = Vec::new();
+            if let Some(hdrs) = check.get("headers").and_then(serde_json::Value::as_object) {
+                for (k, v) in hdrs {
+                    if let Some(s) = v.as_str() {
+                        req_headers.push((k.clone(), s.to_string()));
+                    }
                 }
             }
-        }
-        if let Some(fields) = check
-            .get("expected_json_fields")
-            .and_then(serde_json::Value::as_object)
-        {
-            let parsed: serde_json::Value = serde_json::from_str(&resp_body)?;
-            for (dotted, exp_val) in fields {
-                let got_val = lookup_json_dotted(&parsed, dotted);
-                if got_val != Some(exp_val) {
+            if let Some(etag_key) = check
+                .get("if_match_from")
+                .and_then(serde_json::Value::as_str)
+            {
+                if let Some(val) = saved_etags.get(etag_key) {
+                    req_headers.push(("If-Match".to_string(), format!("\"{val}\"")));
+                } else {
                     failures.push(format!(
-                        "server {method} {path} json[{dotted}]: got {got_val:?}, expected {exp_val}"
+                        "server {method} {path}: missing saved etag '{etag_key}'"
                     ));
                 }
             }
+
+            let (status, resp_headers, resp_body) =
+                send_http_with_headers(addr, method, path, &req_headers, body)?;
+
+            if let Some(save_key) = check
+                .get("save_etag_as")
+                .and_then(serde_json::Value::as_str)
+            {
+                if let Some(etag_val) = resp_headers.get("etag") {
+                    saved_etags
+                        .insert(save_key.to_string(), etag_val.trim_matches('"').to_string());
+                } else {
+                    failures.push(format!(
+                        "server {method} {path}: expected ETag header to save"
+                    ));
+                }
+            }
+
+            if let Some(exp_hdrs) = check
+                .get("expected_headers_present")
+                .and_then(serde_json::Value::as_array)
+            {
+                for h in exp_hdrs.iter().filter_map(serde_json::Value::as_str) {
+                    if !resp_headers.contains_key(&h.to_ascii_lowercase()) {
+                        failures.push(format!(
+                            "server {method} {path}: missing response header '{h}'"
+                        ));
+                    }
+                }
+            }
+
+            if let Some(exp_status) = check
+                .get("expected_status")
+                .and_then(serde_json::Value::as_u64)
+            {
+                if u64::from(status) != exp_status {
+                    failures.push(format!(
+                        "server {method} {path} status: got {status}, expected {exp_status} (body: {resp_body})"
+                    ));
+                }
+            }
+            if let Some(subs) = check
+                .get("expected_body_contains")
+                .and_then(serde_json::Value::as_array)
+            {
+                for sub in subs.iter().filter_map(serde_json::Value::as_str) {
+                    if !resp_body.contains(sub) {
+                        failures.push(format!("server {method} {path} body missing '{sub}'"));
+                    }
+                }
+            }
+            if let Some(subs) = check
+                .get("expected_body_not_contains")
+                .and_then(serde_json::Value::as_array)
+            {
+                for sub in subs.iter().filter_map(serde_json::Value::as_str) {
+                    if resp_body.contains(sub) {
+                        failures.push(format!(
+                            "server {method} {path} body unexpectedly contained '{sub}'"
+                        ));
+                    }
+                }
+            }
+            if let Some(fields) = check
+                .get("expected_json_fields")
+                .and_then(serde_json::Value::as_object)
+            {
+                let parsed: serde_json::Value = serde_json::from_str(&resp_body)?;
+                for (dotted, exp_val) in fields {
+                    let got_val = lookup_json_dotted(&parsed, dotted);
+                    if got_val != Some(exp_val) {
+                        failures.push(format!(
+                            "server {method} {path} json[{dotted}]: got {got_val:?}, expected {exp_val}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(sse) = fixture.get("sse_checks") {
+        *checks_run += 1;
+        let max_events = sse
+            .get("max_events")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(1);
+        let sse_path = format!("/api/events?max_events={max_events}");
+        let sse_thread = std::thread::spawn(move || -> Result<String, String> {
+            let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3))
+                .map_err(|e| e.to_string())?;
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+            let req = format!(
+                "GET {sse_path} HTTP/1.1\r\nHost: {addr}\r\nAccept: text/event-stream\r\n\r\n"
+            );
+            stream
+                .write_all(req.as_bytes())
+                .map_err(|e| e.to_string())?;
+            let mut buf = String::new();
+            let _ = stream.read_to_string(&mut buf);
+            Ok(buf)
+        });
+
+        // Wait briefly so the SSE subscriber registers before triggering events
+        std::thread::sleep(Duration::from_millis(80));
+
+        if let Some(triggers) = sse.get("triggers").and_then(serde_json::Value::as_array) {
+            for trig in triggers {
+                if let Some(disk_path) = trig
+                    .get("disk_write_path")
+                    .and_then(serde_json::Value::as_str)
+                {
+                    let content = trig
+                        .get("content")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("");
+                    let full = dir.join(disk_path);
+                    if let Some(p) = full.parent() {
+                        fs::create_dir_all(p)?;
+                    }
+                    fs::write(&full, content)?;
+                } else {
+                    let m = trig
+                        .get("method")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("PUT");
+                    let p = trig
+                        .get("path")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("/");
+                    let b = trig.get("body").and_then(serde_json::Value::as_str);
+                    let _ = send_http_with_headers(addr, m, p, &[], b)?;
+                }
+                std::thread::sleep(Duration::from_millis(40));
+            }
+        }
+
+        match sse_thread.join() {
+            Ok(Ok(raw_sse)) => {
+                if let Some(subs) = sse
+                    .get("expected_stream_contains")
+                    .and_then(serde_json::Value::as_array)
+                {
+                    for sub in subs.iter().filter_map(serde_json::Value::as_str) {
+                        if !raw_sse.contains(sub) {
+                            failures.push(format!("sse stream missing '{sub}' (got: {raw_sse})"));
+                        }
+                    }
+                }
+            }
+            Ok(Err(e)) => failures.push(format!("sse client error: {e}")),
+            Err(_) => failures.push("sse client thread panicked".to_string()),
         }
     }
 
@@ -1470,30 +1620,375 @@ fn check_server_cases(
     Ok(())
 }
 
-fn send_http(
+fn check_publish_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("publish_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+
+    for check in checks {
+        *checks_run += 1;
+        let vault_dir = make_temp_dir("pub_in")?;
+        let out_dir = make_temp_dir("pub_out")?;
+        write_vault_files(&vault_dir, files)?;
+
+        let mut cfg = PublishConfig::default();
+        if let Some(t) = check.get("site_title").and_then(serde_json::Value::as_str) {
+            cfg.site_title = t.to_string();
+        }
+        if let Some(b) = check.get("base_url").and_then(serde_json::Value::as_str) {
+            cfg.base_url = b.to_string();
+        }
+        if let Some(only) = check
+            .get("only_publish_true")
+            .and_then(serde_json::Value::as_bool)
+        {
+            cfg.only_publish_true = only;
+        }
+
+        let report = publish_vault(&vault_dir, &out_dir, &cfg)?;
+
+        if let Some(exp) = check
+            .get("expected_published_notes")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.published_notes != exp as usize {
+                failures.push(format!(
+                    "publish published_notes: got {}, expected {exp}",
+                    report.published_notes
+                ));
+            }
+        }
+        if let Some(exp) = check
+            .get("expected_skipped_drafts")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.skipped_drafts != exp as usize {
+                failures.push(format!(
+                    "publish skipped_drafts: got {}, expected {exp}",
+                    report.skipped_drafts
+                ));
+            }
+        }
+        if let Some(exp) = check
+            .get("expected_skipped_unpublished")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.skipped_unpublished != exp as usize {
+                failures.push(format!(
+                    "publish skipped_unpublished: got {}, expected {exp}",
+                    report.skipped_unpublished
+                ));
+            }
+        }
+        if let Some(exp) = check
+            .get("expected_copied_assets")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.copied_assets != exp as usize {
+                failures.push(format!(
+                    "publish copied_assets: got {}, expected {exp}",
+                    report.copied_assets
+                ));
+            }
+        }
+        if let Some(arr) = check
+            .get("expected_files_exist")
+            .and_then(serde_json::Value::as_array)
+        {
+            for rel in arr.iter().filter_map(serde_json::Value::as_str) {
+                if !out_dir.join(rel).is_file() {
+                    failures.push(format!("publish expected file missing: {rel}"));
+                }
+            }
+        }
+        if let Some(arr) = check
+            .get("expected_files_absent")
+            .and_then(serde_json::Value::as_array)
+        {
+            for rel in arr.iter().filter_map(serde_json::Value::as_str) {
+                if out_dir.join(rel).exists() {
+                    failures.push(format!("publish file should be absent: {rel}"));
+                }
+            }
+        }
+        if let Some(map) = check
+            .get("expected_file_contains")
+            .and_then(serde_json::Value::as_object)
+        {
+            for (rel, needles) in map {
+                let full = out_dir.join(rel);
+                let Ok(content) = fs::read_to_string(&full) else {
+                    failures.push(format!("publish missing readable file: {rel}"));
+                    continue;
+                };
+                if let Some(arr) = needles.as_array() {
+                    for sub in arr.iter().filter_map(serde_json::Value::as_str) {
+                        if !content.contains(sub) {
+                            failures.push(format!("publish[{rel}] missing '{sub}'"));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(map) = check
+            .get("expected_file_not_contains")
+            .and_then(serde_json::Value::as_object)
+        {
+            for (rel, needles) in map {
+                let full = out_dir.join(rel);
+                let Ok(content) = fs::read_to_string(&full) else {
+                    continue;
+                };
+                if let Some(arr) = needles.as_array() {
+                    for sub in arr.iter().filter_map(serde_json::Value::as_str) {
+                        if content.contains(sub) {
+                            failures.push(format!("publish[{rel}] unexpectedly contained '{sub}'"));
+                        }
+                    }
+                }
+            }
+        }
+
+        let _ = fs::remove_dir_all(&vault_dir);
+        let _ = fs::remove_dir_all(&out_dir);
+    }
+
+    Ok(())
+}
+
+fn check_daily_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("daily_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+
+    let vault_dir = make_temp_dir("daily")?;
+    write_vault_files(&vault_dir, files)?;
+
+    for check in checks {
+        *checks_run += 1;
+        let mut cfg = DailyNoteConfig::default();
+        if let Some(d) = check.get("date").and_then(serde_json::Value::as_str) {
+            cfg.date = Some(d.to_string());
+        }
+        if let Some(t) = check.get("time").and_then(serde_json::Value::as_str) {
+            cfg.time = Some(t.to_string());
+        }
+        if let Some(f) = check.get("folder").and_then(serde_json::Value::as_str) {
+            cfg.folder = f.to_string();
+        }
+        if let Some(tpl) = check.get("template").and_then(serde_json::Value::as_str) {
+            cfg.template_path = Some(tpl.to_string());
+        }
+        if let Some(title) = check.get("title").and_then(serde_json::Value::as_str) {
+            cfg.title = Some(title.to_string());
+        }
+
+        let res = create_or_open_daily_note(&vault_dir, &cfg)?;
+
+        if let Some(exp_path) = check
+            .get("expected_path")
+            .and_then(serde_json::Value::as_str)
+        {
+            if res.path != exp_path {
+                failures.push(format!(
+                    "daily path: got '{}', expected '{exp_path}'",
+                    res.path
+                ));
+            }
+        }
+        if let Some(exp_created) = check
+            .get("expected_created")
+            .and_then(serde_json::Value::as_bool)
+        {
+            if res.created != exp_created {
+                failures.push(format!(
+                    "daily created: got {}, expected {exp_created}",
+                    res.created
+                ));
+            }
+        }
+        if let Some(arr) = check
+            .get("expected_content_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            for sub in arr.iter().filter_map(serde_json::Value::as_str) {
+                if !res.content.contains(sub) {
+                    failures.push(format!("daily content missing '{sub}'"));
+                }
+            }
+        }
+        if let Some(append) = check
+            .get("append_after_check")
+            .and_then(serde_json::Value::as_str)
+        {
+            let mut updated = res.content.clone();
+            updated.push_str(append);
+            fs::write(&res.abs_path, updated)?;
+        }
+    }
+
+    let _ = fs::remove_dir_all(&vault_dir);
+    Ok(())
+}
+
+fn check_doctor_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(doc) = fixture.get("doctor_checks") else {
+        return Ok(());
+    };
+    *checks_run += 1;
+    let report = doctor_vault(files);
+
+    if let Some(exp) = doc
+        .get("expected_healthy")
+        .and_then(serde_json::Value::as_bool)
+    {
+        if report.healthy != exp {
+            failures.push(format!(
+                "doctor healthy: got {}, expected {exp} (report: {report:?})",
+                report.healthy
+            ));
+        }
+    }
+    if let Some(exp) = doc
+        .get("expected_broken_wikilinks_count")
+        .and_then(serde_json::Value::as_u64)
+    {
+        if report.broken_wikilinks.len() != exp as usize {
+            failures.push(format!(
+                "doctor broken_wikilinks: got {}, expected {exp}",
+                report.broken_wikilinks.len()
+            ));
+        }
+    }
+    if let Some(exp) = doc
+        .get("expected_duplicate_aliases_count")
+        .and_then(serde_json::Value::as_u64)
+    {
+        if report.duplicate_aliases.len() != exp as usize {
+            failures.push(format!(
+                "doctor duplicate_aliases: got {}, expected {exp}",
+                report.duplicate_aliases.len()
+            ));
+        }
+    }
+    if let Some(exp) = doc
+        .get("expected_invalid_yaml_count")
+        .and_then(serde_json::Value::as_u64)
+    {
+        if report.invalid_yaml.len() != exp as usize {
+            failures.push(format!(
+                "doctor invalid_yaml: got {}, expected {exp} ({:?})",
+                report.invalid_yaml.len(),
+                report.invalid_yaml
+            ));
+        }
+    }
+    if let Some(exp) = doc
+        .get("expected_orphaned_attachments")
+        .and_then(sorted_string_array)
+    {
+        let mut got = report.orphaned_attachments.clone();
+        got.sort();
+        if got != exp {
+            failures.push(format!(
+                "doctor orphaned_attachments: got {got:?}, expected {exp:?}"
+            ));
+        }
+    }
+    if let Some(exp_val) = doc.get("expected_circular_embeds") {
+        let exp: Vec<Vec<String>> = serde_json::from_value(exp_val.clone())?;
+        if report.circular_embeds != exp {
+            failures.push(format!(
+                "doctor circular_embeds: got {:?}, expected {exp:?}",
+                report.circular_embeds
+            ));
+        }
+    }
+    if let Some(exp) = doc
+        .get("expected_unclosed_blocks_count")
+        .and_then(serde_json::Value::as_u64)
+    {
+        if report.unclosed_blocks.len() != exp as usize {
+            failures.push(format!(
+                "doctor unclosed_blocks: got {}, expected {exp} ({:?})",
+                report.unclosed_blocks.len(),
+                report.unclosed_blocks
+            ));
+        }
+    }
+    if let Some(arr) = doc
+        .get("expected_markdown_contains")
+        .and_then(serde_json::Value::as_array)
+    {
+        let md = report.render_markdown();
+        for sub in arr.iter().filter_map(serde_json::Value::as_str) {
+            if !md.contains(sub) {
+                failures.push(format!("doctor markdown report missing '{sub}'"));
+            }
+        }
+    }
+
+    Ok(())
+}
+
+type HttpReply = (u16, BTreeMap<String, String>, String);
+
+fn send_http_with_headers(
     addr: SocketAddr,
     method: &str,
     path: &str,
+    headers: &[(String, String)],
     body: Option<&str>,
-) -> Result<(u16, String), Box<dyn std::error::Error>> {
+) -> Result<HttpReply, Box<dyn std::error::Error>> {
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3))?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let payload = body.unwrap_or("");
+    let mut extra = String::new();
+    for (k, v) in headers {
+        extra.push_str(&format!("{k}: {v}\r\n"));
+    }
     let req = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n{payload}",
         payload.len()
     );
     stream.write_all(req.as_bytes())?;
     let mut raw = String::new();
     stream.read_to_string(&mut raw)?;
     let (head, resp_body) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
-    let status = head
-        .lines()
+    let mut lines = head.lines();
+    let status = lines
         .next()
         .and_then(|l| l.split_whitespace().nth(1))
         .and_then(|s| s.parse::<u16>().ok())
         .unwrap_or(0);
-    Ok((status, resp_body.to_string()))
+    let mut resp_headers = BTreeMap::new();
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            resp_headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+    Ok((status, resp_headers, resp_body.to_string()))
 }
 
 fn lookup_json_dotted<'a>(
@@ -1527,12 +2022,14 @@ fn read_peak_rss_mb() -> f64 {
 }
 
 fn run_bench(notes: usize) -> Result<(), Box<dyn std::error::Error>> {
+    let manifest: Manifest = serde_json::from_str(&fs::read_to_string("parity/manifest.json")?)?;
+    let fixture_count = manifest.cases.len();
     let t0 = Instant::now();
     for _ in 0..3 {
         run_verify(true, false)?;
     }
     println!(
-        "3 full 32-fixture parity corpus iterations completed in {:.2} ms ({:.2} ms/run)",
+        "3 full {fixture_count}-fixture parity corpus iterations completed in {:.2} ms ({:.2} ms/run)",
         t0.elapsed().as_secs_f64() * 1000.0,
         t0.elapsed().as_secs_f64() * 1000.0 / 3.0
     );

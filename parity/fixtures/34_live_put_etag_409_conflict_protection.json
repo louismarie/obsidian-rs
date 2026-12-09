@@ -1,0 +1,38 @@
+{
+  "files": {
+    "Doc.md": "# Version 1\nOriginal content.\n"
+  },
+  "expected_notes": 1,
+  "server_checks": [
+    {
+      "method": "GET",
+      "path": "/api/note/Doc.md",
+      "expected_status": 200,
+      "save_etag_as": "v1"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/note/Doc.md",
+      "if_match_from": "v1",
+      "body": "{\"content\":\"# Version 2\\nUpdated by writer A.\\n\"}",
+      "expected_status": 200,
+      "save_etag_as": "v2"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/note/Doc.md",
+      "if_match_from": "v1",
+      "body": "{\"content\":\"# Version 2 Stale\\nWriter B stale edit.\\n\"}",
+      "expected_status": 409,
+      "expected_headers_present": ["etag"],
+      "expected_body_contains": ["conflict", "current_etag", "expected_etag"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/note/Doc.md",
+      "expected_status": 200,
+      "expected_body_contains": ["Updated by writer A."],
+      "expected_body_not_contains": ["Writer B stale edit."]
+    }
+  ]
+}

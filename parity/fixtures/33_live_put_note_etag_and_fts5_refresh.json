@@ -1,0 +1,62 @@
+{
+  "files": {
+    "Projects/Alpha.md": "---\nstatus: draft\npriority: 2\ntags: [rust]\n---\n# Alpha\nInitial body text.\n",
+    "Projects/Beta.md": "---\nstatus: active\npriority: 1\ntags: [rust]\n---\n# Beta\nRefers to [[Alpha]].\n"
+  },
+  "expected_notes": 2,
+  "server_checks": [
+    {
+      "method": "GET",
+      "path": "/api/note/Projects/Alpha.md",
+      "expected_status": 200,
+      "save_etag_as": "alpha_v1",
+      "expected_headers_present": ["etag"],
+      "expected_json_fields": {
+        "path": "Projects/Alpha.md"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/note/Projects/Alpha.md",
+      "if_match_from": "alpha_v1",
+      "body": "{\"content\":\"---\\nstatus: active\\npriority: 1\\ntags: [rust, live]\\n---\\n# Alpha Live\\nLinks [[Beta]] and live_put_fts5_needle_42.\\n\"}",
+      "expected_status": 200,
+      "save_etag_as": "alpha_v2",
+      "expected_headers_present": ["etag"],
+      "expected_json_fields": {
+        "path": "Projects/Alpha.md",
+        "created": false
+      },
+      "expected_body_contains": ["Alpha Live", "Projects/Beta.md"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/search?q=live_put_fts5_needle_42",
+      "expected_status": 200,
+      "expected_json_fields": {
+        "mode": "fts5",
+        "count": 1,
+        "hits.0.path": "Projects/Alpha.md"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/note/Projects/Beta.md",
+      "expected_status": 200,
+      "expected_json_fields": {
+        "backlinks.0": "Projects/Alpha.md"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/dataview",
+      "body": "{\"query\":\"TABLE status FROM \\\"Projects\\\" WHERE status = \\\"active\\\" SORT file.name ASC\"}",
+      "expected_status": 200,
+      "expected_json_fields": {
+        "result.kind": "table",
+        "result.rows.0.0": "Projects/Alpha.md",
+        "result.rows.1.0": "Projects/Beta.md"
+      }
+    }
+  ]
+}

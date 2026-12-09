@@ -1,0 +1,66 @@
+{
+  "files": {
+    "Templates/Meeting.md": "---\ndate: {{date}}\ntime: {{time}}\ntags: [meeting]\n---\n# {{title}}\nCreated on {{date}} at {{time}}.\nHost: {{host}}\n",
+    "Hub.md": "# Hub\nReferencing [[Notes/Standup]] here.\n"
+  },
+  "expected_notes": 2,
+  "server_checks": [
+    {
+      "method": "POST",
+      "path": "/api/note",
+      "body": "{\"path\":\"Notes/Standup.md\",\"template\":\"Templates/Meeting.md\",\"title\":\"Sprint Standup\",\"date\":\"2026-12-09\",\"time\":\"10:30\",\"variables\":{\"host\":\"Alice\"}}",
+      "expected_status": 201,
+      "save_etag_as": "standup_v1",
+      "expected_headers_present": ["etag"],
+      "expected_json_fields": {
+        "created": true,
+        "path": "Notes/Standup.md",
+        "backlinks.0": "Hub.md"
+      },
+      "expected_body_contains": ["Sprint Standup", "2026-12-09", "10:30", "Host: Alice"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/note",
+      "body": "{\"path\":\"Notes/Standup.md\",\"content\":\"duplicate\"}",
+      "expected_status": 409,
+      "expected_body_contains": ["already exists"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/search?q=Sprint",
+      "expected_status": 200,
+      "expected_json_fields": {
+        "count": 1,
+        "hits.0.path": "Notes/Standup.md"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/note/Notes/Standup.md",
+      "if_match_from": "standup_v1",
+      "expected_status": 200,
+      "expected_json_fields": {
+        "deleted": true,
+        "path": "Notes/Standup.md",
+        "broken_link_count": 1,
+        "affected_files.0": "Hub.md",
+        "broken_links.0.source": "Hub.md",
+        "broken_links.0.kind": "wikilink"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/note/Notes/Standup.md",
+      "expected_status": 404
+    },
+    {
+      "method": "GET",
+      "path": "/api/search?q=Sprint",
+      "expected_status": 200,
+      "expected_json_fields": {
+        "count": 0
+      }
+    }
+  ]
+}

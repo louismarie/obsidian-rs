@@ -162,6 +162,76 @@
       "id": "32_scale_5000_fts5_incremental_gate",
       "description": "5,000-note synthetic vault parity, SQLite FTS5 index, and incremental update latency gate",
       "fixture": "fixtures/32_scale_5000_fts5_incremental_gate.json"
+    },
+    {
+      "id": "33_live_put_note_etag_and_fts5_refresh",
+      "description": "Live PUT /api/note with ETag verification and instant FTS5, backlinks, and Dataview update",
+      "fixture": "fixtures/33_live_put_note_etag_and_fts5_refresh.json"
+    },
+    {
+      "id": "34_live_put_etag_409_conflict_protection",
+      "description": "Optimistic concurrency: concurrent PUT with stale ETag returns 409 Conflict without data loss",
+      "fixture": "fixtures/34_live_put_etag_409_conflict_protection.json"
+    },
+    {
+      "id": "35_live_post_create_and_delete_broken_links",
+      "description": "POST /api/note template creation (201/409) and DELETE /api/note with broken-link report",
+      "fixture": "fixtures/35_live_post_create_and_delete_broken_links.json"
+    },
+    {
+      "id": "36_live_sse_events_stream",
+      "description": "GET /api/events real-time Server-Sent Events stream for API writes and disk watcher sync",
+      "fixture": "fixtures/36_live_sse_events_stream.json"
+    },
+    {
+      "id": "37_publish_static_site_full",
+      "description": "Obsidian Publish static site export: HTML wikilinks, embeds, callouts, footnotes, Dataview, tags, backlinks, search-index.json, graph.json, sitemap.xml",
+      "fixture": "fixtures/37_publish_static_site_full.json"
+    },
+    {
+      "id": "38_publish_draft_and_publish_flag_filtering",
+      "description": "Static publish filtering: draft: true and publish: false exclusion + strict publish: true opt-in mode",
+      "fixture": "fixtures/38_publish_draft_and_publish_flag_filtering.json"
+    },
+    {
+      "id": "39_publish_nested_folders_assets_and_backlinks",
+      "description": "Static publish nested folder relative paths, embedded image asset copying, and nested tag pages",
+      "fixture": "fixtures/39_publish_nested_folders_assets_and_backlinks.json"
+    },
+    {
+      "id": "40_daily_notes_template_expansion",
+      "description": "Daily notes with deterministic {{date}}, {{date:format}}, {{time}}, {{title}}, {{yesterday}}, {{tomorrow}} and idempotent open",
+      "fixture": "fixtures/40_daily_notes_template_expansion.json"
+    },
+    {
+      "id": "41_doctor_broken_links_and_duplicate_aliases",
+      "description": "Vault doctor auditing broken wikilinks, Markdown links, embeds, and case-insensitive duplicate aliases",
+      "fixture": "fixtures/41_doctor_broken_links_and_duplicate_aliases.json"
+    },
+    {
+      "id": "42_doctor_invalid_yaml_and_unclosed_blocks",
+      "description": "Vault doctor auditing unclosed YAML frontmatter, invalid YAML syntax, duplicate keys, and unclosed fences/callouts/math",
+      "fixture": "fixtures/42_doctor_invalid_yaml_and_unclosed_blocks.json"
+    },
+    {
+      "id": "43_doctor_orphaned_attachments_and_circular_embeds",
+      "description": "Vault doctor auditing orphaned attachments (respecting canvas refs) and circular note embeds",
+      "fixture": "fixtures/43_doctor_orphaned_attachments_and_circular_embeds.json"
+    },
+    {
+      "id": "44_dataview_choice_link_length_multikey_sort",
+      "description": "Dataview CHOICE(), LINK(), file.link, LENGTH(), multi-key SORT DESC/ASC, and clickable link HTML rendering",
+      "fixture": "fixtures/44_dataview_choice_link_length_multikey_sort.json"
+    },
+    {
+      "id": "45_live_http_security_and_edge_cases",
+      "description": "Live HTTP API security: path traversal 403, hidden dotfiles 403, missing template 404, bad JSON 400, delete ETag 409",
+      "fixture": "fixtures/45_live_http_security_and_edge_cases.json"
+    },
+    {
+      "id": "46_doctor_healthy_vault_zero_issues",
+      "description": "Vault doctor reports healthy=true and 0 issues on a clean vault with valid links, YAML, callouts, fences, and math",
+      "fixture": "fixtures/46_doctor_healthy_vault_zero_issues.json"
     }
   ]
 }

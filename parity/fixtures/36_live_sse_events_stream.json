@@ -1,0 +1,29 @@
+{
+  "files": {
+    "Live.md": "# Live\nInitial body.\n"
+  },
+  "expected_notes": 1,
+  "server_watch_ms": 60,
+  "sse_checks": {
+    "max_events": 2,
+    "triggers": [
+      {
+        "method": "PUT",
+        "path": "/api/note/Live.md",
+        "body": "{\"content\":\"# Live\\nUpdated via API.\\n\"}"
+      },
+      {
+        "disk_write_path": "WatcherNote.md",
+        "content": "# Watcher\nCreated directly on disk.\n"
+      }
+    ],
+    "expected_stream_contains": [
+      "event: connected",
+      "event: vault_change",
+      "\"action\":\"updated\"",
+      "\"path\":\"Live.md\"",
+      "\"action\":\"disk_sync\"",
+      "WatcherNote.md"
+    ]
+  }
+}

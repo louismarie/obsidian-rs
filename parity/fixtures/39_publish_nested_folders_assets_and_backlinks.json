@@ -1,0 +1,34 @@
+{
+  "files": {
+    "Root.md": "---\ntags: [rust/core]\n---\n# Root\nSee [[A/B/Deep]].\n",
+    "A/B/Deep.md": "---\ntags: [rust/core]\n---\n# Deep Note\nBack to [[Root]] and image ![[Media/diagram.svg|400]].\n",
+    "Media/diagram.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"
+  },
+  "expected_notes": 2,
+  "publish_checks": [
+    {
+      "site_title": "Nested Vault",
+      "expected_published_notes": 2,
+      "expected_copied_assets": 1,
+      "expected_files_exist": [
+        "Root.html",
+        "A/B/Deep.html",
+        "tags/rust/core.html",
+        "assets/Media/diagram.svg"
+      ],
+      "expected_file_contains": {
+        "A/B/Deep.html": [
+          "../../Root.html",
+          "../../assets/Media/diagram.svg",
+          "width=\"400\"",
+          "../../tags/rust/core.html",
+          "backlinks-footer"
+        ],
+        "tags/rust/core.html": [
+          "../../Root.html",
+          "../../A/B/Deep.html"
+        ]
+      }
+    }
+  ]
+}

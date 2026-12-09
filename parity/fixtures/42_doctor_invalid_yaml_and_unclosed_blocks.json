@@ -1,0 +1,24 @@
+{
+  "files": {
+    "UnclosedFm.md": "---\ntitle: Oops\nThis frontmatter never closes.\n",
+    "BadProps.md": "---\ntitle: \"unclosed string\ntags: [rust, core\njust_bare_text\ntitle: duplicate_key\n---\n# BadProps\n\n> [!warning Missing closing bracket\n> Callout body\n\n```rust\nfn unclosed() {}\n",
+    "BadMath.md": "# Math\n$$\nx + y = z\n"
+  },
+  "expected_notes": 3,
+  "doctor_checks": {
+    "expected_healthy": false,
+    "expected_broken_wikilinks_count": 0,
+    "expected_duplicate_aliases_count": 0,
+    "expected_invalid_yaml_count": 5,
+    "expected_orphaned_attachments": [],
+    "expected_circular_embeds": [],
+    "expected_unclosed_blocks_count": 3,
+    "expected_markdown_contains": [
+      "Invalid YAML Frontmatter",
+      "Unclosed Code Fences & Callouts",
+      "unclosed_code_fence",
+      "unclosed_callout",
+      "unclosed_math_block"
+    ]
+  }
+}

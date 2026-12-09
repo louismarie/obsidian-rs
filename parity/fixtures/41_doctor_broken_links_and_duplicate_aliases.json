@@ -1,0 +1,23 @@
+{
+  "files": {
+    "Alpha.md": "---\naliases: [Core Engine, SharedAlias]\n---\n# Alpha\nSee [[MissingTarget]], [broken](Ghost.md), and ![[NoImage.png]].\nAlso valid link [[Beta]].\n",
+    "Beta.md": "---\naliases: [sharedalias]\n---\n# Beta\nBack to [[Core Engine]].\n"
+  },
+  "expected_notes": 2,
+  "doctor_checks": {
+    "expected_healthy": false,
+    "expected_broken_wikilinks_count": 3,
+    "expected_duplicate_aliases_count": 1,
+    "expected_invalid_yaml_count": 0,
+    "expected_orphaned_attachments": [],
+    "expected_circular_embeds": [],
+    "expected_unclosed_blocks_count": 0,
+    "expected_markdown_contains": [
+      "ISSUES FOUND",
+      "MissingTarget",
+      "Ghost.md",
+      "NoImage.png",
+      "SharedAlias"
+    ]
+  }
+}

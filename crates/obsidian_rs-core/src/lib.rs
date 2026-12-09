@@ -2,15 +2,18 @@
 
 pub mod canvas;
 pub mod dataview;
+pub mod doctor;
 pub mod error;
 pub mod fs;
 pub mod graph;
 pub mod parser;
+pub mod publish;
 pub mod rename;
 pub mod render;
 pub mod search;
 pub mod server;
 pub mod store;
+pub mod templates;
 pub mod yaml;
 
 pub use canvas::{
@@ -22,6 +25,10 @@ pub use dataview::{
     eval_dataview_query, execute_dataview, parse_dataview_query, DataviewListItem, DataviewQuery,
     DataviewResult, QueryClause,
 };
+pub use doctor::{
+    doctor_directory, doctor_index, doctor_vault, BrokenLinkIssue, DoctorReport,
+    DuplicateAliasIssue, InvalidYamlIssue, UnclosedBlockIssue,
+};
 pub use error::VaultError;
 pub use fs::{
     generate_synthetic_vault, generate_synthetic_vault_in_memory, index_directory,
@@ -32,16 +39,27 @@ pub use parser::{
     heading_slug, normalize_vault_path, parse_note, BlockId, Callout, Embed, FoldState,
     FootnoteDef, Heading, Link, LinkKind, Note, Task, TaskStatus,
 };
+pub use publish::{
+    publish_vault, publish_vault_in_memory, should_publish_note, PublishConfig, PublishReport,
+};
 pub use rename::{
     apply_rename_in_memory, plan_rename_in_memory, rename_note_in_vault, LinkRewrite, RenamePlan,
     RenameReport,
 };
-pub use render::{escape_html, render_dataview_to_html, render_note_to_html, RenderOptions};
+pub use render::{
+    escape_html, render_dataview_to_html, render_dataview_to_html_with_opts, render_note_to_html,
+    RenderOptions,
+};
 pub use search::{execute_search, parse_search_query, SearchExpr, SearchHit};
 pub use server::{start_server, ServerConfig, ServerHandle};
 pub use store::{
     sanitize_fts_query, sha256_hex, FtsSearchHit, RefreshStats, StoredNoteRow, VaultStore,
     DEFAULT_INDEX_DB_NAME,
+};
+pub use templates::{
+    atomic_write_file, create_or_open_daily_note, ensure_markdown_ext, expand_template,
+    parse_hm_time, parse_iso_date, validate_safe_vault_rel_path, DailyNoteConfig, DailyNoteResult,
+    TemplateContext, DEFAULT_DAILY_TEMPLATE,
 };
 pub use yaml::{parse_frontmatter, parse_yaml_document, YamlValue};
 

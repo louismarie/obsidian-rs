@@ -1,0 +1,65 @@
+{
+  "files": {
+    "Home.md": "---\npublish: true\ntitle: Knowledge Base\ntags: [guide, rust]\n---\n# Knowledge Base\nRead [[Projects/Engine|Rust Engine]] and embed:\n\n![[Projects/Snippet]]\n\n> [!tip]+ Pro Tip\n> Works offline with zero CDN dependencies[^1].\n\n```rust\nfn main() { println!(\"hello\"); }\n```\n\n```dataview\nTABLE status, priority FROM \"Projects\" SORT priority ASC\n```\n\n[^1]: Static HTML footnote.\n",
+    "Projects/Engine.md": "---\npublish: true\nstatus: active\npriority: 1\ntags: [rust]\n---\n# Rust Engine\nBack to [[Home]].\n",
+    "Projects/Snippet.md": "---\npublish: true\nstatus: stable\npriority: 2\ntags: [docs]\n---\nTranscluded snippet paragraph.\n"
+  },
+  "expected_notes": 3,
+  "publish_checks": [
+    {
+      "site_title": "Rust Wiki",
+      "base_url": "https://wiki.example.com",
+      "expected_published_notes": 3,
+      "expected_skipped_drafts": 0,
+      "expected_files_exist": [
+        "index.html",
+        "Home.html",
+        "Projects/Engine.html",
+        "Projects/Snippet.html",
+        "tags/index.html",
+        "tags/rust.html",
+        "tags/guide.html",
+        "tags/docs.html",
+        "search-index.json",
+        "graph.json",
+        "sitemap.xml",
+        "assets/style.css",
+        "assets/search.js"
+      ],
+      "expected_file_contains": {
+        "index.html": [
+          "Projects/Engine.html",
+          "Rust Engine",
+          "Transcluded snippet paragraph.",
+          "callout-tip",
+          "fn-1",
+          "language-rust",
+          "dataview-table",
+          "Projects/Snippet.html"
+        ],
+        "Projects/Engine.html": [
+          "backlinks-footer",
+          "../Home.html",
+          "../tags/rust.html"
+        ],
+        "tags/rust.html": [
+          "../Home.html",
+          "../Projects/Engine.html"
+        ],
+        "search-index.json": [
+          "\"url\": \"Projects/Engine.html\"",
+          "Transcluded snippet paragraph."
+        ],
+        "graph.json": [
+          "\"source\": \"Home.md\"",
+          "\"target\": \"Projects/Engine.md\""
+        ],
+        "sitemap.xml": [
+          "https://wiki.example.com/index.html",
+          "https://wiki.example.com/Projects/Engine.html",
+          "https://wiki.example.com/tags/rust.html"
+        ]
+      }
+    }
+  ]
+}

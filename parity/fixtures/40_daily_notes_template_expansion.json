@@ -1,0 +1,48 @@
+{
+  "files": {
+    "Templates/Daily.md": "---\ndate: {{date}}\ncreated: {{date}} {{time}}\ntags: [daily]\n---\n# {{title}} — {{date:dddd, MMMM DD, YYYY}}\nPrev: [[{{yesterday}}]] | Next: [[{{tomorrow}}]]\nTime: {{time}}\n"
+  },
+  "expected_notes": 1,
+  "daily_checks": [
+    {
+      "date": "2026-12-09",
+      "time": "08:15",
+      "folder": "Daily",
+      "template": "Templates/Daily.md",
+      "expected_path": "Daily/2026-12-09.md",
+      "expected_created": true,
+      "expected_content_contains": [
+        "date: 2026-12-09",
+        "created: 2026-12-09 08:15",
+        "# 2026-12-09 — Wednesday, December 09, 2026",
+        "Prev: [[2026-12-08]] | Next: [[2026-12-10]]",
+        "Time: 08:15"
+      ],
+      "append_after_check": "\n- [x] Persisted manual journal entry.\n"
+    },
+    {
+      "date": "2026-12-09",
+      "time": "19:00",
+      "folder": "Daily",
+      "template": "Templates/Daily.md",
+      "expected_path": "Daily/2026-12-09.md",
+      "expected_created": false,
+      "expected_content_contains": [
+        "Persisted manual journal entry.",
+        "Time: 08:15"
+      ]
+    },
+    {
+      "date": "2026-12-10",
+      "time": "07:00",
+      "folder": "Journal",
+      "expected_path": "Journal/2026-12-10.md",
+      "expected_created": true,
+      "expected_content_contains": [
+        "date: 2026-12-10",
+        "tags: [daily]",
+        "# 2026-12-10"
+      ]
+    }
+  ]
+}

@@ -2,8 +2,9 @@
 
 use clap::{Parser, Subcommand};
 use obsidian_rs_core::{
-    generate_synthetic_vault, index_directory, rename_note_in_vault, start_server, ServerConfig,
-    VaultStore,
+    create_or_open_daily_note, doctor_directory, generate_synthetic_vault, index_directory,
+    publish_vault, rename_note_in_vault, start_server, DailyNoteConfig, PublishConfig,
+    ServerConfig, VaultStore,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -87,7 +88,7 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Launch the local interactive Obsidian-style web app + JSON API server with live FTS5 watcher
+    /// Launch the local interactive Obsidian-style web app + JSON API server with live SSE & editor
     Serve {
         /// Path to the Obsidian vault directory
         vault_dir: PathBuf,
@@ -101,10 +102,67 @@ enum Command {
         #[arg(long, default_value_t = 500)]
         watch_ms: u64,
     },
+    /// Compile an Obsidian vault into a zero-dependency Obsidian Publish-style static HTML website
+    Publish {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Output directory for generated static HTML, tags, search-index.json, graph.json & sitemap.xml
+        #[arg(short = 'o', long = "output")]
+        output_dir: PathBuf,
+        /// Site title (defaults to vault directory name)
+        #[arg(long)]
+        title: Option<String>,
+        /// Canonical base URL for sitemap.xml (default: https://example.com)
+        #[arg(long, default_value = "https://example.com")]
+        base_url: String,
+        /// Export ONLY notes with frontmatter `publish: true` (always skips `draft: true`)
+        #[arg(long)]
+        only_publish: bool,
+        /// Output structured JSON build report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Create or open a daily note with deterministic template expansion ({{date}}, {{time}}, {{title}})
+    Daily {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Target ISO date (YYYY-MM-DD); defaults to today UTC
+        #[arg(long)]
+        date: Option<String>,
+        /// Optional vault-relative Markdown template path (e.g. Templates/Daily.md)
+        #[arg(long)]
+        template: Option<String>,
+        /// Vault-relative folder for daily notes (default: Daily)
+        #[arg(long, default_value = "Daily")]
+        folder: String,
+        /// Optional explicit time (HH:MM) for deterministic template expansion
+        #[arg(long)]
+        time: Option<String>,
+        /// Optional custom title override (defaults to YYYY-MM-DD)
+        #[arg(long)]
+        title: Option<String>,
+        /// Output structured JSON result
+        #[arg(long)]
+        json: bool,
+    },
+    /// Audit vault health: broken wikilinks, duplicate aliases, invalid YAML, orphaned attachments, circular embeds, unclosed fences/callouts
+    Doctor {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Output structured JSON report (defaults to Markdown report)
+        #[arg(long)]
+        json: bool,
+        /// Explicitly output Markdown report
+        #[arg(long)]
+        markdown: bool,
+        /// Exit with non-zero status if any issue is detected
+        #[arg(long)]
+        strict: bool,
+    },
     /// Generate a temporary synthetic Obsidian vault and benchmark cold index, FTS5, incremental refresh & RSS
     BenchVault {
         /// Number of synthetic Markdown notes to generate and benchmark
-        #[arg(long, default_value_t = 50_000)]
+        #[arg(long, default_value_t = 25_000)]
         notes: usize,
         /// Output JSON benchmark report
         #[arg(long)]
@@ -183,7 +241,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let Some(command) = cli.command else {
         println!(
-            "obsidian-rs v{} — run `obsidian-rs --help` for subcommands (index, search, query, graph, rename, serve, bench-vault).",
+            "obsidian-rs v{} — run `obsidian-rs --help` for subcommands (index, search, query, graph, rename, serve, publish, daily, doctor, bench-vault).",
             env!("CARGO_PKG_VERSION")
         );
         return Ok(());
@@ -392,6 +450,99 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             );
             println!("Press Ctrl+C to stop.");
             handle.wait();
+        }
+
+        Command::Publish {
+            vault_dir,
+            output_dir,
+            title,
+            base_url,
+            only_publish,
+            json,
+        } => {
+            let site_title = title.unwrap_or_else(|| {
+                vault_dir
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .map(ToString::to_string)
+                    .unwrap_or_else(|| "Obsidian Publish".to_string())
+            });
+            let cfg = PublishConfig {
+                site_title,
+                base_url,
+                only_publish_true: only_publish,
+                ..PublishConfig::default()
+            };
+            let report = publish_vault(&vault_dir, &output_dir, &cfg)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!(
+                    "Published '{}' -> {} in {:.2} ms",
+                    report.site_title, report.output_dir, report.elapsed_ms
+                );
+                println!(
+                    "Notes: {} published ({} drafts skipped, {} unpublished skipped)",
+                    report.published_notes, report.skipped_drafts, report.skipped_unpublished
+                );
+                println!(
+                    "Generated: {} tag page(s), {} asset(s), {} total file(s) (incl. search-index.json, graph.json, sitemap.xml)",
+                    report.tag_pages,
+                    report.copied_assets,
+                    report.output_files.len()
+                );
+            }
+        }
+
+        Command::Daily {
+            vault_dir,
+            date,
+            template,
+            folder,
+            time,
+            title,
+            json,
+        } => {
+            let cfg = DailyNoteConfig {
+                date,
+                time,
+                folder,
+                template_path: template,
+                title,
+                extra: BTreeMap::new(),
+            };
+            let res = create_or_open_daily_note(&vault_dir, &cfg)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            } else {
+                let verb = if res.created {
+                    "Created"
+                } else {
+                    "Opened existing"
+                };
+                println!(
+                    "{verb} daily note: {} ({})",
+                    res.path,
+                    res.abs_path.display()
+                );
+            }
+        }
+
+        Command::Doctor {
+            vault_dir,
+            json,
+            markdown: _markdown,
+            strict,
+        } => {
+            let report = doctor_directory(&vault_dir)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                print!("{}", report.render_markdown());
+            }
+            if strict && !report.healthy {
+                return Err(format!("vault doctor found {} issue(s)", report.total_issues).into());
+            }
         }
 
         Command::BenchVault { notes, json } => {

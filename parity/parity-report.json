@@ -1,8 +1,8 @@
 {
   "repo": "obsidian-rs",
   "upstream": "Obsidian (Electron / Markdown Vault Format)",
-  "passed": 32,
-  "total": 32,
+  "passed": 46,
+  "total": 46,
   "pass_rate_pct": 100.0,
   "live_oracle": false,
   "cases": [
@@ -10,225 +10,323 @@
       "id": "01_wikilinks_and_backlinks",
       "description": "Wikilinks with aliases, headings, embeds, and frontmatter tags",
       "passed": true,
-      "elapsed_us": 486,
+      "elapsed_us": 637,
       "detail": "notes=2 links=3 tags=3 tasks=0 checks=5"
     },
     {
       "id": "02_tasks_and_dataview",
       "description": "Task extraction and property filtering across folder hierarchy",
       "passed": true,
-      "elapsed_us": 248,
+      "elapsed_us": 304,
       "detail": "notes=2 links=0 tags=0 tasks=3 checks=4"
     },
     {
       "id": "03_shortest_path_disambiguation",
       "description": "Shortest-path, explicit path, suffix path, and relative ./ ../ link resolution",
       "passed": true,
-      "elapsed_us": 287,
+      "elapsed_us": 438,
       "detail": "notes=6 links=8 tags=0 tasks=0 checks=6"
     },
     {
       "id": "04_aliases_and_case_insensitivity",
       "description": "YAML aliases (singular & multiline) and case-insensitive link resolution",
       "passed": true,
-      "elapsed_us": 282,
+      "elapsed_us": 366,
       "detail": "notes=2 links=4 tags=0 tasks=0 checks=8"
     },
     {
       "id": "05_headings_and_block_ids",
       "description": "H1-H6 heading outline, anchor slugs, block IDs, and self-links",
       "passed": true,
-      "elapsed_us": 228,
+      "elapsed_us": 343,
       "detail": "notes=2 links=5 tags=0 tasks=0 checks=7"
     },
     {
       "id": "06_embeds_vs_links",
       "description": "Embeds (![[Note]], ![[Image.png|300]]) vs wikilinks and Markdown links",
       "passed": true,
-      "elapsed_us": 272,
+      "elapsed_us": 373,
       "detail": "notes=2 links=2 tags=0 tasks=0 checks=7"
     },
     {
       "id": "07_code_block_and_url_tag_exclusion",
       "description": "Strict tag & link exclusion in fenced code blocks, inline code, URLs, and hex colors",
       "passed": true,
-      "elapsed_us": 333,
+      "elapsed_us": 306,
       "detail": "notes=1 links=0 tags=4 tasks=0 checks=5"
     },
     {
       "id": "08_yaml_frontmatter_complex",
       "description": "YAML scalars, dates, inline & multiline lists, cssclasses, and nested maps",
       "passed": true,
-      "elapsed_us": 424,
+      "elapsed_us": 406,
       "detail": "notes=2 links=0 tags=4 tasks=0 checks=13"
     },
     {
       "id": "09_callouts_and_footnotes",
       "description": "Obsidian callouts (standard, collapsed -, expanded +) and multiline footnotes",
       "passed": true,
-      "elapsed_us": 247,
+      "elapsed_us": 281,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=4"
     },
     {
       "id": "10_tasks_and_inline_fields",
       "description": "Task statuses ([ ], [x], [/], [-], [>]) and Dataview inline fields",
       "passed": true,
-      "elapsed_us": 335,
+      "elapsed_us": 307,
       "detail": "notes=1 links=0 tags=1 tasks=5 checks=12"
     },
     {
       "id": "11_dataview_table_query",
       "description": "Dataview TABLE with FROM #tag OR folder, WHERE, SORT, LIMIT, WITHOUT ID, AS",
       "passed": true,
-      "elapsed_us": 381,
+      "elapsed_us": 499,
       "detail": "notes=5 links=0 tags=3 tasks=0 checks=4"
     },
     {
       "id": "12_dataview_list_and_task_queries",
       "description": "Dataview LIST and TASK queries with !completed, !archived, and inline due sorting",
       "passed": true,
-      "elapsed_us": 304,
+      "elapsed_us": 405,
       "detail": "notes=3 links=0 tags=1 tasks=4 checks=6"
     },
     {
       "id": "13_obsidian_search_queries",
       "description": "Obsidian search syntax: tag:, path:, file:, line:(), exact phrase, OR, -exclude",
       "passed": true,
-      "elapsed_us": 300,
+      "elapsed_us": 334,
       "detail": "notes=3 links=0 tags=3 tasks=0 checks=6"
     },
     {
       "id": "14_backlinks_orphans_and_cycles",
       "description": "Bidirectional backlinks graph, orphan detection, dead links, and cycle detection",
       "passed": true,
-      "elapsed_us": 361,
+      "elapsed_us": 414,
       "detail": "notes=7 links=6 tags=0 tasks=0 checks=14"
     },
     {
       "id": "15_unicode_filenames_and_tags",
       "description": "Unicode filenames, percent-encoded Markdown links, headings, and nested Unicode tags",
       "passed": true,
-      "elapsed_us": 350,
+      "elapsed_us": 435,
       "detail": "notes=3 links=5 tags=3 tasks=0 checks=9"
     },
     {
       "id": "16_scale_2000_notes_parity_gate",
       "description": "2,000-note synthetic vault parity, Dataview/search accuracy, and latency gate",
       "passed": true,
-      "elapsed_us": 89692,
+      "elapsed_us": 96692,
       "detail": "notes=2000 links=4000 tags=21 tasks=4000 checks=11"
     },
     {
       "id": "17_canvas_parsing_and_graph",
       "description": "JSON Canvas 1.0 text/file/link/group nodes, directed edges, and .canvas backlinks",
       "passed": true,
-      "elapsed_us": 505,
+      "elapsed_us": 366,
       "detail": "notes=3 links=0 tags=0 tasks=0 checks=8"
     },
     {
       "id": "18_canvas_validation_and_edges",
       "description": "JSON Canvas 1.0 structural validation (duplicate IDs, dangling edges, negative dimensions)",
       "passed": true,
-      "elapsed_us": 248,
+      "elapsed_us": 219,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=7"
     },
     {
       "id": "19_rename_wikilinks_and_aliases",
       "description": "Vault-wide note rename updating wikilinks, aliases, headings, block IDs, table pipes, and embeds",
       "passed": true,
-      "elapsed_us": 633,
+      "elapsed_us": 552,
       "detail": "notes=2 links=6 tags=0 tasks=0 checks=5"
     },
     {
       "id": "20_rename_code_exclusion_and_disambiguation",
       "description": "Safe rename ignoring fenced/inline code blocks and disambiguating same-stem notes",
       "passed": true,
-      "elapsed_us": 215,
+      "elapsed_us": 190,
       "detail": "notes=3 links=2 tags=0 tasks=0 checks=4"
     },
     {
       "id": "21_rename_markdown_links_and_canvas",
       "description": "Safe rename updating Markdown links, percent-encoding, relative links, and .canvas nodes",
       "passed": true,
-      "elapsed_us": 385,
+      "elapsed_us": 299,
       "detail": "notes=3 links=4 tags=0 tasks=0 checks=4"
     },
     {
       "id": "22_dataview_group_by",
       "description": "Dataview GROUP BY with rows aggregations (length, sum, min, avg), WITHOUT ID, and SORT",
       "passed": true,
-      "elapsed_us": 305,
+      "elapsed_us": 213,
       "detail": "notes=4 links=0 tags=0 tasks=0 checks=4"
     },
     {
       "id": "23_dataview_flatten",
       "description": "Dataview FLATTEN unwinding list fields with WHERE filtering and GROUP BY aggregation",
       "passed": true,
-      "elapsed_us": 287,
+      "elapsed_us": 210,
       "detail": "notes=3 links=0 tags=4 tasks=0 checks=4"
     },
     {
       "id": "24_dataview_contains_and_date",
       "description": "Dataview contains(), icontains(), date() comparisons, date sub-properties, and choice()",
       "passed": true,
-      "elapsed_us": 305,
+      "elapsed_us": 247,
       "detail": "notes=3 links=0 tags=4 tasks=0 checks=4"
     },
     {
       "id": "25_render_ofm_to_html",
       "description": "OFM-to-HTML rendering: heading anchors, foldable callouts, wikilinks, embeds, tasks, tables, math, XSS safety",
       "passed": true,
-      "elapsed_us": 328,
+      "elapsed_us": 235,
       "detail": "notes=2 links=1 tags=0 tasks=2 checks=3"
     },
     {
       "id": "26_render_live_dataview_blocks",
       "description": "OFM-to-HTML renderer evaluating live inline dataview fenced code blocks",
       "passed": true,
-      "elapsed_us": 298,
+      "elapsed_us": 259,
       "detail": "notes=4 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "27_fts5_bm25_ranked_search",
       "description": "SQLite FTS5 BM25 ranked search, title boost, phrases, prefixes, and unicode diacritics",
       "passed": true,
-      "elapsed_us": 306,
+      "elapsed_us": 272,
       "detail": "notes=3 links=0 tags=4 tasks=0 checks=6"
     },
     {
       "id": "28_incremental_sqlite_refresh",
       "description": "Incremental SQLite FTS5 refresh: skip unchanged mtime/size, update modified, prune deleted",
       "passed": true,
-      "elapsed_us": 327,
+      "elapsed_us": 348,
       "detail": "notes=4 links=0 tags=0 tasks=0 checks=6"
     },
     {
       "id": "29_live_http_server_api",
       "description": "Live HTTP server API parity: UI, /api/notes, /api/note, /api/search, /api/graph, /api/dataview, /api/rename",
       "passed": true,
-      "elapsed_us": 778,
+      "elapsed_us": 504,
       "detail": "notes=2 links=2 tags=1 tasks=0 checks=11"
     },
     {
       "id": "30_rename_dry_run_and_collisions",
       "description": "Rename --dry-run immutability and error handling for collisions, missing files, and traversal",
       "passed": true,
-      "elapsed_us": 543,
+      "elapsed_us": 394,
       "detail": "notes=3 links=2 tags=0 tasks=0 checks=6"
     },
     {
       "id": "31_canvas_text_wikilinks_and_embeds",
       "description": "Bidirectional graph symmetry between Markdown canvas embeds and .canvas text-node wikilinks",
       "passed": true,
-      "elapsed_us": 591,
+      "elapsed_us": 368,
       "detail": "notes=2 links=1 tags=0 tasks=0 checks=10"
     },
     {
       "id": "32_scale_5000_fts5_incremental_gate",
       "description": "5,000-note synthetic vault parity, SQLite FTS5 index, and incremental update latency gate",
       "passed": true,
-      "elapsed_us": 166213,
+      "elapsed_us": 292990,
       "detail": "notes=5000 links=10000 tags=21 tasks=10000 checks=11"
+    },
+    {
+      "id": "33_live_put_note_etag_and_fts5_refresh",
+      "description": "Live PUT /api/note with ETag verification and instant FTS5, backlinks, and Dataview update",
+      "passed": true,
+      "elapsed_us": 303,
+      "detail": "notes=2 links=1 tags=1 tasks=0 checks=7"
+    },
+    {
+      "id": "34_live_put_etag_409_conflict_protection",
+      "description": "Optimistic concurrency: concurrent PUT with stale ETag returns 409 Conflict without data loss",
+      "passed": true,
+      "elapsed_us": 324,
+      "detail": "notes=1 links=0 tags=0 tasks=0 checks=6"
+    },
+    {
+      "id": "35_live_post_create_and_delete_broken_links",
+      "description": "POST /api/note template creation (201/409) and DELETE /api/note with broken-link report",
+      "passed": true,
+      "elapsed_us": 271,
+      "detail": "notes=2 links=0 tags=1 tasks=0 checks=8"
+    },
+    {
+      "id": "36_live_sse_events_stream",
+      "description": "GET /api/events real-time Server-Sent Events stream for API writes and disk watcher sync",
+      "passed": true,
+      "elapsed_us": 297,
+      "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
+    },
+    {
+      "id": "37_publish_static_site_full",
+      "description": "Obsidian Publish static site export: HTML wikilinks, embeds, callouts, footnotes, Dataview, tags, backlinks, search-index.json, graph.json, sitemap.xml",
+      "passed": true,
+      "elapsed_us": 388,
+      "detail": "notes=3 links=2 tags=3 tasks=0 checks=3"
+    },
+    {
+      "id": "38_publish_draft_and_publish_flag_filtering",
+      "description": "Static publish filtering: draft: true and publish: false exclusion + strict publish: true opt-in mode",
+      "passed": true,
+      "elapsed_us": 279,
+      "detail": "notes=4 links=2 tags=4 tasks=0 checks=4"
+    },
+    {
+      "id": "39_publish_nested_folders_assets_and_backlinks",
+      "description": "Static publish nested folder relative paths, embedded image asset copying, and nested tag pages",
+      "passed": true,
+      "elapsed_us": 223,
+      "detail": "notes=2 links=2 tags=1 tasks=0 checks=3"
+    },
+    {
+      "id": "40_daily_notes_template_expansion",
+      "description": "Daily notes with deterministic {{date}}, {{date:format}}, {{time}}, {{title}}, {{yesterday}}, {{tomorrow}} and idempotent open",
+      "passed": true,
+      "elapsed_us": 201,
+      "detail": "notes=1 links=0 tags=1 tasks=0 checks=5"
+    },
+    {
+      "id": "41_doctor_broken_links_and_duplicate_aliases",
+      "description": "Vault doctor auditing broken wikilinks, Markdown links, embeds, and case-insensitive duplicate aliases",
+      "passed": true,
+      "elapsed_us": 244,
+      "detail": "notes=2 links=2 tags=0 tasks=0 checks=3"
+    },
+    {
+      "id": "42_doctor_invalid_yaml_and_unclosed_blocks",
+      "description": "Vault doctor auditing unclosed YAML frontmatter, invalid YAML syntax, duplicate keys, and unclosed fences/callouts/math",
+      "passed": true,
+      "elapsed_us": 214,
+      "detail": "notes=3 links=0 tags=2 tasks=0 checks=3"
+    },
+    {
+      "id": "43_doctor_orphaned_attachments_and_circular_embeds",
+      "description": "Vault doctor auditing orphaned attachments (respecting canvas refs) and circular note embeds",
+      "passed": true,
+      "elapsed_us": 262,
+      "detail": "notes=3 links=0 tags=0 tasks=0 checks=4"
+    },
+    {
+      "id": "44_dataview_choice_link_length_multikey_sort",
+      "description": "Dataview CHOICE(), LINK(), file.link, LENGTH(), multi-key SORT DESC/ASC, and clickable link HTML rendering",
+      "passed": true,
+      "elapsed_us": 295,
+      "detail": "notes=5 links=0 tags=6 tasks=0 checks=5"
+    },
+    {
+      "id": "45_live_http_security_and_edge_cases",
+      "description": "Live HTTP API security: path traversal 403, hidden dotfiles 403, missing template 404, bad JSON 400, delete ETag 409",
+      "passed": true,
+      "elapsed_us": 157,
+      "detail": "notes=1 links=0 tags=0 tasks=0 checks=8"
+    },
+    {
+      "id": "46_doctor_healthy_vault_zero_issues",
+      "description": "Vault doctor reports healthy=true and 0 issues on a clean vault with valid links, YAML, callouts, fences, and math",
+      "passed": true,
+      "elapsed_us": 483,
+      "detail": "notes=2 links=2 tags=0 tasks=0 checks=3"
     }
   ]
 }

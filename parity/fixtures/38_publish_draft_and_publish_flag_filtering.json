@@ -1,0 +1,35 @@
+{
+  "files": {
+    "Public.md": "---\npublish: true\ntags: [public]\n---\n# Public Note\nLinks [[DraftNote]] and [[Unmarked]].\n\n```dataview\nLIST FROM #secret OR #public\n```\n",
+    "Unmarked.md": "---\ntags: [general]\n---\n# Unmarked Note\nNo explicit publish flag.\n",
+    "DraftNote.md": "---\ndraft: true\npublish: true\ntags: [secret]\n---\n# Secret Draft\nNever publish this draft_leak_sentinel.\n",
+    "PrivateNote.md": "---\npublish: false\ntags: [private]\n---\n# Private Note\nNever publish this private_leak_sentinel.\n"
+  },
+  "expected_notes": 4,
+  "publish_checks": [
+    {
+      "site_title": "Default Filter",
+      "only_publish_true": false,
+      "expected_published_notes": 2,
+      "expected_skipped_drafts": 1,
+      "expected_skipped_unpublished": 1,
+      "expected_files_exist": ["Public.html", "Unmarked.html", "tags/public.html"],
+      "expected_files_absent": ["DraftNote.html", "PrivateNote.html", "tags/secret.html", "tags/private.html"],
+      "expected_file_not_contains": {
+        "Public.html": ["draft_leak_sentinel", "private_leak_sentinel", "DraftNote.md"],
+        "search-index.json": ["draft_leak_sentinel", "private_leak_sentinel"],
+        "graph.json": ["DraftNote.md", "PrivateNote.md"],
+        "sitemap.xml": ["DraftNote.html", "PrivateNote.html"]
+      }
+    },
+    {
+      "site_title": "Strict Publish Flag",
+      "only_publish_true": true,
+      "expected_published_notes": 1,
+      "expected_skipped_drafts": 1,
+      "expected_skipped_unpublished": 2,
+      "expected_files_exist": ["Public.html"],
+      "expected_files_absent": ["Unmarked.html", "DraftNote.html", "PrivateNote.html"]
+    }
+  ]
+}

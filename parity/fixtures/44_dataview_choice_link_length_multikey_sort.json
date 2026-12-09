@@ -1,0 +1,46 @@
+{
+  "files": {
+    "Projects/Alpha.md": "---\npriority: 2\nscore: 80\ntags: [rust, core, cli]\nactive: true\n---\n# Alpha\n",
+    "Projects/Beta.md": "---\npriority: 3\nscore: 50\ntags: [rust]\nactive: false\n---\n# Beta\n",
+    "Projects/Gamma.md": "---\npriority: 3\nscore: 95\ntags: [rust, web]\nactive: true\n---\n# Gamma\n",
+    "Projects/Delta.md": "---\npriority: 1\nscore: 40\ntags: [docs, rust, web, bench]\nactive: true\n---\n# Delta\n",
+    "Dashboard.md": "# Dashboard\n\n```dataview\nTABLE WITHOUT ID link(file.path, file.name) AS \"Note\", choice(active, \"LIVE\", \"PAUSED\") AS \"State\", length(tags) AS \"TagCount\" FROM \"Projects\" SORT priority DESC, score DESC\n```\n"
+  },
+  "expected_notes": 5,
+  "dataview_checks": [
+    {
+      "query": "TABLE WITHOUT ID link(file.path, file.name) AS \"Note\", choice(active, \"LIVE\", \"PAUSED\") AS \"State\", length(tags) AS \"TagCount\", priority, score FROM \"Projects\" SORT priority DESC, score DESC",
+      "expected_kind": "table",
+      "expected_headers": ["Note", "State", "TagCount", "priority", "score"],
+      "expected_rows": [
+        ["[[Projects/Gamma.md|Gamma]]", "LIVE", 2, 3, 95],
+        ["[[Projects/Beta.md|Beta]]", "PAUSED", 1, 3, 50],
+        ["[[Projects/Alpha.md|Alpha]]", "LIVE", 3, 2, 80],
+        ["[[Projects/Delta.md|Delta]]", "LIVE", 4, 1, 40]
+      ]
+    },
+    {
+      "query": "TABLE WITHOUT ID file.link AS \"Link\", priority, score FROM \"Projects\" SORT priority DESC, score ASC",
+      "expected_kind": "table",
+      "expected_headers": ["Link", "priority", "score"],
+      "expected_rows": [
+        ["[[Projects/Beta.md|Beta]]", 3, 50],
+        ["[[Projects/Gamma.md|Gamma]]", 3, 95],
+        ["[[Projects/Alpha.md|Alpha]]", 2, 80],
+        ["[[Projects/Delta.md|Delta]]", 1, 40]
+      ]
+    }
+  ],
+  "render_checks": [
+    {
+      "path": "Dashboard.md",
+      "expected_html_contains": [
+        "dataview-table",
+        "href=\"/note/Projects/Gamma.md\"",
+        ">Gamma</a>",
+        "LIVE",
+        "PAUSED"
+      ]
+    }
+  ]
+}

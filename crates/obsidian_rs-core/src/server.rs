@@ -1,8 +1,12 @@
 use crate::error::VaultError;
-use crate::parser::normalize_vault_path;
+use crate::parser::{normalize_vault_path, LinkKind};
 use crate::rename::rename_note_in_vault;
 use crate::render::{render_dataview_to_html, render_note_to_html, RenderOptions};
-use crate::store::VaultStore;
+use crate::store::{sha256_hex, VaultStore};
+use crate::templates::{
+    atomic_write_file, current_utc_ymdhms, ensure_markdown_ext, expand_template, parse_hm_time,
+    parse_iso_date, validate_safe_vault_rel_path, TemplateContext,
+};
 use crate::VaultIndex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,13 +14,15 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const EMBEDDED_UI_HTML: &str = include_str!("ui.html");
 const MAX_REQUEST_BODY_BYTES: usize = 2 * 1024 * 1024;
+const SSE_CHANNEL_CAPACITY: usize = 64;
 
 /// Configuration for the local `obsidian-rs serve` HTTP web app & JSON API server.
 #[derive(Debug, Clone)]
@@ -39,16 +45,70 @@ impl ServerConfig {
     }
 }
 
+#[derive(Debug, Clone)]
+struct SseEvent {
+    id: u64,
+    event: String,
+    data: String,
+}
+
+struct EventHub {
+    next_id: AtomicU64,
+    subscribers: Mutex<Vec<SyncSender<SseEvent>>>,
+}
+
+impl EventHub {
+    fn new() -> Self {
+        Self {
+            next_id: AtomicU64::new(1),
+            subscribers: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn subscribe(&self) -> mpsc::Receiver<SseEvent> {
+        let (tx, rx) = mpsc::sync_channel(SSE_CHANNEL_CAPACITY);
+        if let Ok(mut subs) = self.subscribers.lock() {
+            subs.push(tx);
+        }
+        rx
+    }
+
+    fn publish(&self, event_name: &str, payload: &serde_json::Value) {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let ev = SseEvent {
+            id,
+            event: event_name.to_string(),
+            data: payload.to_string(),
+        };
+        if let Ok(mut subs) = self.subscribers.lock() {
+            subs.retain(|tx| match tx.try_send(ev.clone()) {
+                Ok(()) | Err(TrySendError::Full(_)) => true,
+                Err(TrySendError::Disconnected(_)) => false,
+            });
+        }
+    }
+
+    fn clear(&self) {
+        if let Ok(mut subs) = self.subscribers.lock() {
+            subs.clear();
+        }
+    }
+}
+
 struct SharedState {
     vault_root: PathBuf,
     store: Mutex<VaultStore>,
     index: RwLock<VaultIndex>,
+    write_lock: Mutex<()>,
+    events: EventHub,
+    stop: Arc<AtomicBool>,
 }
 
 /// Running server handle exposing the bound address and clean shutdown.
 pub struct ServerHandle {
     addr: SocketAddr,
     stop: Arc<AtomicBool>,
+    state: Arc<SharedState>,
     accept_thread: Option<JoinHandle<()>>,
     watcher_thread: Option<JoinHandle<()>>,
 }
@@ -62,7 +122,7 @@ impl ServerHandle {
         format!("http://{}", self.addr)
     }
 
-    /// Gracefully stop the HTTP server and background watcher threads.
+    /// Gracefully stop the HTTP server, SSE streams, and background watcher threads.
     pub fn shutdown(mut self) {
         self.stop_inner();
     }
@@ -73,6 +133,7 @@ impl ServerHandle {
             let _ = handle.join();
         }
         self.stop.store(true, Ordering::SeqCst);
+        self.state.events.clear();
         if let Some(handle) = self.watcher_thread.take() {
             let _ = handle.join();
         }
@@ -80,6 +141,7 @@ impl ServerHandle {
 
     fn stop_inner(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
+        self.state.events.clear();
         // Poke the listener once so accept wakes up promptly
         let _ = TcpStream::connect_timeout(&self.addr, Duration::from_millis(100));
         if let Some(handle) = self.accept_thread.take() {
@@ -97,7 +159,7 @@ impl Drop for ServerHandle {
     }
 }
 
-/// Start the pure-Rust HTTP server + SQLite FTS5 incremental store + live filesystem watcher.
+/// Start the pure-Rust HTTP server + SQLite FTS5 incremental store + live filesystem watcher + SSE hub.
 pub fn start_server(config: ServerConfig) -> Result<ServerHandle, VaultError> {
     if !config.vault_root.is_dir() {
         return Err(VaultError::InvalidVaultDir(config.vault_root));
@@ -117,15 +179,17 @@ pub fn start_server(config: ServerConfig) -> Result<ServerHandle, VaultError> {
         .set_nonblocking(true)
         .map_err(|e| VaultError::Server(format!("failed to set nonblocking: {e}")))?;
 
+    let stop = Arc::new(AtomicBool::new(false));
     let state = Arc::new(SharedState {
         vault_root: config.vault_root.clone(),
         store: Mutex::new(store),
         index: RwLock::new(initial_index),
+        write_lock: Mutex::new(()),
+        events: EventHub::new(),
+        stop: Arc::clone(&stop),
     });
 
-    let stop = Arc::new(AtomicBool::new(false));
-
-    // Background incremental watcher thread
+    // Background incremental watcher thread broadcasting SSE events on disk changes
     let watcher_thread = if config.watch_interval_ms > 0 {
         let watch_state = Arc::clone(&state);
         let watch_stop = Arc::clone(&stop);
@@ -136,7 +200,24 @@ pub fn start_server(config: ServerConfig) -> Result<ServerHandle, VaultError> {
                 if watch_stop.load(Ordering::SeqCst) {
                     break;
                 }
-                let _ = refresh_shared_state(&watch_state);
+                if let Ok(stats) = refresh_shared_state(&watch_state) {
+                    if stats.added_or_updated > 0
+                        || stats.deleted > 0
+                        || stats.canvases_updated > 0
+                        || stats.canvases_deleted > 0
+                    {
+                        watch_state.events.publish(
+                            "vault_change",
+                            &serde_json::json!({
+                                "action": "disk_sync",
+                                "changed_paths": stats.changed_paths,
+                                "deleted_paths": stats.deleted_paths,
+                                "total_notes": stats.total_notes,
+                                "timestamp_ms": now_epoch_ms(),
+                            }),
+                        );
+                    }
+                }
             }
         }))
     } else {
@@ -174,6 +255,7 @@ pub fn start_server(config: ServerConfig) -> Result<ServerHandle, VaultError> {
     Ok(ServerHandle {
         addr: local_addr,
         stop,
+        state,
         accept_thread: Some(accept_thread),
         watcher_thread,
     })
@@ -200,10 +282,29 @@ fn refresh_shared_state(state: &SharedState) -> Result<crate::store::RefreshStat
     Ok(stats)
 }
 
+fn refresh_paths_and_index(
+    state: &SharedState,
+    rel_paths: &[String],
+) -> Result<crate::store::RefreshStats, VaultError> {
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| VaultError::Server("store mutex poisoned".into()))?;
+    let stats = store.refresh_paths(rel_paths)?;
+    let fresh_index = store.load_vault_index()?;
+    let mut idx_guard = state
+        .index
+        .write()
+        .map_err(|_| VaultError::Server("index rwlock poisoned".into()))?;
+    *idx_guard = fresh_index;
+    Ok(stats)
+}
+
 struct HttpRequest {
     method: String,
     path: String,
     query: BTreeMap<String, String>,
+    headers: BTreeMap<String, String>,
     body: Vec<u8>,
 }
 
@@ -211,6 +312,7 @@ struct HttpResponse {
     status: u16,
     reason: &'static str,
     content_type: &'static str,
+    extra_headers: Vec<(String, String)>,
     body: Vec<u8>,
 }
 
@@ -220,6 +322,7 @@ impl HttpResponse {
             status,
             reason: status_reason(status),
             content_type: "text/html; charset=utf-8",
+            extra_headers: Vec::new(),
             body: html.as_bytes().to_vec(),
         }
     }
@@ -230,10 +333,20 @@ impl HttpResponse {
                 status,
                 reason: status_reason(status),
                 content_type: "application/json; charset=utf-8",
+                extra_headers: Vec::new(),
                 body: bytes,
             },
             Err(e) => Self::error_json(500, &format!("JSON serialization error: {e}")),
         }
+    }
+
+    fn with_header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.extra_headers.push((name.into(), value.into()));
+        self
+    }
+
+    fn with_etag(self, etag: &str) -> Self {
+        self.with_header("ETag", format!("\"{etag}\""))
     }
 
     fn error_json(status: u16, msg: &str) -> Self {
@@ -242,6 +355,7 @@ impl HttpResponse {
             status,
             reason: status_reason(status),
             content_type: "application/json; charset=utf-8",
+            extra_headers: Vec::new(),
             body: payload.to_string().into_bytes(),
         }
     }
@@ -251,6 +365,7 @@ impl HttpResponse {
             status,
             reason: status_reason(status),
             content_type,
+            extra_headers: Vec::new(),
             body,
         }
     }
@@ -259,11 +374,14 @@ impl HttpResponse {
 fn status_reason(code: u16) -> &'static str {
     match code {
         200 => "OK",
+        201 => "Created",
         204 => "No Content",
         400 => "Bad Request",
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        409 => "Conflict",
+        412 => "Precondition Failed",
         413 => "Payload Too Large",
         _ => "Internal Server Error",
     }
@@ -282,8 +400,78 @@ fn handle_connection(mut stream: TcpStream, state: &SharedState) -> Result<(), s
         }
     };
 
+    if req.method == "GET" && req.path == "/api/events" {
+        return handle_sse_stream(&mut stream, &req, state);
+    }
+
     let resp = route_request(&req, state);
     write_http_response(&mut stream, &resp)
+}
+
+fn handle_sse_stream(
+    stream: &mut TcpStream,
+    req: &HttpRequest,
+    state: &SharedState,
+) -> Result<(), std::io::Error> {
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    let headers = "HTTP/1.1 200 OK\r\n\
+Content-Type: text/event-stream; charset=utf-8\r\n\
+Cache-Control: no-cache\r\n\
+Connection: keep-alive\r\n\
+Access-Control-Allow-Origin: *\r\n\
+X-Accel-Buffering: no\r\n\r\n";
+    stream.write_all(headers.as_bytes())?;
+
+    let note_count = state.index.read().map(|i| i.note_count).unwrap_or(0);
+    let rx = state.events.subscribe();
+
+    let init_payload = serde_json::json!({
+        "status": "connected",
+        "note_count": note_count,
+        "timestamp_ms": now_epoch_ms(),
+    });
+    let init_msg = format!("event: connected\ndata: {init_payload}\n\n");
+    stream.write_all(init_msg.as_bytes())?;
+    stream.flush()?;
+
+    if req.query.contains_key("once") {
+        return Ok(());
+    }
+
+    let max_events = req
+        .query
+        .get("max_events")
+        .and_then(|s| s.parse::<usize>().ok());
+    let mut delivered = 0usize;
+    let mut idle_ticks = 0u32;
+
+    while !state.stop.load(Ordering::SeqCst) {
+        match rx.recv_timeout(Duration::from_millis(120)) {
+            Ok(ev) => {
+                idle_ticks = 0;
+                let frame = format!("id: {}\nevent: {}\ndata: {}\n\n", ev.id, ev.event, ev.data);
+                if stream.write_all(frame.as_bytes()).is_err() || stream.flush().is_err() {
+                    break;
+                }
+                delivered += 1;
+                if max_events.is_some_and(|limit| delivered >= limit) {
+                    break;
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                idle_ticks += 1;
+                if idle_ticks >= 120 {
+                    idle_ticks = 0;
+                    if stream.write_all(b": heartbeat\n\n").is_err() || stream.flush().is_err() {
+                        break;
+                    }
+                }
+            }
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+
+    Ok(())
 }
 
 fn read_http_request(stream: &TcpStream) -> Result<Option<HttpRequest>, HttpResponse> {
@@ -301,6 +489,7 @@ fn read_http_request(stream: &TcpStream) -> Result<Option<HttpRequest>, HttpResp
     let raw_target = parts.next().unwrap_or("/");
 
     let mut content_length = 0usize;
+    let mut headers = BTreeMap::new();
     loop {
         let mut header_line = String::new();
         let read_n = reader
@@ -314,11 +503,14 @@ fn read_http_request(stream: &TcpStream) -> Result<Option<HttpRequest>, HttpResp
             break;
         }
         if let Some((k, v)) = trimmed.split_once(':') {
-            if k.trim().eq_ignore_ascii_case("content-length") {
-                if let Ok(len) = v.trim().parse::<usize>() {
+            let key_lower = k.trim().to_ascii_lowercase();
+            let val_trimmed = v.trim().to_string();
+            if key_lower == "content-length" {
+                if let Ok(len) = val_trimmed.parse::<usize>() {
                     content_length = len;
                 }
             }
+            headers.insert(key_lower, val_trimmed);
         }
     }
 
@@ -344,17 +536,23 @@ fn read_http_request(stream: &TcpStream) -> Result<Option<HttpRequest>, HttpResp
         method,
         path,
         query,
+        headers,
         body,
     }))
 }
 
 fn write_http_response(stream: &mut TcpStream, resp: &HttpResponse) -> Result<(), std::io::Error> {
+    let mut extra = String::new();
+    for (k, v) in &resp.extra_headers {
+        extra.push_str(&format!("{k}: {v}\r\n"));
+    }
     let header = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, If-Match, If-None-Match\r\nAccess-Control-Expose-Headers: ETag\r\nCache-Control: no-cache\r\n{}Connection: close\r\n\r\n",
         resp.status,
         resp.reason,
         resp.content_type,
-        resp.body.len()
+        resp.body.len(),
+        extra
     );
     stream.write_all(header.as_bytes())?;
     stream.write_all(&resp.body)?;
@@ -371,9 +569,18 @@ fn route_request(req: &HttpRequest, state: &SharedState) -> HttpResponse {
         ("GET", p) if p.starts_with("/note/") => HttpResponse::html(200, EMBEDDED_UI_HTML),
         ("GET", "/api/health") => handle_health(state),
         ("GET", "/api/notes") => handle_list_notes(state),
+        ("POST", "/api/note") => handle_create_note(req, state),
         ("GET", p) if p.starts_with("/api/note/") => {
             let note_path = p.strip_prefix("/api/note/").unwrap_or("");
             handle_get_note(note_path, state)
+        }
+        ("PUT", p) if p.starts_with("/api/note/") => {
+            let note_path = p.strip_prefix("/api/note/").unwrap_or("");
+            handle_put_note(note_path, req, state)
+        }
+        ("DELETE", p) if p.starts_with("/api/note/") => {
+            let note_path = p.strip_prefix("/api/note/").unwrap_or("");
+            handle_delete_note(note_path, req, state)
         }
         ("GET", p) if p.starts_with("/api/canvas/") => {
             let canvas_path = p.strip_prefix("/api/canvas/").unwrap_or("");
@@ -524,6 +731,7 @@ fn handle_get_note(raw_path: &str, state: &SharedState) -> HttpResponse {
         return HttpResponse::error_json(404, &format!("note not found: {norm}"));
     };
 
+    let etag = sha256_hex(note.content.as_bytes());
     let html = render_note_to_html(note, Some(&idx), &RenderOptions::default());
     let backlinks: Vec<String> = idx
         .graph
@@ -545,6 +753,7 @@ fn handle_get_note(raw_path: &str, state: &SharedState) -> HttpResponse {
             "path": note.path,
             "name": note.name,
             "folder": note.folder,
+            "etag": etag,
             "html": html,
             "markdown": note.content,
             "frontmatter": note.frontmatter,
@@ -556,6 +765,434 @@ fn handle_get_note(raw_path: &str, state: &SharedState) -> HttpResponse {
             "tasks": note.tasks,
             "backlinks": backlinks,
             "outgoing_links": outgoing_links,
+        }),
+    )
+    .with_etag(&etag)
+}
+
+#[derive(Deserialize)]
+struct PutNoteReqBody {
+    #[serde(default)]
+    content: Option<String>,
+    #[serde(default)]
+    markdown: Option<String>,
+    #[serde(default)]
+    etag: Option<String>,
+}
+
+fn clean_etag(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let no_weak = trimmed
+        .strip_prefix("W/")
+        .or_else(|| trimmed.strip_prefix("w/"))
+        .unwrap_or(trimmed);
+    no_weak.trim().trim_matches('"').to_string()
+}
+
+fn handle_put_note(raw_path: &str, req: &HttpRequest, state: &SharedState) -> HttpResponse {
+    let Ok(_write_guard) = state.write_lock.lock() else {
+        return HttpResponse::error_json(500, "write lock poisoned");
+    };
+
+    let safe_rel = match validate_safe_vault_rel_path(raw_path) {
+        Ok(p) => ensure_markdown_ext(&p),
+        Err(err) => return HttpResponse::error_json(403, &err.to_string()),
+    };
+
+    let body_str = String::from_utf8_lossy(&req.body);
+    let (new_content, body_etag) =
+        if let Ok(parsed) = serde_json::from_str::<PutNoteReqBody>(&body_str) {
+            match parsed.content.or(parsed.markdown) {
+                Some(c) => (c, parsed.etag),
+                None => {
+                    return HttpResponse::error_json(
+                        400,
+                        "PUT /api/note JSON body must include 'content' or 'markdown'",
+                    )
+                }
+            }
+        } else {
+            (body_str.into_owned(), None)
+        };
+
+    let expected_etag = req
+        .headers
+        .get("if-match")
+        .map(|v| clean_etag(v))
+        .or_else(|| body_etag.map(|v| clean_etag(&v)))
+        .filter(|s| !s.is_empty());
+
+    let abs_path = state.vault_root.join(&safe_rel);
+    let existed = abs_path.is_file();
+
+    if existed {
+        let existing_bytes = match fs::read(&abs_path) {
+            Ok(b) => b,
+            Err(e) => return HttpResponse::error_json(500, &format!("failed to read note: {e}")),
+        };
+        let current_etag = sha256_hex(&existing_bytes);
+        if let Some(exp) = &expected_etag {
+            if exp != "*" && exp != &current_etag {
+                return HttpResponse::json(
+                    409,
+                    &serde_json::json!({
+                        "error": "conflict: note was modified concurrently (ETag mismatch)",
+                        "path": safe_rel,
+                        "current_etag": current_etag,
+                        "expected_etag": exp,
+                    }),
+                )
+                .with_etag(&current_etag);
+            }
+        }
+    }
+
+    if let Err(err) = atomic_write_file(&abs_path, new_content.as_bytes()) {
+        return HttpResponse::error_json(500, &err.to_string());
+    }
+
+    if let Err(err) = refresh_paths_and_index(state, std::slice::from_ref(&safe_rel)) {
+        return HttpResponse::error_json(500, &err.to_string());
+    }
+
+    let new_etag = sha256_hex(new_content.as_bytes());
+    let action = if existed { "updated" } else { "created" };
+    state.events.publish(
+        "vault_change",
+        &serde_json::json!({
+            "action": action,
+            "path": safe_rel,
+            "etag": new_etag,
+            "timestamp_ms": now_epoch_ms(),
+        }),
+    );
+
+    let Ok(idx) = state.index.read() else {
+        return HttpResponse::error_json(500, "index lock error");
+    };
+    let Some(note) = idx.notes.get(&safe_rel) else {
+        return HttpResponse::error_json(500, "note missing after refresh");
+    };
+    let html = render_note_to_html(note, Some(&idx), &RenderOptions::default());
+    let backlinks: Vec<String> = idx
+        .graph
+        .backlinks
+        .get(&note.path)
+        .map(|s| s.iter().cloned().collect())
+        .unwrap_or_default();
+    let outgoing_links: Vec<String> = idx
+        .graph
+        .outgoing_links
+        .get(&note.path)
+        .map(|s| s.iter().cloned().collect())
+        .unwrap_or_default();
+
+    HttpResponse::json(
+        200,
+        &serde_json::json!({
+            "kind": "note",
+            "path": note.path,
+            "name": note.name,
+            "folder": note.folder,
+            "created": !existed,
+            "etag": new_etag,
+            "html": html,
+            "markdown": note.content,
+            "frontmatter": note.frontmatter,
+            "tags": note.tags,
+            "aliases": note.aliases,
+            "headings": note.headings,
+            "backlinks": backlinks,
+            "outgoing_links": outgoing_links,
+        }),
+    )
+    .with_etag(&new_etag)
+}
+
+#[derive(Deserialize)]
+struct CreateNoteReqBody {
+    path: String,
+    #[serde(default)]
+    content: Option<String>,
+    #[serde(default)]
+    template: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    date: Option<String>,
+    #[serde(default)]
+    time: Option<String>,
+    #[serde(default)]
+    variables: BTreeMap<String, String>,
+}
+
+fn handle_create_note(req: &HttpRequest, state: &SharedState) -> HttpResponse {
+    let Ok(_write_guard) = state.write_lock.lock() else {
+        return HttpResponse::error_json(500, "write lock poisoned");
+    };
+
+    let body_str = String::from_utf8_lossy(&req.body);
+    let parsed: CreateNoteReqBody = match serde_json::from_str(&body_str) {
+        Ok(v) => v,
+        Err(e) => return HttpResponse::error_json(400, &format!("invalid JSON body: {e}")),
+    };
+
+    let safe_rel = match validate_safe_vault_rel_path(&parsed.path) {
+        Ok(p) => ensure_markdown_ext(&p),
+        Err(err) => return HttpResponse::error_json(403, &err.to_string()),
+    };
+
+    let abs_path = state.vault_root.join(&safe_rel);
+    if abs_path.exists() {
+        return HttpResponse::json(
+            409,
+            &serde_json::json!({
+                "error": format!("note already exists: {safe_rel}"),
+                "path": safe_rel,
+            }),
+        );
+    }
+
+    let raw_template = if let Some(tpl_raw) = &parsed.template {
+        let tpl_safe = match validate_safe_vault_rel_path(tpl_raw) {
+            Ok(p) => p,
+            Err(err) => return HttpResponse::error_json(403, &err.to_string()),
+        };
+        let tpl_abs = state.vault_root.join(&tpl_safe);
+        if !tpl_abs.is_file() {
+            return HttpResponse::error_json(404, &format!("template not found: {tpl_safe}"));
+        }
+        match fs::read_to_string(&tpl_abs) {
+            Ok(s) => s,
+            Err(e) => {
+                return HttpResponse::error_json(500, &format!("failed to read template: {e}"))
+            }
+        }
+    } else if let Some(c) = parsed.content {
+        c
+    } else {
+        "# {{title}}\n\n".to_string()
+    };
+
+    let (cur_y, cur_m, cur_d, cur_hh, cur_mm) = current_utc_ymdhms();
+    let date_str = match &parsed.date {
+        Some(raw) => match parse_iso_date(raw) {
+            Ok((y, m, d)) => format!("{y:04}-{m:02}-{d:02}"),
+            Err(err) => return HttpResponse::error_json(400, &err.to_string()),
+        },
+        None => format!("{cur_y:04}-{cur_m:02}-{cur_d:02}"),
+    };
+    let time_str = match &parsed.time {
+        Some(raw) => match parse_hm_time(raw) {
+            Ok((hh, mm)) => format!("{hh:02}:{mm:02}"),
+            Err(err) => return HttpResponse::error_json(400, &err.to_string()),
+        },
+        None => format!("{cur_hh:02}:{cur_mm:02}"),
+    };
+
+    let default_title = safe_rel
+        .rsplit('/')
+        .next()
+        .unwrap_or(&safe_rel)
+        .trim_end_matches(".md")
+        .to_string();
+    let title = parsed
+        .title
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or(default_title);
+
+    let mut ctx = TemplateContext::new(title, date_str, time_str);
+    ctx.extra = parsed.variables;
+    let final_content = expand_template(&raw_template, &ctx);
+
+    if let Err(err) = atomic_write_file(&abs_path, final_content.as_bytes()) {
+        return HttpResponse::error_json(500, &err.to_string());
+    }
+
+    if let Err(err) = refresh_paths_and_index(state, std::slice::from_ref(&safe_rel)) {
+        return HttpResponse::error_json(500, &err.to_string());
+    }
+
+    let etag = sha256_hex(final_content.as_bytes());
+    state.events.publish(
+        "vault_change",
+        &serde_json::json!({
+            "action": "created",
+            "path": safe_rel,
+            "etag": etag,
+            "timestamp_ms": now_epoch_ms(),
+        }),
+    );
+
+    let Ok(idx) = state.index.read() else {
+        return HttpResponse::error_json(500, "index lock error");
+    };
+    let Some(note) = idx.notes.get(&safe_rel) else {
+        return HttpResponse::error_json(500, "note missing after create");
+    };
+    let html = render_note_to_html(note, Some(&idx), &RenderOptions::default());
+    let backlinks: Vec<String> = idx
+        .graph
+        .backlinks
+        .get(&note.path)
+        .map(|s| s.iter().cloned().collect())
+        .unwrap_or_default();
+    let outgoing_links: Vec<String> = idx
+        .graph
+        .outgoing_links
+        .get(&note.path)
+        .map(|s| s.iter().cloned().collect())
+        .unwrap_or_default();
+
+    HttpResponse::json(
+        201,
+        &serde_json::json!({
+            "kind": "note",
+            "created": true,
+            "path": note.path,
+            "name": note.name,
+            "folder": note.folder,
+            "etag": etag,
+            "html": html,
+            "markdown": note.content,
+            "tags": note.tags,
+            "backlinks": backlinks,
+            "outgoing_links": outgoing_links,
+        }),
+    )
+    .with_etag(&etag)
+}
+
+#[derive(Serialize)]
+struct DeleteBrokenLinkItem {
+    source: String,
+    line: usize,
+    raw: String,
+    kind: String,
+}
+
+fn handle_delete_note(raw_path: &str, req: &HttpRequest, state: &SharedState) -> HttpResponse {
+    let Ok(_write_guard) = state.write_lock.lock() else {
+        return HttpResponse::error_json(500, "write lock poisoned");
+    };
+
+    let safe_rel = match validate_safe_vault_rel_path(raw_path) {
+        Ok(p) => ensure_markdown_ext(&p),
+        Err(err) => return HttpResponse::error_json(403, &err.to_string()),
+    };
+
+    let abs_path = state.vault_root.join(&safe_rel);
+    if !abs_path.is_file() {
+        return HttpResponse::error_json(404, &format!("note not found: {safe_rel}"));
+    }
+
+    if let Some(if_match) = req.headers.get("if-match") {
+        let exp = clean_etag(if_match);
+        if !exp.is_empty() && exp != "*" {
+            let existing_bytes = match fs::read(&abs_path) {
+                Ok(b) => b,
+                Err(e) => {
+                    return HttpResponse::error_json(500, &format!("failed to read note: {e}"))
+                }
+            };
+            let current_etag = sha256_hex(&existing_bytes);
+            if exp != current_etag {
+                return HttpResponse::json(
+                    409,
+                    &serde_json::json!({
+                        "error": "conflict: note modified concurrently before delete",
+                        "path": safe_rel,
+                        "current_etag": current_etag,
+                        "expected_etag": exp,
+                    }),
+                )
+                .with_etag(&current_etag);
+            }
+        }
+    }
+
+    // Collect safe broken-link report before deleting the note
+    let (broken_links, affected_files): (Vec<DeleteBrokenLinkItem>, Vec<String>) = {
+        let Ok(idx) = state.index.read() else {
+            return HttpResponse::error_json(500, "index lock error");
+        };
+        let mut broken = Vec::new();
+        let mut affected = BTreeSet::new();
+
+        for note in idx.notes.values() {
+            if note.path == safe_rel {
+                continue;
+            }
+            for link in &note.links {
+                if link.resolved_path.as_deref() == Some(safe_rel.as_str()) {
+                    affected.insert(note.path.clone());
+                    broken.push(DeleteBrokenLinkItem {
+                        source: note.path.clone(),
+                        line: link.line,
+                        raw: link.raw.clone(),
+                        kind: match link.kind {
+                            LinkKind::Wikilink => "wikilink".to_string(),
+                            LinkKind::Markdown => "markdown_link".to_string(),
+                        },
+                    });
+                }
+            }
+            for embed in &note.embeds {
+                if embed.resolved_path.as_deref() == Some(safe_rel.as_str()) {
+                    affected.insert(note.path.clone());
+                    broken.push(DeleteBrokenLinkItem {
+                        source: note.path.clone(),
+                        line: embed.line,
+                        raw: embed.raw.clone(),
+                        kind: "embed".to_string(),
+                    });
+                }
+            }
+        }
+        for canvas in idx.canvases.values() {
+            for fref in &canvas.file_refs {
+                if fref.resolved_path.as_deref() == Some(safe_rel.as_str()) {
+                    affected.insert(canvas.path.clone());
+                    broken.push(DeleteBrokenLinkItem {
+                        source: canvas.path.clone(),
+                        line: 1,
+                        raw: fref.raw_target.clone(),
+                        kind: "canvas_file".to_string(),
+                    });
+                }
+            }
+        }
+        broken.sort_by(|a, b| a.source.cmp(&b.source).then(a.line.cmp(&b.line)));
+        (broken, affected.into_iter().collect())
+    };
+
+    if let Err(e) = fs::remove_file(&abs_path) {
+        return HttpResponse::error_json(500, &format!("failed to delete note: {e}"));
+    }
+
+    if let Err(err) = refresh_paths_and_index(state, std::slice::from_ref(&safe_rel)) {
+        return HttpResponse::error_json(500, &err.to_string());
+    }
+
+    state.events.publish(
+        "vault_change",
+        &serde_json::json!({
+            "action": "deleted",
+            "path": safe_rel,
+            "broken_link_count": broken_links.len(),
+            "affected_files": affected_files,
+            "timestamp_ms": now_epoch_ms(),
+        }),
+    );
+
+    HttpResponse::json(
+        200,
+        &serde_json::json!({
+            "deleted": true,
+            "path": safe_rel,
+            "broken_links": broken_links,
+            "broken_link_count": broken_links.len(),
+            "affected_files": affected_files,
         }),
     )
 }
@@ -775,6 +1412,10 @@ struct RenameReqBody {
 }
 
 fn handle_rename(req: &HttpRequest, state: &SharedState) -> HttpResponse {
+    let Ok(_write_guard) = state.write_lock.lock() else {
+        return HttpResponse::error_json(500, "write lock poisoned");
+    };
+
     let body_str = String::from_utf8_lossy(&req.body);
     let parsed: RenameReqBody = match serde_json::from_str(&body_str) {
         Ok(v) => v,
@@ -790,6 +1431,16 @@ fn handle_rename(req: &HttpRequest, state: &SharedState) -> HttpResponse {
         Ok(report) => {
             if !parsed.dry_run {
                 let _ = refresh_shared_state(state);
+                state.events.publish(
+                    "vault_change",
+                    &serde_json::json!({
+                        "action": "renamed",
+                        "old_path": report.old_path,
+                        "new_path": report.new_path,
+                        "files_modified": report.files_modified,
+                        "timestamp_ms": now_epoch_ms(),
+                    }),
+                );
             }
             HttpResponse::json(200, &report)
         }
@@ -799,7 +1450,21 @@ fn handle_rename(req: &HttpRequest, state: &SharedState) -> HttpResponse {
 
 fn handle_refresh(state: &SharedState) -> HttpResponse {
     match refresh_shared_state(state) {
-        Ok(stats) => HttpResponse::json(200, &stats),
+        Ok(stats) => {
+            if stats.added_or_updated > 0 || stats.deleted > 0 {
+                state.events.publish(
+                    "vault_change",
+                    &serde_json::json!({
+                        "action": "refresh",
+                        "changed_paths": stats.changed_paths,
+                        "deleted_paths": stats.deleted_paths,
+                        "total_notes": stats.total_notes,
+                        "timestamp_ms": now_epoch_ms(),
+                    }),
+                );
+            }
+            HttpResponse::json(200, &stats)
+        }
         Err(err) => HttpResponse::error_json(500, &err.to_string()),
     }
 }
@@ -823,6 +1488,13 @@ fn handle_raw_file(rel: &str, state: &SharedState) -> HttpResponse {
         Ok(bytes) => HttpResponse::bytes(200, guess_mime(&norm), bytes),
         Err(_) => HttpResponse::error_json(404, "file unreadable"),
     }
+}
+
+fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 fn guess_mime(path: &str) -> &'static str {

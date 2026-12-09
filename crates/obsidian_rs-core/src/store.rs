@@ -329,7 +329,6 @@ impl VaultStore {
 
         tx.commit()
             .map_err(|e| VaultError::Store(format!("cold commit failed: {e}")))?;
-        let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
         Ok(())
     }
 
@@ -416,170 +415,188 @@ impl VaultStore {
             .map_err(|e| VaultError::Store(format!("failed to begin transaction: {e}")))?;
 
         {
-            let mut upsert_stmt = tx
-                .prepare_cached(
-                    "INSERT INTO notes (path, mtime_ns, size_bytes, sha256, title, frontmatter_json, tags, links, tasks, body)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
-                     ON CONFLICT(path) DO UPDATE SET
-                         mtime_ns = excluded.mtime_ns,
-                         size_bytes = excluded.size_bytes,
-                         sha256 = excluded.sha256,
-                         title = excluded.title,
-                         frontmatter_json = excluded.frontmatter_json,
-                         tags = excluded.tags,
-                         links = excluded.links,
-                         tasks = excluded.tasks,
-                         body = excluded.body",
-                )
-                .map_err(|e| VaultError::Store(format!("prepare upsert note failed: {e}")))?;
+            if !prepared_md.is_empty() {
+                let mut upsert_stmt = tx
+                    .prepare_cached(
+                        "INSERT INTO notes (path, mtime_ns, size_bytes, sha256, title, frontmatter_json, tags, links, tasks, body)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                         ON CONFLICT(path) DO UPDATE SET
+                             mtime_ns = excluded.mtime_ns,
+                             size_bytes = excluded.size_bytes,
+                             sha256 = excluded.sha256,
+                             title = excluded.title,
+                             frontmatter_json = excluded.frontmatter_json,
+                             tags = excluded.tags,
+                             links = excluded.links,
+                             tasks = excluded.tasks,
+                             body = excluded.body",
+                    )
+                    .map_err(|e| VaultError::Store(format!("prepare upsert note failed: {e}")))?;
 
-            let mut touch_stmt = tx
-                .prepare_cached("UPDATE notes SET mtime_ns = ?1, size_bytes = ?2 WHERE path = ?3")
-                .map_err(|e| VaultError::Store(format!("prepare touch note failed: {e}")))?;
+                let mut touch_stmt = tx
+                    .prepare_cached(
+                        "UPDATE notes SET mtime_ns = ?1, size_bytes = ?2 WHERE path = ?3",
+                    )
+                    .map_err(|e| VaultError::Store(format!("prepare touch note failed: {e}")))?;
 
-            let mut delete_stmt = tx
-                .prepare_cached("DELETE FROM notes WHERE path = ?1")
-                .map_err(|e| VaultError::Store(format!("prepare delete note failed: {e}")))?;
-
-            for upd in prepared_md {
-                match upd {
-                    PreparedMdUpdate::TouchOnly {
-                        path,
-                        mtime_ns,
-                        size_bytes,
-                        sha256,
-                    } => {
-                        touch_stmt
-                            .execute(params![mtime_ns, size_bytes as i64, &path])
-                            .map_err(|e| VaultError::Store(format!("touch note failed: {e}")))?;
-                        self.known_notes.insert(
+                for upd in prepared_md {
+                    match upd {
+                        PreparedMdUpdate::TouchOnly {
                             path,
-                            CachedFileMeta {
-                                mtime_ns,
-                                size_bytes,
-                                sha256,
-                            },
-                        );
-                        stats.mtime_only_touched += 1;
-                    }
-                    PreparedMdUpdate::Full(row) => {
-                        upsert_stmt
-                            .execute(params![
-                                &row.path,
-                                row.mtime_ns,
-                                row.size_bytes as i64,
-                                &row.sha256,
-                                &row.title,
-                                &row.frontmatter_json,
-                                &row.tags,
-                                &row.links,
-                                &row.tasks,
-                                &row.body,
-                            ])
-                            .map_err(|e| VaultError::Store(format!("upsert note failed: {e}")))?;
-                        stats.changed_paths.push(row.path.clone());
-                        self.known_notes.insert(
-                            row.path,
-                            CachedFileMeta {
-                                mtime_ns: row.mtime_ns,
-                                size_bytes: row.size_bytes,
-                                sha256: row.sha256,
-                            },
-                        );
-                        stats.added_or_updated += 1;
+                            mtime_ns,
+                            size_bytes,
+                            sha256,
+                        } => {
+                            touch_stmt
+                                .execute(params![mtime_ns, size_bytes as i64, &path])
+                                .map_err(|e| {
+                                    VaultError::Store(format!("touch note failed: {e}"))
+                                })?;
+                            self.known_notes.insert(
+                                path,
+                                CachedFileMeta {
+                                    mtime_ns,
+                                    size_bytes,
+                                    sha256,
+                                },
+                            );
+                            stats.mtime_only_touched += 1;
+                        }
+                        PreparedMdUpdate::Full(row) => {
+                            upsert_stmt
+                                .execute(params![
+                                    &row.path,
+                                    row.mtime_ns,
+                                    row.size_bytes as i64,
+                                    &row.sha256,
+                                    &row.title,
+                                    &row.frontmatter_json,
+                                    &row.tags,
+                                    &row.links,
+                                    &row.tasks,
+                                    &row.body,
+                                ])
+                                .map_err(|e| {
+                                    VaultError::Store(format!("upsert note failed: {e}"))
+                                })?;
+                            stats.changed_paths.push(row.path.clone());
+                            self.known_notes.insert(
+                                row.path,
+                                CachedFileMeta {
+                                    mtime_ns: row.mtime_ns,
+                                    size_bytes: row.size_bytes,
+                                    sha256: row.sha256,
+                                },
+                            );
+                            stats.added_or_updated += 1;
+                        }
                     }
                 }
             }
 
-            for path in deleted_md {
-                delete_stmt
-                    .execute(params![&path])
-                    .map_err(|e| VaultError::Store(format!("delete note failed: {e}")))?;
-                self.known_notes.remove(&path);
-                stats.deleted_paths.push(path);
-                stats.deleted += 1;
+            if !deleted_md.is_empty() {
+                let mut delete_stmt = tx
+                    .prepare_cached("DELETE FROM notes WHERE path = ?1")
+                    .map_err(|e| VaultError::Store(format!("prepare delete note failed: {e}")))?;
+                for path in deleted_md {
+                    delete_stmt
+                        .execute(params![&path])
+                        .map_err(|e| VaultError::Store(format!("delete note failed: {e}")))?;
+                    self.known_notes.remove(&path);
+                    stats.deleted_paths.push(path);
+                    stats.deleted += 1;
+                }
             }
 
-            let mut upsert_canvas = tx
-                .prepare_cached(
-                    "INSERT INTO canvases (path, mtime_ns, size_bytes, sha256, canvas_json)
-                     VALUES (?1, ?2, ?3, ?4, ?5)
-                     ON CONFLICT(path) DO UPDATE SET
-                         mtime_ns = excluded.mtime_ns,
-                         size_bytes = excluded.size_bytes,
-                         sha256 = excluded.sha256,
-                         canvas_json = excluded.canvas_json",
-                )
-                .map_err(|e| VaultError::Store(format!("prepare upsert canvas failed: {e}")))?;
+            if !prepared_canvases.is_empty() {
+                let mut upsert_canvas = tx
+                    .prepare_cached(
+                        "INSERT INTO canvases (path, mtime_ns, size_bytes, sha256, canvas_json)
+                         VALUES (?1, ?2, ?3, ?4, ?5)
+                         ON CONFLICT(path) DO UPDATE SET
+                             mtime_ns = excluded.mtime_ns,
+                             size_bytes = excluded.size_bytes,
+                             sha256 = excluded.sha256,
+                             canvas_json = excluded.canvas_json",
+                    )
+                    .map_err(|e| VaultError::Store(format!("prepare upsert canvas failed: {e}")))?;
 
-            let mut touch_canvas = tx
-                .prepare_cached(
-                    "UPDATE canvases SET mtime_ns = ?1, size_bytes = ?2 WHERE path = ?3",
-                )
-                .map_err(|e| VaultError::Store(format!("prepare touch canvas failed: {e}")))?;
+                let mut touch_canvas = tx
+                    .prepare_cached(
+                        "UPDATE canvases SET mtime_ns = ?1, size_bytes = ?2 WHERE path = ?3",
+                    )
+                    .map_err(|e| VaultError::Store(format!("prepare touch canvas failed: {e}")))?;
 
-            let mut delete_canvas = tx
-                .prepare_cached("DELETE FROM canvases WHERE path = ?1")
-                .map_err(|e| VaultError::Store(format!("prepare delete canvas failed: {e}")))?;
-
-            for upd in prepared_canvases {
-                match upd {
-                    PreparedCanvasUpdate::TouchOnly {
-                        path,
-                        mtime_ns,
-                        size_bytes,
-                        sha256,
-                    } => {
-                        touch_canvas
-                            .execute(params![mtime_ns, size_bytes as i64, &path])
-                            .map_err(|e| VaultError::Store(format!("touch canvas failed: {e}")))?;
-                        self.known_canvases.insert(
+                for upd in prepared_canvases {
+                    match upd {
+                        PreparedCanvasUpdate::TouchOnly {
                             path,
-                            CachedFileMeta {
-                                mtime_ns,
-                                size_bytes,
-                                sha256,
-                            },
-                        );
-                        stats.mtime_only_touched += 1;
-                    }
-                    PreparedCanvasUpdate::Full {
-                        path,
-                        mtime_ns,
-                        size_bytes,
-                        sha256,
-                        canvas_json,
-                    } => {
-                        upsert_canvas
-                            .execute(params![
-                                &path,
-                                mtime_ns,
-                                size_bytes as i64,
-                                &sha256,
-                                &canvas_json,
-                            ])
-                            .map_err(|e| VaultError::Store(format!("upsert canvas failed: {e}")))?;
-                        stats.changed_paths.push(path.clone());
-                        self.known_canvases.insert(
+                            mtime_ns,
+                            size_bytes,
+                            sha256,
+                        } => {
+                            touch_canvas
+                                .execute(params![mtime_ns, size_bytes as i64, &path])
+                                .map_err(|e| {
+                                    VaultError::Store(format!("touch canvas failed: {e}"))
+                                })?;
+                            self.known_canvases.insert(
+                                path,
+                                CachedFileMeta {
+                                    mtime_ns,
+                                    size_bytes,
+                                    sha256,
+                                },
+                            );
+                            stats.mtime_only_touched += 1;
+                        }
+                        PreparedCanvasUpdate::Full {
                             path,
-                            CachedFileMeta {
-                                mtime_ns,
-                                size_bytes,
-                                sha256,
-                            },
-                        );
-                        stats.canvases_updated += 1;
+                            mtime_ns,
+                            size_bytes,
+                            sha256,
+                            canvas_json,
+                        } => {
+                            upsert_canvas
+                                .execute(params![
+                                    &path,
+                                    mtime_ns,
+                                    size_bytes as i64,
+                                    &sha256,
+                                    &canvas_json,
+                                ])
+                                .map_err(|e| {
+                                    VaultError::Store(format!("upsert canvas failed: {e}"))
+                                })?;
+                            stats.changed_paths.push(path.clone());
+                            self.known_canvases.insert(
+                                path,
+                                CachedFileMeta {
+                                    mtime_ns,
+                                    size_bytes,
+                                    sha256,
+                                },
+                            );
+                            stats.canvases_updated += 1;
+                        }
                     }
                 }
             }
 
-            for path in deleted_canvases {
-                delete_canvas
-                    .execute(params![&path])
-                    .map_err(|e| VaultError::Store(format!("delete canvas failed: {e}")))?;
-                self.known_canvases.remove(&path);
-                stats.deleted_paths.push(path);
-                stats.canvases_deleted += 1;
+            if !deleted_canvases.is_empty() {
+                let mut delete_canvas = tx
+                    .prepare_cached("DELETE FROM canvases WHERE path = ?1")
+                    .map_err(|e| {
+                    VaultError::Store(format!("prepare delete canvas failed: {e}"))
+                })?;
+                for path in deleted_canvases {
+                    delete_canvas
+                        .execute(params![&path])
+                        .map_err(|e| VaultError::Store(format!("delete canvas failed: {e}")))?;
+                    self.known_canvases.remove(&path);
+                    stats.deleted_paths.push(path);
+                    stats.canvases_deleted += 1;
+                }
             }
         }
 
@@ -801,8 +818,11 @@ impl VaultStore {
 
 fn configure_connection(conn: &Connection) -> Result<(), VaultError> {
     conn.execute_batch(
-        "PRAGMA journal_mode = WAL;
+        "PRAGMA page_size = 8192;
+         PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;
+         PRAGMA wal_autocheckpoint = 25000;
+         PRAGMA busy_timeout = 5000;
          PRAGMA temp_store = MEMORY;
          PRAGMA cache_size = -64000;
          PRAGMA mmap_size = 268435456;",
