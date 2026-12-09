@@ -1,0 +1,29 @@
+{
+  "files": {
+    "Note.md": "Root note.\n",
+    "Sub/Note.md": "Subfolder note.\n",
+    "Ref.md": "Root link [[Note]] stays untouched.\nSub link [[Sub/Note|Sub Alias]] gets renamed.\nInline code `[[Sub/Note]]` stays untouched.\n```md\n[[Sub/Note]]\n[md](Sub/Note.md)\n```\n~~~\n[[Sub/Note]]\n~~~\n"
+  },
+  "expected_notes": 3,
+  "expected_resolved_links": 2,
+  "rename_checks": [
+    {
+      "old_path": "Sub/Note.md",
+      "new_path": "Sub/RenamedNote.md",
+      "expected_files_modified": ["Ref.md"],
+      "expected_links_updated": 1,
+      "expected_embeds_updated": 0,
+      "expected_file_contains": {
+        "Ref.md": [
+          "Root link [[Note]] stays untouched.",
+          "Sub link [[Sub/RenamedNote|Sub Alias]] gets renamed.",
+          "Inline code `[[Sub/Note]]` stays untouched.",
+          "```md\n[[Sub/Note]]\n[md](Sub/Note.md)\n```",
+          "~~~\n[[Sub/Note]]\n~~~"
+        ]
+      },
+      "expected_post_resolved_links": 2,
+      "expected_post_unresolved_links": []
+    }
+  ]
+}

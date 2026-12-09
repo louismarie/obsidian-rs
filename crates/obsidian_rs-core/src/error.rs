@@ -21,4 +21,19 @@ pub enum VaultError {
 
     #[error("dataview evaluation error: {0}")]
     DataviewEval(String),
+
+    #[error("SQLite store error: {0}")]
+    Store(String),
+
+    #[error("JSON Canvas parse error: {0}")]
+    CanvasParse(String),
+
+    #[error("JSON Canvas validation error: {0}")]
+    CanvasValidation(String),
+
+    #[error("rename error: {0}")]
+    Rename(String),
+
+    #[error("HTTP server error: {0}")]
+    Server(String),
 }

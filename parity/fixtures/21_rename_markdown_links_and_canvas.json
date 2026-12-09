@@ -1,0 +1,27 @@
+{
+  "files": {
+    "Docs/My Note.md": "# Sec\nMoved file linking [Sibling](./Sibling.md).\n",
+    "Docs/Sibling.md": "# Sibling\nLink [Back](./My%20Note.md#Sec).\n",
+    "Index.md": "See [Pct](Docs/My%20Note.md#Sec) and [Ang](<Docs/My Note.md>).\n",
+    "Board.canvas": "{\n  \"nodes\": [\n    { \"id\": \"f1\", \"type\": \"file\", \"x\": 0, \"y\": 0, \"width\": 200, \"height\": 100, \"file\": \"Docs/My Note.md\" },\n    { \"id\": \"t1\", \"type\": \"text\", \"x\": 240, \"y\": 0, \"width\": 200, \"height\": 100, \"text\": \"See [[My Note|Guide]]\" }\n  ],\n  \"edges\": []\n}"
+  },
+  "expected_notes": 3,
+  "expected_canvases": 1,
+  "rename_checks": [
+    {
+      "old_path": "Docs/My Note.md",
+      "new_path": "Archive/Final Guide.md",
+      "expected_files_modified": ["Archive/Final Guide.md", "Board.canvas", "Docs/Sibling.md", "Index.md"],
+      "expected_links_updated": 5,
+      "expected_canvas_nodes_updated": 1,
+      "expected_file_contains": {
+        "Archive/Final Guide.md": ["[Sibling](../Docs/Sibling.md)"],
+        "Docs/Sibling.md": ["[Back](../Archive/Final%20Guide.md#Sec)"],
+        "Index.md": ["[Pct](Archive/Final%20Guide.md#Sec)", "[Ang](<Archive/Final Guide.md>)"],
+        "Board.canvas": ["\"file\": \"Archive/Final Guide.md\"", "[[Final Guide|Guide]]"]
+      },
+      "expected_post_resolved_links": 4,
+      "expected_post_unresolved_links": []
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+use crate::canvas::CanvasDocument;
 use crate::parser::{normalize_vault_path, strip_md_extension, Note};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -398,10 +399,12 @@ fn resolve_note_chunk(
     out
 }
 
-/// Resolve links & embeds in-place across a sorted slice of notes (using parallel workers for
-/// large vaults) and build the deterministic bidirectional graph, orphans, dead links, and cycles.
+/// Resolve links & embeds in-place across a sorted slice of notes and parsed `.canvas` documents
+/// (using parallel workers for large vaults) and build the deterministic bidirectional graph,
+/// orphans, dead links, and cycles.
 pub(crate) fn build_graph_from_sorted_notes(
     notes: &mut [Note],
+    canvases: &mut BTreeMap<String, CanvasDocument>,
     attachments: &BTreeSet<String>,
 ) -> (VaultGraph, usize, BTreeSet<String>, usize, BTreeSet<String>) {
     let resolver = LinkResolver::from_slice(notes, attachments);
@@ -483,26 +486,10 @@ pub(crate) fn build_graph_from_sorted_notes(
             .then_with(|| a.target.cmp(&b.target))
     });
 
-    // Orphans: notes with no outgoing links to other notes and no incoming backlinks from other notes
-    let mut orphans = Vec::new();
-    for i in 0..n {
-        let has_other_out = out_adj
-            .get(i)
-            .is_some_and(|list| list.iter().any(|&t| t != i));
-        let has_other_in = in_adj
-            .get(i)
-            .is_some_and(|list| list.iter().any(|&s| s != i));
-        if !has_other_out && !has_other_in {
-            if let Some(p) = resolver.path_of(i) {
-                orphans.push(p.to_string());
-            }
-        }
-    }
-
     let cycles = detect_cycles_indexed(&out_adj, &resolver.paths);
 
     // Construct deterministic BTreeMap/BTreeSet graph views via sorted bulk-collect
-    let outgoing_links: BTreeMap<String, BTreeSet<String>> = (0..n)
+    let mut outgoing_links: BTreeMap<String, BTreeSet<String>> = (0..n)
         .filter_map(|i| {
             let src_path = resolver.path_of(i)?;
             let out_set: BTreeSet<String> = out_adj
@@ -514,7 +501,7 @@ pub(crate) fn build_graph_from_sorted_notes(
             Some((src_path.to_string(), out_set))
         })
         .collect();
-    let backlinks: BTreeMap<String, BTreeSet<String>> = (0..n)
+    let mut backlinks: BTreeMap<String, BTreeSet<String>> = (0..n)
         .filter_map(|i| {
             let src_path = resolver.path_of(i)?;
             let in_set: BTreeSet<String> = in_adj
@@ -526,6 +513,79 @@ pub(crate) fn build_graph_from_sorted_notes(
             Some((src_path.to_string(), in_set))
         })
         .collect();
+
+    // Integrate `.canvas` documents into outgoing_links & backlinks symmetrically
+    let mut canvas_linked_notes: BTreeSet<String> = BTreeSet::new();
+    if !canvases.is_empty() {
+        for (canvas_path, canvas_doc) in canvases.iter_mut() {
+            outgoing_links.entry(canvas_path.clone()).or_default();
+            backlinks.entry(canvas_path.clone()).or_default();
+
+            for fref in &mut canvas_doc.file_refs {
+                if let Some(resolved) = resolver.resolve(canvas_path, &fref.raw_target) {
+                    fref.resolved_path = Some(resolved.clone());
+                    if resolved != *canvas_path
+                        && (outgoing_links.contains_key(&resolved)
+                            || backlinks.contains_key(&resolved))
+                    {
+                        outgoing_links
+                            .entry(canvas_path.clone())
+                            .or_default()
+                            .insert(resolved.clone());
+                        backlinks
+                            .entry(resolved.clone())
+                            .or_default()
+                            .insert(canvas_path.clone());
+                        canvas_linked_notes.insert(resolved);
+                    }
+                }
+            }
+        }
+
+        // Also record note -> canvas edges when a Markdown note links or embeds a known `.canvas`
+        for note in notes.iter() {
+            for target in note
+                .links
+                .iter()
+                .filter_map(|l| l.resolved_path.as_deref())
+                .chain(
+                    note.embeds
+                        .iter()
+                        .filter_map(|e| e.resolved_path.as_deref()),
+                )
+            {
+                if canvases.contains_key(target) {
+                    outgoing_links
+                        .entry(note.path.clone())
+                        .or_default()
+                        .insert(target.to_string());
+                    backlinks
+                        .entry(target.to_string())
+                        .or_default()
+                        .insert(note.path.clone());
+                    canvas_linked_notes.insert(note.path.clone());
+                }
+            }
+        }
+    }
+
+    // Orphans: Markdown notes with no outgoing links to other notes/canvases and no incoming backlinks
+    let mut orphans = Vec::new();
+    for i in 0..n {
+        let has_other_out = out_adj
+            .get(i)
+            .is_some_and(|list| list.iter().any(|&t| t != i));
+        let has_other_in = in_adj
+            .get(i)
+            .is_some_and(|list| list.iter().any(|&s| s != i));
+        if !has_other_out && !has_other_in {
+            if let Some(p) = resolver.path_of(i) {
+                if !canvas_linked_notes.contains(p) {
+                    orphans.push(p.to_string());
+                }
+            }
+        }
+    }
 
     let graph = VaultGraph {
         outgoing_links,

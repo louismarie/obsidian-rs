@@ -1,16 +1,26 @@
 #![forbid(unsafe_code)]
 
+pub mod canvas;
 pub mod dataview;
 pub mod error;
 pub mod fs;
 pub mod graph;
 pub mod parser;
+pub mod rename;
+pub mod render;
 pub mod search;
+pub mod server;
+pub mod store;
 pub mod yaml;
 
+pub use canvas::{
+    extract_canvas_file_refs, is_canvas_path, parse_canvas, validate_canvas, CanvasBackgroundStyle,
+    CanvasDocument, CanvasEdge, CanvasEnd, CanvasFileRef, CanvasNode, CanvasNodeKind, CanvasSide,
+    CanvasSummary,
+};
 pub use dataview::{
     eval_dataview_query, execute_dataview, parse_dataview_query, DataviewListItem, DataviewQuery,
-    DataviewResult,
+    DataviewResult, QueryClause,
 };
 pub use error::VaultError;
 pub use fs::{
@@ -22,7 +32,17 @@ pub use parser::{
     heading_slug, normalize_vault_path, parse_note, BlockId, Callout, Embed, FoldState,
     FootnoteDef, Heading, Link, LinkKind, Note, Task, TaskStatus,
 };
+pub use rename::{
+    apply_rename_in_memory, plan_rename_in_memory, rename_note_in_vault, LinkRewrite, RenamePlan,
+    RenameReport,
+};
+pub use render::{escape_html, render_dataview_to_html, render_note_to_html, RenderOptions};
 pub use search::{execute_search, parse_search_query, SearchExpr, SearchHit};
+pub use server::{start_server, ServerConfig, ServerHandle};
+pub use store::{
+    sanitize_fts_query, sha256_hex, FtsSearchHit, RefreshStats, StoredNoteRow, VaultStore,
+    DEFAULT_INDEX_DB_NAME,
+};
 pub use yaml::{parse_frontmatter, parse_yaml_document, YamlValue};
 
 use serde::{Deserialize, Serialize};
@@ -43,6 +63,8 @@ pub struct VaultIndex {
     pub cancelled_tasks: usize,
     pub total_tasks: usize,
     pub notes: BTreeMap<String, Note>,
+    #[serde(default)]
+    pub canvases: BTreeMap<String, CanvasDocument>,
     pub graph: VaultGraph,
 }
 
@@ -52,9 +74,16 @@ impl VaultIndex {
         execute_search(&self.notes, query)
     }
 
-    /// Run a Dataview query (`TABLE`, `LIST`, or `TASK`).
+    /// Run a Dataview query (`TABLE`, `LIST`, or `TASK`, including `GROUP BY` and `FLATTEN`).
     pub fn query_dataview(&self, query: &str) -> Result<DataviewResult, VaultError> {
         execute_dataview(&self.notes, &self.graph, query)
+    }
+
+    /// Render a note in this vault to HTML (including live Dataview blocks and wikilinks).
+    pub fn render_note_html(&self, path: &str, opts: &RenderOptions) -> Option<String> {
+        let norm = normalize_vault_path(path);
+        let note = self.notes.get(&norm)?;
+        Some(render_note_to_html(note, Some(self), opts))
     }
 
     /// Export the resolved link graph as Graphviz DOT.
@@ -68,11 +97,17 @@ impl VaultIndex {
 /// 100% deterministic output.
 pub fn index_vault(files: &BTreeMap<String, String>) -> VaultIndex {
     let mut md_pairs: Vec<(&String, &String)> = Vec::new();
+    let mut canvases: BTreeMap<String, CanvasDocument> = BTreeMap::new();
     let mut attachments: BTreeSet<String> = BTreeSet::new();
 
     for (path, content) in files {
         let norm = normalize_vault_path(path);
-        if is_attachment_path(&norm) {
+        if is_canvas_path(&norm) {
+            attachments.insert(norm.clone());
+            if let Ok(doc) = parse_canvas(&norm, content) {
+                canvases.insert(doc.path.clone(), doc);
+            }
+        } else if is_attachment_path(&norm) {
             attachments.insert(norm);
         } else {
             md_pairs.push((path, content));
@@ -105,11 +140,12 @@ pub fn index_vault(files: &BTreeMap<String, String>) -> VaultIndex {
         all
     };
 
-    build_vault_index_from_vec(parsed, &attachments)
+    build_vault_index_from_vec(parsed, canvases, &attachments)
 }
 
 pub(crate) fn build_vault_index_from_vec(
     mut parsed_notes: Vec<Note>,
+    mut canvases: BTreeMap<String, CanvasDocument>,
     attachments: &BTreeSet<String>,
 ) -> VaultIndex {
     parsed_notes.sort_by(|a, b| a.path.cmp(&b.path));
@@ -126,7 +162,7 @@ pub(crate) fn build_vault_index_from_vec(
     }
 
     let (graph, resolved_links, unresolved_set, resolved_embeds, unresolved_embed_set) =
-        graph::build_graph_from_sorted_notes(&mut deduped, attachments);
+        graph::build_graph_from_sorted_notes(&mut deduped, &mut canvases, attachments);
 
     let mut all_tags: BTreeSet<String> = BTreeSet::new();
     let mut open_tasks = 0usize;
@@ -168,6 +204,7 @@ pub(crate) fn build_vault_index_from_vec(
         cancelled_tasks,
         total_tasks,
         notes,
+        canvases,
         graph,
     }
 }

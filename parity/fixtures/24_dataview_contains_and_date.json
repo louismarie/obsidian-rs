@@ -1,0 +1,27 @@
+{
+  "files": {
+    "Tasks/Q1.md": "---\ndue: 2026-03-15\nowner: Alice\nscore: 80\ntags: [rust, release]\n---\n",
+    "Tasks/Q2.md": "---\ndue: 2026-06-20\nowner: Bob\nscore: 95\ntags: [rust, fts5]\n---\n",
+    "Tasks/Q3.md": "---\ndue: 2026-09-30\nowner: Carol\nscore: 60\ntags: [web]\n---\n"
+  },
+  "expected_notes": 3,
+  "dataview_checks": [
+    {
+      "query": "TABLE file.name AS item, date(due) AS deadline, choice(score >= 85, \"high\", \"std\") AS tier FROM \"Tasks\" WHERE date(due) >= date(\"2026-06-01\") AND contains(tags, \"rust\") SORT due ASC",
+      "expected_kind": "table",
+      "expected_headers": ["File", "item", "deadline", "tier"],
+      "expected_rows": [
+        ["Tasks/Q2.md", "Q2", "2026-06-20", "high"]
+      ]
+    },
+    {
+      "query": "TABLE owner, due.month AS month FROM \"Tasks\" WHERE icontains(owner, \"a\") SORT due ASC",
+      "expected_kind": "table",
+      "expected_headers": ["File", "owner", "month"],
+      "expected_rows": [
+        ["Tasks/Q1.md", "Alice", 3],
+        ["Tasks/Q3.md", "Carol", 9]
+      ]
+    }
+  ]
+}

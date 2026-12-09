@@ -1,0 +1,30 @@
+{
+  "files": {
+    "Guide.md": "---\ntitle: Render Spec\n---\n# Main Title\n## Sub Section\nSee [[Target|Go Target]], [[Ghost]], ![[Assets/Pic.png|240]], and $E = mc^2$.\n\n$$\nx^2 + y^2 = z^2\n$$\n\n> [!note]- Folded Note\n> Safe <script>alert(1)</script> escaping.\n\n- [ ] Todo item\n- [x] Done item\n\n| Key | Value |\n| --- | --- |\n| lang | Rust |\n\n```rust\nlet x = 1 < 2;\n```\n",
+    "Target.md": "# Target\nTarget body.\n",
+    "Assets/Pic.png": ""
+  },
+  "expected_notes": 2,
+  "render_checks": [
+    {
+      "path": "Guide.md",
+      "expected_html_contains": [
+        "<h1 id=\"main-title\">Main Title</h1>",
+        "<h2 id=\"sub-section\">Sub Section</h2>",
+        "<a class=\"internal-link\" href=\"/note/Target.md\" data-target=\"Target.md\">Go Target</a>",
+        "class=\"internal-link is-unresolved\"",
+        "<img class=\"internal-embed\" src=\"/raw/Assets/Pic.png\" alt=\"240\" width=\"240\">",
+        "<span class=\"math-inline\" data-math=\"E = mc^2\">$E = mc^2$</span>",
+        "<div class=\"math-block\"",
+        "<details class=\"callout callout-note\" data-callout=\"note\">",
+        "&lt;script&gt;alert(1)&lt;/script&gt;",
+        "<input type=\"checkbox\" disabled checked>",
+        "<table><thead><tr><th>Key</th><th>Value</th></tr></thead><tbody><tr><td>lang</td><td>Rust</td></tr></tbody></table>",
+        "<pre><code class=\"language-rust\">let x = 1 &lt; 2;</code></pre>"
+      ],
+      "expected_html_not_contains": [
+        "<script>alert(1)</script>"
+      ]
+    }
+  ]
+}

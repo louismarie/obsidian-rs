@@ -1,0 +1,28 @@
+{
+  "files": {
+    "Doc.md": "# Doc\nReferenced.\n",
+    "Valid.canvas": "{\n  \"nodes\": [\n    { \"id\": \"n1\", \"type\": \"file\", \"x\": 0, \"y\": 0, \"width\": 200, \"height\": 120, \"file\": \"Doc.md\", \"color\": \"#7c3aed\" },\n    { \"id\": \"n2\", \"type\": \"text\", \"x\": 260, \"y\": 0, \"width\": 200, \"height\": 120, \"text\": \"Annotation\" }\n  ],\n  \"edges\": [\n    { \"id\": \"e1\", \"fromNode\": \"n1\", \"toNode\": \"n2\", \"fromEnd\": \"none\", \"toEnd\": \"arrow\" }\n  ]\n}"
+  },
+  "expected_notes": 1,
+  "expected_canvases": 1,
+  "canvas_checks": [
+    {
+      "path": "Valid.canvas",
+      "expected_nodes": 2,
+      "expected_edges": 1,
+      "expected_resolved_refs": ["Doc.md"]
+    },
+    {
+      "raw_json": "{\"nodes\":[{\"id\":\"n1\",\"type\":\"text\",\"x\":0,\"y\":0,\"width\":100,\"height\":100,\"text\":\"a\"}],\"edges\":[{\"id\":\"e1\",\"fromNode\":\"n1\",\"toNode\":\"ghost\"}]}",
+      "expected_error_contains": "unknown toNode"
+    },
+    {
+      "raw_json": "{\"nodes\":[{\"id\":\"dup\",\"type\":\"text\",\"x\":0,\"y\":0,\"width\":100,\"height\":100,\"text\":\"a\"},{\"id\":\"dup\",\"type\":\"text\",\"x\":10,\"y\":10,\"width\":100,\"height\":100,\"text\":\"b\"}],\"edges\":[]}",
+      "expected_error_contains": "duplicate canvas node id"
+    },
+    {
+      "raw_json": "{\"nodes\":[{\"id\":\"n1\",\"type\":\"text\",\"x\":0,\"y\":0,\"width\":-5,\"height\":100,\"text\":\"a\"}],\"edges\":[]}",
+      "expected_error_contains": "invalid dimensions"
+    }
+  ]
+}

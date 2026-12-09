@@ -82,6 +82,86 @@
       "id": "16_scale_2000_notes_parity_gate",
       "description": "2,000-note synthetic vault parity, Dataview/search accuracy, and latency gate",
       "fixture": "fixtures/16_scale_2000_notes_parity_gate.json"
+    },
+    {
+      "id": "17_canvas_parsing_and_graph",
+      "description": "JSON Canvas 1.0 text/file/link/group nodes, directed edges, and .canvas backlinks",
+      "fixture": "fixtures/17_canvas_parsing_and_graph.json"
+    },
+    {
+      "id": "18_canvas_validation_and_edges",
+      "description": "JSON Canvas 1.0 structural validation (duplicate IDs, dangling edges, negative dimensions)",
+      "fixture": "fixtures/18_canvas_validation_and_edges.json"
+    },
+    {
+      "id": "19_rename_wikilinks_and_aliases",
+      "description": "Vault-wide note rename updating wikilinks, aliases, headings, block IDs, table pipes, and embeds",
+      "fixture": "fixtures/19_rename_wikilinks_and_aliases.json"
+    },
+    {
+      "id": "20_rename_code_exclusion_and_disambiguation",
+      "description": "Safe rename ignoring fenced/inline code blocks and disambiguating same-stem notes",
+      "fixture": "fixtures/20_rename_code_exclusion_and_disambiguation.json"
+    },
+    {
+      "id": "21_rename_markdown_links_and_canvas",
+      "description": "Safe rename updating Markdown links, percent-encoding, relative links, and .canvas nodes",
+      "fixture": "fixtures/21_rename_markdown_links_and_canvas.json"
+    },
+    {
+      "id": "22_dataview_group_by",
+      "description": "Dataview GROUP BY with rows aggregations (length, sum, min, avg), WITHOUT ID, and SORT",
+      "fixture": "fixtures/22_dataview_group_by.json"
+    },
+    {
+      "id": "23_dataview_flatten",
+      "description": "Dataview FLATTEN unwinding list fields with WHERE filtering and GROUP BY aggregation",
+      "fixture": "fixtures/23_dataview_flatten.json"
+    },
+    {
+      "id": "24_dataview_contains_and_date",
+      "description": "Dataview contains(), icontains(), date() comparisons, date sub-properties, and choice()",
+      "fixture": "fixtures/24_dataview_contains_and_date.json"
+    },
+    {
+      "id": "25_render_ofm_to_html",
+      "description": "OFM-to-HTML rendering: heading anchors, foldable callouts, wikilinks, embeds, tasks, tables, math, XSS safety",
+      "fixture": "fixtures/25_render_ofm_to_html.json"
+    },
+    {
+      "id": "26_render_live_dataview_blocks",
+      "description": "OFM-to-HTML renderer evaluating live inline dataview fenced code blocks",
+      "fixture": "fixtures/26_render_live_dataview_blocks.json"
+    },
+    {
+      "id": "27_fts5_bm25_ranked_search",
+      "description": "SQLite FTS5 BM25 ranked search, title boost, phrases, prefixes, and unicode diacritics",
+      "fixture": "fixtures/27_fts5_bm25_ranked_search.json"
+    },
+    {
+      "id": "28_incremental_sqlite_refresh",
+      "description": "Incremental SQLite FTS5 refresh: skip unchanged mtime/size, update modified, prune deleted",
+      "fixture": "fixtures/28_incremental_sqlite_refresh.json"
+    },
+    {
+      "id": "29_live_http_server_api",
+      "description": "Live HTTP server API parity: UI, /api/notes, /api/note, /api/search, /api/graph, /api/dataview, /api/rename",
+      "fixture": "fixtures/29_live_http_server_api.json"
+    },
+    {
+      "id": "30_rename_dry_run_and_collisions",
+      "description": "Rename --dry-run immutability and error handling for collisions, missing files, and traversal",
+      "fixture": "fixtures/30_rename_dry_run_and_collisions.json"
+    },
+    {
+      "id": "31_canvas_text_wikilinks_and_embeds",
+      "description": "Bidirectional graph symmetry between Markdown canvas embeds and .canvas text-node wikilinks",
+      "fixture": "fixtures/31_canvas_text_wikilinks_and_embeds.json"
+    },
+    {
+      "id": "32_scale_5000_fts5_incremental_gate",
+      "description": "5,000-note synthetic vault parity, SQLite FTS5 index, and incremental update latency gate",
+      "fixture": "fixtures/32_scale_5000_fts5_incremental_gate.json"
     }
   ]
 }

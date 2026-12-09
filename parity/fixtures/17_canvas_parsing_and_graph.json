@@ -1,0 +1,26 @@
+{
+  "files": {
+    "Projects/Alpha.md": "# Overview\nCore engine note.\n",
+    "Projects/Beta.md": "# Beta\nReferenced via canvas text node.\n",
+    "Orphan.md": "Unreferenced note.\n",
+    "Boards/Architecture.canvas": "{\n  \"nodes\": [\n    { \"id\": \"g1\", \"type\": \"group\", \"x\": -80, \"y\": -80, \"width\": 700, \"height\": 420, \"label\": \"System\", \"backgroundStyle\": \"cover\" },\n    { \"id\": \"t1\", \"type\": \"text\", \"x\": 0, \"y\": 0, \"width\": 220, \"height\": 100, \"text\": \"Uses [[Beta]]\", \"color\": \"1\" },\n    { \"id\": \"f1\", \"type\": \"file\", \"x\": 280, \"y\": 0, \"width\": 240, \"height\": 140, \"file\": \"Projects/Alpha.md\", \"subpath\": \"#Overview\" },\n    { \"id\": \"l1\", \"type\": \"link\", \"x\": 280, \"y\": 180, \"width\": 240, \"height\": 80, \"url\": \"https://jsoncanvas.org/spec/1.0/\" }\n  ],\n  \"edges\": [\n    { \"id\": \"e1\", \"fromNode\": \"t1\", \"fromSide\": \"right\", \"toNode\": \"f1\", \"toSide\": \"left\", \"toEnd\": \"arrow\", \"label\": \"points to\" }\n  ]\n}"
+  },
+  "expected_notes": 3,
+  "expected_canvases": 1,
+  "expected_orphans": ["Orphan.md"],
+  "expected_backlinks": {
+    "Projects/Alpha.md": ["Boards/Architecture.canvas"],
+    "Projects/Beta.md": ["Boards/Architecture.canvas"]
+  },
+  "expected_outgoing": {
+    "Boards/Architecture.canvas": ["Projects/Alpha.md", "Projects/Beta.md"]
+  },
+  "canvas_checks": [
+    {
+      "path": "Boards/Architecture.canvas",
+      "expected_nodes": 4,
+      "expected_edges": 1,
+      "expected_resolved_refs": ["Projects/Alpha.md", "Projects/Beta.md"]
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "files": {
+    "Dashboard.md": "# Project Dashboard\n\n```dataview\nTABLE status, priority FROM \"Items\" WHERE status = \"active\" SORT priority ASC\n```\n",
+    "Items/One.md": "---\nstatus: active\npriority: 1\n---\nFirst item.\n",
+    "Items/Two.md": "---\nstatus: archived\npriority: 2\n---\nArchived item.\n",
+    "Items/Three.md": "---\nstatus: active\npriority: 3\n---\nThird item.\n"
+  },
+  "expected_notes": 4,
+  "render_checks": [
+    {
+      "path": "Dashboard.md",
+      "expected_html_contains": [
+        "<div class=\"dataview-block\"",
+        "<table class=\"dataview-table\">",
+        "Items/One.md",
+        "Items/Three.md"
+      ],
+      "expected_html_not_contains": [
+        "Items/Two.md",
+        "dataview-error"
+      ]
+    }
+  ]
+}

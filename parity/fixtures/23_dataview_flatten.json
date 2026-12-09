@@ -1,0 +1,30 @@
+{
+  "files": {
+    "Notes/A.md": "---\ntags: [rust, fts5]\nreviewers: [Alice, Bob]\n---\n",
+    "Notes/B.md": "---\ntags: [rust, canvas]\nreviewers: [Bob]\n---\n",
+    "Notes/C.md": "---\ntags: [web]\nreviewers: [Alice, Carol]\n---\n"
+  },
+  "expected_notes": 3,
+  "dataview_checks": [
+    {
+      "query": "TABLE length(rows) AS notes FROM \"Notes\" FLATTEN tags AS tag GROUP BY tag SORT notes DESC, tag ASC",
+      "expected_kind": "table",
+      "expected_headers": ["tag", "notes"],
+      "expected_rows": [
+        ["rust", 2],
+        ["canvas", 1],
+        ["fts5", 1],
+        ["web", 1]
+      ]
+    },
+    {
+      "query": "TABLE length(rows) AS reviews FROM \"Notes\" FLATTEN reviewers AS reviewer WHERE reviewer != \"Carol\" GROUP BY reviewer SORT reviewer ASC",
+      "expected_kind": "table",
+      "expected_headers": ["reviewer", "reviews"],
+      "expected_rows": [
+        ["Alice", 2],
+        ["Bob", 2]
+      ]
+    }
+  ]
+}

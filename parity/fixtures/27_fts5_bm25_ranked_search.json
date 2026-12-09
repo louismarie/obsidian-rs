@@ -1,0 +1,32 @@
+{
+  "files": {
+    "Engine.md": "---\ntitle: SQLite FTS5 Engine\ntags: [rust, fts5]\n---\n# SQLite FTS5 Engine\nFull-text BM25 ranking with deterministic tie-breaking and café résumé unicode normalization.\n",
+    "Notes.md": "---\ntitle: General Notes\ntags: [misc]\n---\n# General Notes\nMentioned fts5 briefly once in passing.\n",
+    "Other.md": "---\ntitle: Cooking\ntags: [food]\n---\nSourdough bread recipe.\n"
+  },
+  "expected_notes": 3,
+  "fts5_checks": [
+    {
+      "query": "fts5",
+      "expected_top_path": "Engine.md",
+      "expected_paths": ["Engine.md", "Notes.md"],
+      "expected_count": 2,
+      "expected_snippet_contains": "<mark>"
+    },
+    {
+      "query": "cafe resume",
+      "expected_top_path": "Engine.md",
+      "expected_count": 1
+    },
+    {
+      "query": "\"BM25 ranking\"",
+      "expected_top_path": "Engine.md",
+      "expected_count": 1
+    },
+    {
+      "query": "sourd*",
+      "expected_top_path": "Other.md",
+      "expected_count": 1
+    }
+  ]
+}

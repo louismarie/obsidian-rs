@@ -2,14 +2,20 @@
 
 use clap::{Parser, Subcommand};
 use obsidian_rs_core::{
-    generate_synthetic_vault, generate_synthetic_vault_in_memory, index_directory, index_vault,
-    DataviewResult, FoldState, VaultIndex,
+    apply_rename_in_memory, generate_synthetic_vault, generate_synthetic_vault_in_memory,
+    index_directory, index_vault, parse_canvas, render_note_to_html, render_synthetic_note,
+    start_server, DataviewResult, FoldState, RenderOptions, ServerConfig, VaultIndex, VaultStore,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::PathBuf;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Parser)]
 #[command(name = "obsidian_rs-parity")]
@@ -27,8 +33,8 @@ enum Command {
         live_oracle: bool,
     },
     Bench {
-        /// Number of notes for the full-scale disk benchmark
-        #[arg(long, default_value_t = 10_000)]
+        /// Number of notes for the full-scale disk + FTS5 benchmark
+        #[arg(long, default_value_t = 50_000)]
         notes: usize,
     },
 }
@@ -363,6 +369,25 @@ fn eval_fixture(
             verify_dataview_check(query, &result, check, &mut failures)?;
         }
     }
+
+    // Canvas count + detailed checks
+    if let Some(exp) = fixture
+        .get("expected_canvases")
+        .and_then(serde_json::Value::as_u64)
+    {
+        checks_run += 1;
+        if idx.canvases.len() != exp as usize {
+            failures.push(format!(
+                "canvases: got {}, expected {exp}",
+                idx.canvases.len()
+            ));
+        }
+    }
+    check_canvas_cases(&idx, fixture, &mut checks_run, &mut failures)?;
+    check_rename_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_render_cases(&idx, fixture, &mut checks_run, &mut failures)?;
+    check_fts5_and_incremental_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_server_cases(&files, fixture, &mut checks_run, &mut failures)?;
 
     // Optional latency gate (debug builds get 5x headroom vs release threshold)
     if let Some(max_ms) = fixture
@@ -820,46 +845,784 @@ fn run_verify(strict: bool, live_oracle: bool) -> Result<(), Box<dyn std::error:
     Ok(())
 }
 
-fn run_bench(notes: usize) -> Result<(), Box<dyn std::error::Error>> {
-    let t0 = Instant::now();
-    for _ in 0..10 {
-        run_verify(true, false)?;
-    }
-    println!(
-        "10 full parity corpus iterations (incl. 2,000-note scale gate) completed in {:.2} ms",
-        t0.elapsed().as_secs_f64() * 1000.0
-    );
-
+fn make_temp_dir(prefix: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let tmp_dir = std::env::temp_dir().join(format!(
-        "obsidian_rs_parity_bench_{}_{}",
+    let dir = std::env::temp_dir().join(format!(
+        "obsidian_rs_parity_{prefix}_{}_{}_{}",
         std::process::id(),
-        nonce
+        nonce,
+        seq
     ));
+    fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
 
+fn write_vault_files(
+    root: &Path,
+    files: &BTreeMap<String, String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    for (rel, content) in files {
+        let full = root.join(rel);
+        if let Some(parent) = full.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(full, content)?;
+    }
+    Ok(())
+}
+
+fn check_canvas_cases(
+    idx: &VaultIndex,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("canvas_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+    for check in checks {
+        *checks_run += 1;
+        if let Some(raw_json) = check.get("raw_json").and_then(serde_json::Value::as_str) {
+            let res = parse_canvas("Invalid.canvas", raw_json);
+            if let Some(exp_err) = check
+                .get("expected_error_contains")
+                .and_then(serde_json::Value::as_str)
+            {
+                match res {
+                    Ok(_) => failures.push(format!(
+                        "canvas validation expected error containing '{exp_err}', got Ok"
+                    )),
+                    Err(e) => {
+                        let msg = e.to_string();
+                        if !msg.contains(exp_err) {
+                            failures
+                                .push(format!("canvas error '{msg}' did not contain '{exp_err}'"));
+                        }
+                    }
+                }
+            } else if let Err(e) = res {
+                failures.push(format!("canvas parse failed unexpectedly: {e}"));
+            }
+            continue;
+        }
+        let path = check
+            .get("path")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("canvas_check missing path")?;
+        let Some(doc) = idx.canvases.get(path) else {
+            failures.push(format!("canvas_check missing canvas {path}"));
+            continue;
+        };
+        if let Some(exp_nodes) = check
+            .get("expected_nodes")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if doc.nodes.len() != exp_nodes as usize {
+                failures.push(format!(
+                    "canvas[{path}] nodes: got {}, expected {exp_nodes}",
+                    doc.nodes.len()
+                ));
+            }
+        }
+        if let Some(exp_edges) = check
+            .get("expected_edges")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if doc.edges.len() != exp_edges as usize {
+                failures.push(format!(
+                    "canvas[{path}] edges: got {}, expected {exp_edges}",
+                    doc.edges.len()
+                ));
+            }
+        }
+        if let Some(exp_refs) = check
+            .get("expected_resolved_refs")
+            .and_then(sorted_string_array)
+        {
+            let mut got: Vec<String> = doc
+                .file_refs
+                .iter()
+                .filter_map(|r| r.resolved_path.clone())
+                .collect();
+            got.sort();
+            if got != exp_refs {
+                failures.push(format!(
+                    "canvas[{path}] resolved_refs: got {got:?}, expected {exp_refs:?}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_rename_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("rename_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+    for check in checks {
+        *checks_run += 1;
+        let old_path = check
+            .get("old_path")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("rename_check missing old_path")?;
+        let new_path = check
+            .get("new_path")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("rename_check missing new_path")?;
+        let dry_run = check
+            .get("dry_run")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+
+        let mut working = files.clone();
+        let res = apply_rename_in_memory(&mut working, old_path, new_path, dry_run);
+
+        if let Some(exp_err) = check
+            .get("expected_error_contains")
+            .and_then(serde_json::Value::as_str)
+        {
+            match res {
+                Ok(_) => failures.push(format!(
+                    "rename({old_path}->{new_path}) expected error '{exp_err}', got Ok"
+                )),
+                Err(e) => {
+                    if !e.to_string().contains(exp_err) {
+                        failures.push(format!("rename error '{}' missing '{exp_err}'", e));
+                    }
+                }
+            }
+            continue;
+        }
+
+        let report = match res {
+            Ok(r) => r,
+            Err(e) => {
+                failures.push(format!("rename({old_path}->{new_path}) failed: {e}"));
+                continue;
+            }
+        };
+
+        if let Some(exp_mod) = check
+            .get("expected_files_modified")
+            .and_then(sorted_string_array)
+        {
+            let mut got = report.files_modified.clone();
+            got.sort();
+            if got != exp_mod {
+                failures.push(format!(
+                    "rename files_modified: got {got:?}, expected {exp_mod:?}"
+                ));
+            }
+        }
+        if let Some(exp_links) = check
+            .get("expected_links_updated")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.links_updated != exp_links as usize {
+                failures.push(format!(
+                    "rename links_updated: got {}, expected {exp_links}",
+                    report.links_updated
+                ));
+            }
+        }
+        if let Some(exp_emb) = check
+            .get("expected_embeds_updated")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.embeds_updated != exp_emb as usize {
+                failures.push(format!(
+                    "rename embeds_updated: got {}, expected {exp_emb}",
+                    report.embeds_updated
+                ));
+            }
+        }
+        if let Some(exp_can) = check
+            .get("expected_canvas_nodes_updated")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.canvas_nodes_updated != exp_can as usize {
+                failures.push(format!(
+                    "rename canvas_nodes_updated: got {}, expected {exp_can}",
+                    report.canvas_nodes_updated
+                ));
+            }
+        }
+        if let Some(map) = check
+            .get("expected_file_contains")
+            .and_then(serde_json::Value::as_object)
+        {
+            for (fpath, needles) in map {
+                let Some(content) = working.get(fpath) else {
+                    failures.push(format!("rename post-file missing: {fpath}"));
+                    continue;
+                };
+                if let Some(arr) = needles.as_array() {
+                    for n in arr.iter().filter_map(serde_json::Value::as_str) {
+                        if !content.contains(n) {
+                            failures
+                                .push(format!("rename[{fpath}] missing expected substring '{n}'"));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(map) = check
+            .get("expected_file_not_contains")
+            .and_then(serde_json::Value::as_object)
+        {
+            for (fpath, needles) in map {
+                let Some(content) = working.get(fpath) else {
+                    continue;
+                };
+                if let Some(arr) = needles.as_array() {
+                    for n in arr.iter().filter_map(serde_json::Value::as_str) {
+                        if content.contains(n) {
+                            failures
+                                .push(format!("rename[{fpath}] unexpectedly still contains '{n}'"));
+                        }
+                    }
+                }
+            }
+        }
+        if check.get("expected_post_resolved_links").is_some()
+            || check.get("expected_post_unresolved_links").is_some()
+        {
+            let post_idx = index_vault(&working);
+            if let Some(exp) = check
+                .get("expected_post_resolved_links")
+                .and_then(serde_json::Value::as_u64)
+            {
+                if post_idx.resolved_links != exp as usize {
+                    failures.push(format!(
+                        "rename post resolved_links: got {}, expected {exp}",
+                        post_idx.resolved_links
+                    ));
+                }
+            }
+            if let Some(exp) = check
+                .get("expected_post_unresolved_links")
+                .and_then(sorted_string_array)
+            {
+                let mut got = post_idx.unresolved_links;
+                got.sort();
+                if got != exp {
+                    failures.push(format!(
+                        "rename post unresolved_links: got {got:?}, expected {exp:?}"
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_render_cases(
+    idx: &VaultIndex,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("render_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+    for check in checks {
+        *checks_run += 1;
+        let path = check
+            .get("path")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("render_check missing path")?;
+        let Some(note) = idx.notes.get(path) else {
+            failures.push(format!("render_check missing note {path}"));
+            continue;
+        };
+        let html = render_note_to_html(note, Some(idx), &RenderOptions::default());
+        if let Some(arr) = check
+            .get("expected_html_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            for sub in arr.iter().filter_map(serde_json::Value::as_str) {
+                if !html.contains(sub) {
+                    failures.push(format!("render[{path}] missing '{sub}'"));
+                }
+            }
+        }
+        if let Some(arr) = check
+            .get("expected_html_not_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            for sub in arr.iter().filter_map(serde_json::Value::as_str) {
+                if html.contains(sub) {
+                    failures.push(format!("render[{path}] unexpectedly contained '{sub}'"));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_fts5_and_incremental_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let has_fts = fixture.get("fts5_checks").is_some();
+    let has_inc = fixture.get("incremental_store_checks").is_some();
+    if !has_fts && !has_inc {
+        return Ok(());
+    }
+
+    let dir = make_temp_dir("store")?;
+    write_vault_files(&dir, files)?;
+
+    let mut store = VaultStore::open(&dir)?;
+    let _ = store.refresh()?;
+    if let Err(e) = store.verify_fts_integrity() {
+        failures.push(format!("FTS5 cold integrity failed: {e}"));
+    }
+
+    if let Some(checks) = fixture
+        .get("fts5_checks")
+        .and_then(serde_json::Value::as_array)
+    {
+        for check in checks {
+            *checks_run += 1;
+            verify_fts5_query(&store, check, failures)?;
+        }
+    }
+
+    if let Some(inc) = fixture.get("incremental_store_checks") {
+        *checks_run += 1;
+        // Untouched pass must skip all files
+        let untouched = store.refresh()?;
+        if untouched.added_or_updated != 0 || untouched.deleted != 0 {
+            failures.push(format!(
+                "untouched refresh unexpectedly modified {} / deleted {}",
+                untouched.added_or_updated, untouched.deleted
+            ));
+        }
+
+        std::thread::sleep(Duration::from_millis(12));
+        let mut touched_paths: Vec<String> = Vec::new();
+        if let Some(mods) = inc.get("modify").and_then(serde_json::Value::as_object) {
+            for (rel, body) in mods {
+                if let Some(s) = body.as_str() {
+                    let full = dir.join(rel);
+                    if let Some(p) = full.parent() {
+                        fs::create_dir_all(p)?;
+                    }
+                    fs::write(&full, s)?;
+                    touched_paths.push(rel.clone());
+                }
+            }
+        }
+        if let Some(adds) = inc.get("add").and_then(serde_json::Value::as_object) {
+            for (rel, body) in adds {
+                if let Some(s) = body.as_str() {
+                    let full = dir.join(rel);
+                    if let Some(p) = full.parent() {
+                        fs::create_dir_all(p)?;
+                    }
+                    fs::write(&full, s)?;
+                    touched_paths.push(rel.clone());
+                }
+            }
+        }
+        if let Some(dels) = inc.get("delete").and_then(serde_json::Value::as_array) {
+            for rel in dels.iter().filter_map(serde_json::Value::as_str) {
+                let full = dir.join(rel);
+                if full.exists() {
+                    fs::remove_file(&full)?;
+                }
+                touched_paths.push(rel.to_string());
+            }
+        }
+
+        let targeted_mode = inc
+            .get("use_targeted_paths")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let t0 = Instant::now();
+        let stats = if targeted_mode {
+            store.refresh_paths(&touched_paths)?
+        } else {
+            store.refresh()?
+        };
+        let inc_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        if let Err(e) = store.verify_fts_integrity() {
+            failures.push(format!("FTS5 post-incremental integrity failed: {e}"));
+        }
+
+        if let Some(exp) = inc
+            .get("expected_added_or_updated")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if stats.added_or_updated != exp as usize {
+                failures.push(format!(
+                    "incremental added_or_updated: got {}, expected {exp}",
+                    stats.added_or_updated
+                ));
+            }
+        }
+        if let Some(exp) = inc
+            .get("expected_unchanged_skipped")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if stats.unchanged_skipped != exp as usize {
+                failures.push(format!(
+                    "incremental unchanged_skipped: got {}, expected {exp}",
+                    stats.unchanged_skipped
+                ));
+            }
+        }
+        if let Some(exp) = inc
+            .get("expected_deleted")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if stats.deleted != exp as usize {
+                failures.push(format!(
+                    "incremental deleted: got {}, expected {exp}",
+                    stats.deleted
+                ));
+            }
+        }
+        if let Some(max_ms) = inc
+            .get("max_incremental_ms")
+            .and_then(serde_json::Value::as_f64)
+        {
+            let limit = if cfg!(debug_assertions) {
+                max_ms * 5.0
+            } else {
+                max_ms
+            };
+            if inc_ms > limit {
+                failures.push(format!(
+                    "incremental latency {:.2}ms exceeded {:.2}ms gate",
+                    inc_ms, limit
+                ));
+            }
+        }
+        if let Some(post_checks) = inc
+            .get("post_fts_checks")
+            .and_then(serde_json::Value::as_array)
+        {
+            for check in post_checks {
+                *checks_run += 1;
+                verify_fts5_query(&store, check, failures)?;
+            }
+        }
+    }
+
+    drop(store);
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+fn verify_fts5_query(
+    store: &VaultStore,
+    check: &serde_json::Value,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let query = check
+        .get("query")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("fts5_check missing query")?;
+    let limit = check
+        .get("limit")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(20) as usize;
+    let hits = store.search_fts(query, limit)?;
+    if let Some(top) = check
+        .get("expected_top_path")
+        .and_then(serde_json::Value::as_str)
+    {
+        if hits.first().map(|h| h.path.as_str()) != Some(top) {
+            failures.push(format!(
+                "fts5({query}) top hit: got {:?}, expected {top:?}",
+                hits.first().map(|h| &h.path)
+            ));
+        }
+    }
+    if let Some(exp_paths) = check.get("expected_paths").and_then(sorted_string_array) {
+        let mut got: Vec<String> = hits.iter().map(|h| h.path.clone()).collect();
+        got.sort();
+        if got != exp_paths {
+            failures.push(format!(
+                "fts5({query}) paths: got {got:?}, expected {exp_paths:?}"
+            ));
+        }
+    }
+    if let Some(exp_count) = check
+        .get("expected_count")
+        .and_then(serde_json::Value::as_u64)
+    {
+        if hits.len() != exp_count as usize {
+            failures.push(format!(
+                "fts5({query}) count: got {}, expected {exp_count}",
+                hits.len()
+            ));
+        }
+    }
+    if let Some(snip) = check
+        .get("expected_snippet_contains")
+        .and_then(serde_json::Value::as_str)
+    {
+        if !hits.first().is_some_and(|h| h.snippet.contains(snip)) {
+            failures.push(format!(
+                "fts5({query}) snippet missing '{snip}': got {:?}",
+                hits.first().map(|h| &h.snippet)
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn check_server_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("server_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+
+    let dir = make_temp_dir("server")?;
+    write_vault_files(&dir, files)?;
+    let mut cfg = ServerConfig::new(&dir, 0);
+    cfg.watch_interval_ms = 0;
+    let handle = start_server(cfg)?;
+    let addr = handle.addr();
+
+    for check in checks {
+        *checks_run += 1;
+        let method = check
+            .get("method")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("GET");
+        let path = check
+            .get("path")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("server_check missing path")?;
+        let body = check.get("body").and_then(serde_json::Value::as_str);
+
+        let (status, resp_body) = send_http(addr, method, path, body)?;
+        if let Some(exp_status) = check
+            .get("expected_status")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if u64::from(status) != exp_status {
+                failures.push(format!(
+                    "server {method} {path} status: got {status}, expected {exp_status}"
+                ));
+            }
+        }
+        if let Some(subs) = check
+            .get("expected_body_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            for sub in subs.iter().filter_map(serde_json::Value::as_str) {
+                if !resp_body.contains(sub) {
+                    failures.push(format!("server {method} {path} body missing '{sub}'"));
+                }
+            }
+        }
+        if let Some(fields) = check
+            .get("expected_json_fields")
+            .and_then(serde_json::Value::as_object)
+        {
+            let parsed: serde_json::Value = serde_json::from_str(&resp_body)?;
+            for (dotted, exp_val) in fields {
+                let got_val = lookup_json_dotted(&parsed, dotted);
+                if got_val != Some(exp_val) {
+                    failures.push(format!(
+                        "server {method} {path} json[{dotted}]: got {got_val:?}, expected {exp_val}"
+                    ));
+                }
+            }
+        }
+    }
+
+    handle.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+fn send_http(
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+) -> Result<(u16, String), Box<dyn std::error::Error>> {
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let payload = body.unwrap_or("");
+    let req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+        payload.len()
+    );
+    stream.write_all(req.as_bytes())?;
+    let mut raw = String::new();
+    stream.read_to_string(&mut raw)?;
+    let (head, resp_body) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+    let status = head
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(0);
+    Ok((status, resp_body.to_string()))
+}
+
+fn lookup_json_dotted<'a>(
+    root: &'a serde_json::Value,
+    dotted: &str,
+) -> Option<&'a serde_json::Value> {
+    let mut cur = root;
+    for seg in dotted.split('.') {
+        if let Ok(idx) = seg.parse::<usize>() {
+            cur = cur.get(idx)?;
+        } else {
+            cur = cur.get(seg)?;
+        }
+    }
+    Some(cur)
+}
+
+fn read_peak_rss_mb() -> f64 {
+    if let Ok(status) = fs::read_to_string("/proc/self/status") {
+        for line in status.lines() {
+            if let Some(rest) = line.strip_prefix("VmHWM:") {
+                if let Some(kb_str) = rest.split_whitespace().next() {
+                    if let Ok(kb) = kb_str.parse::<f64>() {
+                        return kb / 1024.0;
+                    }
+                }
+            }
+        }
+    }
+    0.0
+}
+
+fn run_bench(notes: usize) -> Result<(), Box<dyn std::error::Error>> {
+    let t0 = Instant::now();
+    for _ in 0..3 {
+        run_verify(true, false)?;
+    }
+    println!(
+        "3 full 32-fixture parity corpus iterations completed in {:.2} ms ({:.2} ms/run)",
+        t0.elapsed().as_secs_f64() * 1000.0,
+        t0.elapsed().as_secs_f64() * 1000.0 / 3.0
+    );
+
+    let tmp_dir = make_temp_dir("bench")?;
     let gen = generate_synthetic_vault(&tmp_dir, notes)?;
-    let idx_t0 = Instant::now();
-    let idx_res = index_directory(&tmp_dir);
-    let index_ms = idx_t0.elapsed().as_secs_f64() * 1000.0;
-    let _ = fs::remove_dir_all(&tmp_dir);
-    let idx = idx_res?;
 
-    let throughput = if index_ms > 0.0 {
-        (idx.note_count as f64) / (index_ms / 1000.0)
+    let idx_t0 = Instant::now();
+    let idx = index_directory(&tmp_dir)?;
+    let cold_index_ms = idx_t0.elapsed().as_secs_f64() * 1000.0;
+    let note_count = idx.note_count;
+    let resolved_links = idx.resolved_links;
+    drop(idx);
+
+    let fts_t0 = Instant::now();
+    let mut store = VaultStore::open(&tmp_dir)?;
+    let _ = store.refresh()?;
+    let fts5_cold_ms = fts_t0.elapsed().as_secs_f64() * 1000.0;
+
+    // Modify 10 files and measure both targeted watcher refresh and full-vault metadata scan refresh
+    let mod_n = notes.min(10);
+    let mut mod_paths = Vec::with_capacity(mod_n);
+    for i in 0..mod_n {
+        let (rel, mut content) = render_synthetic_note(i, notes);
+        content.push_str("\nIncremental sentinel bench_needle_50k.\n");
+        fs::write(tmp_dir.join(&rel), content)?;
+        mod_paths.push(rel);
+    }
+    let inc_watch_t0 = Instant::now();
+    let _ = store.refresh_paths(&mod_paths)?;
+    let inc_watcher_ms = inc_watch_t0.elapsed().as_secs_f64() * 1000.0;
+
+    // Modify 10 more files and run full directory metadata scan refresh
+    for i in mod_n..(mod_n * 2).min(notes) {
+        let (rel, mut content) = render_synthetic_note(i, notes);
+        content.push_str("\nFull-scan incremental sentinel bench_scan_50k.\n");
+        fs::write(tmp_dir.join(&rel), content)?;
+    }
+    let inc_scan_t0 = Instant::now();
+    let scan_stats = store.refresh()?;
+    let inc_scan_ms = inc_scan_t0.elapsed().as_secs_f64() * 1000.0;
+
+    // FTS5 BM25 search p50 / p95 over 50 queries
+    let queries = [
+        "bench_needle_50k",
+        "bench_scan_50k",
+        "Synthetic benchmark callout",
+        "Note_00123",
+        "topic/t4",
+    ];
+    let mut q_ms = Vec::with_capacity(50);
+    for i in 0..50usize {
+        let q = queries[i % queries.len()];
+        let qt = Instant::now();
+        let _ = store.search_fts(q, 20)?;
+        q_ms.push(qt.elapsed().as_secs_f64() * 1000.0);
+    }
+    q_ms.sort_by(|a, b| a.total_cmp(b));
+    let p50_ms = q_ms[q_ms.len() / 2];
+    let p95_ms = q_ms[(q_ms.len() * 95) / 100];
+    let peak_rss_mb = read_peak_rss_mb();
+
+    drop(store);
+    let _ = fs::remove_dir_all(&tmp_dir);
+
+    let throughput = if cold_index_ms > 0.0 {
+        (note_count as f64) / (cold_index_ms / 1000.0)
     } else {
         0.0
     };
     println!(
-        "Disk scale benchmark: {} notes ({:.2} MB) indexed in {:.2} ms ({:.0} notes/sec, {} resolved links)",
-        idx.note_count,
-        gen.total_bytes as f64 / (1024.0 * 1024.0),
-        index_ms,
-        throughput,
-        idx.resolved_links
+        "Scale benchmark ({} notes, {:.2} MB):",
+        note_count,
+        gen.total_bytes as f64 / (1024.0 * 1024.0)
     );
+    println!(
+        "  Cold parallel index:        {:.2} ms ({:.0} notes/sec, {} resolved links)",
+        cold_index_ms, throughput, resolved_links
+    );
+    println!("  SQLite FTS5 cold build:     {:.2} ms", fts5_cold_ms);
+    println!("  Incremental 10-file watch:  {:.2} ms", inc_watcher_ms);
+    println!(
+        "  Incremental 10-file scan:   {:.2} ms (updated={}, skipped={})",
+        inc_scan_ms, scan_stats.added_or_updated, scan_stats.unchanged_skipped
+    );
+    println!(
+        "  FTS5 BM25 search latency:   p50={:.3} ms, p95={:.3} ms",
+        p50_ms, p95_ms
+    );
+    println!("  Peak RSS (VmHWM):           {:.2} MB", peak_rss_mb);
     Ok(())
 }
 

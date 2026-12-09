@@ -1,0 +1,35 @@
+{
+  "files": {
+    "A.md": "# A\nSource note.\n",
+    "B.md": "# B\nExisting destination.\n",
+    "Index.md": "Link to [[A]] and [[B]].\n"
+  },
+  "expected_notes": 3,
+  "rename_checks": [
+    {
+      "old_path": "A.md",
+      "new_path": "C.md",
+      "dry_run": true,
+      "expected_files_modified": ["Index.md"],
+      "expected_links_updated": 1,
+      "expected_file_contains": {
+        "Index.md": ["[[A]]"]
+      }
+    },
+    {
+      "old_path": "A.md",
+      "new_path": "B.md",
+      "expected_error_contains": "destination already exists"
+    },
+    {
+      "old_path": "Missing.md",
+      "new_path": "C.md",
+      "expected_error_contains": "does not exist"
+    },
+    {
+      "old_path": "../Escape.md",
+      "new_path": "C.md",
+      "expected_error_contains": "invalid vault path"
+    }
+  ]
+}

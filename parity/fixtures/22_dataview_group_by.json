@@ -1,0 +1,31 @@
+{
+  "files": {
+    "Projects/A.md": "---\nteam: core\neffort: 5\npriority: 1\n---\n",
+    "Projects/B.md": "---\nteam: core\neffort: 3\npriority: 2\n---\n",
+    "Projects/C.md": "---\nteam: web\neffort: 10\npriority: 1\n---\n",
+    "Projects/D.md": "---\nteam: infra\neffort: 2\npriority: 3\n---\n"
+  },
+  "expected_notes": 4,
+  "dataview_checks": [
+    {
+      "query": "TABLE length(rows) AS count, sum(rows.effort) AS total, min(rows.priority) AS top_prio FROM \"Projects\" GROUP BY team SORT total DESC",
+      "expected_kind": "table",
+      "expected_headers": ["team", "count", "total", "top_prio"],
+      "expected_rows": [
+        ["web", 1, 10, 1],
+        ["core", 2, 8, 1],
+        ["infra", 1, 2, 3]
+      ]
+    },
+    {
+      "query": "TABLE WITHOUT ID key AS team_name, avg(rows.effort) AS mean_effort FROM \"Projects\" GROUP BY team SORT key ASC",
+      "expected_kind": "table",
+      "expected_headers": ["team_name", "mean_effort"],
+      "expected_rows": [
+        ["core", 4],
+        ["infra", 2],
+        ["web", 10]
+      ]
+    }
+  ]
+}

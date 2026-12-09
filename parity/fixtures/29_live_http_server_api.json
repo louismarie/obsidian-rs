@@ -1,0 +1,79 @@
+{
+  "files": {
+    "Projects/Alpha.md": "---\nstatus: active\npriority: 1\ntags: [rust]\n---\n# Alpha\nSee [[Beta]] and $x + y = z$.\n\n> [!note] Info\n> Live HTTP server note.\n",
+    "Projects/Beta.md": "---\nstatus: review\npriority: 2\ntags: [rust]\n---\n# Beta\nMentions [[Alpha]] and server_fts_sentinel_99.\n",
+    "Board.canvas": "{\n  \"nodes\": [\n    { \"id\": \"f1\", \"type\": \"file\", \"x\": 0, \"y\": 0, \"width\": 200, \"height\": 100, \"file\": \"Projects/Alpha.md\" }\n  ],\n  \"edges\": []\n}"
+  },
+  "expected_notes": 2,
+  "expected_canvases": 1,
+  "server_checks": [
+    {
+      "method": "GET",
+      "path": "/",
+      "expected_status": 200,
+      "expected_body_contains": ["obsidian-rs", "graphCanvas"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/notes",
+      "expected_status": 200,
+      "expected_json_fields": {
+        "stats.note_count": 2,
+        "stats.canvas_count": 1
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/note/Projects/Alpha.md",
+      "expected_status": 200,
+      "expected_body_contains": ["callout-note", "math-inline", "Board.canvas"],
+      "expected_json_fields": {
+        "kind": "note",
+        "path": "Projects/Alpha.md"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/search?q=server_fts_sentinel_99",
+      "expected_status": 200,
+      "expected_json_fields": {
+        "mode": "fts5",
+        "count": 1,
+        "hits.0.path": "Projects/Beta.md"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/graph",
+      "expected_status": 200,
+      "expected_body_contains": ["Board.canvas", "Projects/Alpha.md"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/dataview",
+      "body": "{\"query\":\"TABLE length(rows) AS n FROM \\\"Projects\\\" GROUP BY status SORT status ASC\"}",
+      "expected_status": 200,
+      "expected_json_fields": {
+        "result.kind": "table",
+        "result.rows.0.0": "active",
+        "result.rows.0.1": 1
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/rename",
+      "body": "{\"old_path\":\"Projects/Alpha.md\",\"new_path\":\"Projects/AlphaV2.md\",\"dry_run\":false}",
+      "expected_status": 200,
+      "expected_json_fields": {
+        "links_updated": 1,
+        "canvas_nodes_updated": 1
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/note/Projects/AlphaV2.md",
+      "expected_status": 200,
+      "expected_body_contains": ["Board.canvas"]
+    }
+  ]
+}

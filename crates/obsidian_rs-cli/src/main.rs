@@ -1,7 +1,10 @@
 #![forbid(unsafe_code)]
 
 use clap::{Parser, Subcommand};
-use obsidian_rs_core::{generate_synthetic_vault, index_directory};
+use obsidian_rs_core::{
+    generate_synthetic_vault, index_directory, rename_note_in_vault, start_server, ServerConfig,
+    VaultStore,
+};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -11,7 +14,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 #[command(
     name = "obsidian-rs",
     version,
-    about = "Native Rust Markdown vault indexer, search & Dataview query engine compatible with Obsidian vaults."
+    about = "Native Rust Markdown vault indexer, SQLite FTS5 search, JSON Canvas, Dataview engine & local web companion compatible with Obsidian vaults."
 )]
 struct Cli {
     /// Print target upstream compatibility info
@@ -24,25 +27,34 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Index a vault directory and print summary statistics, dead links, orphans, and latency
+    /// Index a vault directory and print summary statistics, canvases, dead links, orphans, and latency
     Index {
         /// Path to the Obsidian vault directory
         vault_dir: PathBuf,
+        /// Refresh persistent incremental SQLite FTS5 cache (.obsidian-rs-index.db)
+        #[arg(long)]
+        cache: bool,
         /// Output structured JSON instead of human-readable summary
         #[arg(long)]
         json: bool,
     },
-    /// Search a vault using Obsidian search syntax (tag:, path:, file:, line:(...), "phrase", -exclude)
+    /// Search a vault using Obsidian search syntax or instant SQLite FTS5 BM25 ranking
     Search {
         /// Path to the Obsidian vault directory
         vault_dir: PathBuf,
         /// Search query string
         query: String,
+        /// Use persistent incremental SQLite FTS5 BM25 ranked search
+        #[arg(long)]
+        fts: bool,
+        /// Maximum number of results to return
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
         /// Output JSON results
         #[arg(long)]
         json: bool,
     },
-    /// Execute a Dataview query (TABLE, LIST, or TASK) against a vault
+    /// Execute a Dataview query (TABLE, LIST, TASK, GROUP BY, FLATTEN) against a vault
     Query {
         /// Path to the Obsidian vault directory
         vault_dir: PathBuf,
@@ -52,7 +64,7 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Export the vault link graph as Graphviz DOT or JSON adjacency structure
+    /// Export the vault link graph (including .canvas backlinks) as Graphviz DOT or JSON
     Graph {
         /// Path to the Obsidian vault directory
         vault_dir: PathBuf,
@@ -60,10 +72,39 @@ enum Command {
         #[arg(long)]
         dot: bool,
     },
-    /// Generate a temporary synthetic Obsidian vault and benchmark indexing latency & throughput
+    /// Safely rename a note and refactor all wikilinks, embeds, Markdown links, and .canvas references
+    Rename {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Current vault-relative path of the note (e.g. Projects/Old.md)
+        old_path: String,
+        /// New vault-relative path of the note (e.g. Archive/New.md)
+        new_path: String,
+        /// Preview all rewrites without modifying any files on disk
+        #[arg(long)]
+        dry_run: bool,
+        /// Output structured JSON report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Launch the local interactive Obsidian-style web app + JSON API server with live FTS5 watcher
+    Serve {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// TCP port to listen on
+        #[arg(long, default_value_t = 4040)]
+        port: u16,
+        /// Bind host address
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        /// Incremental watcher polling interval in milliseconds (0 disables polling)
+        #[arg(long, default_value_t = 500)]
+        watch_ms: u64,
+    },
+    /// Generate a temporary synthetic Obsidian vault and benchmark cold index, FTS5, incremental refresh & RSS
     BenchVault {
-        /// Number of synthetic Markdown notes to generate and index
-        #[arg(long, default_value_t = 10_000)]
+        /// Number of synthetic Markdown notes to generate and benchmark
+        #[arg(long, default_value_t = 50_000)]
         notes: usize,
         /// Output JSON benchmark report
         #[arg(long)]
@@ -75,6 +116,7 @@ enum Command {
 struct IndexSummaryReport {
     vault_dir: String,
     note_count: usize,
+    canvas_count: usize,
     resolved_links: usize,
     unresolved_links: Vec<String>,
     resolved_embeds: usize,
@@ -96,6 +138,7 @@ struct IndexSummaryReport {
 #[derive(Debug, Serialize)]
 struct GraphJsonReport {
     note_count: usize,
+    canvas_count: usize,
     outgoing_links: BTreeMap<String, BTreeSet<String>>,
     backlinks: BTreeMap<String, BTreeSet<String>>,
     orphans: Vec<String>,
@@ -107,8 +150,13 @@ struct BenchVaultReport {
     note_count: usize,
     total_bytes: usize,
     generate_ms: f64,
-    index_ms: f64,
+    cold_index_ms: f64,
     notes_per_sec: f64,
+    fts5_cold_build_ms: f64,
+    incremental_10_update_ms: f64,
+    fts5_search_p50_ms: f64,
+    fts5_search_p95_ms: f64,
+    peak_rss_mb: f64,
     resolved_links: usize,
     unresolved_links: usize,
     tags: usize,
@@ -135,21 +183,32 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let Some(command) = cli.command else {
         println!(
-            "obsidian-rs v{} — run `obsidian-rs --help` for subcommands (index, search, query, graph, bench-vault).",
+            "obsidian-rs v{} — run `obsidian-rs --help` for subcommands (index, search, query, graph, rename, serve, bench-vault).",
             env!("CARGO_PKG_VERSION")
         );
         return Ok(());
     };
 
     match command {
-        Command::Index { vault_dir, json } => {
+        Command::Index {
+            vault_dir,
+            cache,
+            json,
+        } => {
             let t0 = Instant::now();
-            let idx = index_directory(&vault_dir)?;
+            let idx = if cache {
+                let mut store = VaultStore::open(&vault_dir)?;
+                let _ = store.refresh()?;
+                store.load_vault_index()?
+            } else {
+                index_directory(&vault_dir)?
+            };
             let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
             let report = IndexSummaryReport {
                 vault_dir: vault_dir.display().to_string(),
                 note_count: idx.note_count,
+                canvas_count: idx.canvases.len(),
                 resolved_links: idx.resolved_links,
                 unresolved_links: idx.unresolved_links,
                 resolved_embeds: idx.resolved_embeds,
@@ -172,7 +231,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
                 println!("Vault: {}", report.vault_dir);
-                println!("Notes: {}", report.note_count);
+                println!(
+                    "Notes: {} (Canvases: {})",
+                    report.note_count, report.canvas_count
+                );
                 println!(
                     "Links: {} resolved, {} unresolved",
                     report.resolved_links,
@@ -214,23 +276,42 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Command::Search {
             vault_dir,
             query,
+            fts,
+            limit,
             json,
         } => {
-            let idx = index_directory(&vault_dir)?;
-            let hits = idx.search(&query)?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&hits)?);
-            } else if hits.is_empty() {
-                println!("No matches for query: {query}");
-            } else {
-                for hit in &hits {
-                    if let Some(snippet) = &hit.snippet {
-                        println!("{} — {}", hit.path, snippet);
-                    } else {
-                        println!("{}", hit.path);
+            if fts {
+                let mut store = VaultStore::open(&vault_dir)?;
+                let _ = store.refresh()?;
+                let hits = store.search_fts(&query, limit)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&hits)?);
+                } else if hits.is_empty() {
+                    println!("No FTS5 matches for query: {query}");
+                } else {
+                    for hit in &hits {
+                        println!("[{:.2}] {} — {}", hit.score, hit.path, hit.snippet);
                     }
+                    println!("\n{} matching note(s)", hits.len());
                 }
-                println!("\n{} matching note(s)", hits.len());
+            } else {
+                let idx = index_directory(&vault_dir)?;
+                let mut hits = idx.search(&query)?;
+                hits.truncate(limit);
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&hits)?);
+                } else if hits.is_empty() {
+                    println!("No matches for query: {query}");
+                } else {
+                    for hit in &hits {
+                        if let Some(snippet) = &hit.snippet {
+                            println!("{} — {}", hit.path, snippet);
+                        } else {
+                            println!("{}", hit.path);
+                        }
+                    }
+                    println!("\n{} matching note(s)", hits.len());
+                }
             }
         }
 
@@ -255,6 +336,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 let report = GraphJsonReport {
                     note_count: idx.note_count,
+                    canvas_count: idx.canvases.len(),
                     outgoing_links: idx.graph.outgoing_links,
                     backlinks: idx.graph.backlinks,
                     orphans: idx.graph.orphans,
@@ -264,46 +346,56 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
 
-        Command::BenchVault { notes, json } => {
-            let nonce = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0);
-            let tmp_dir = std::env::temp_dir().join(format!(
-                "obsidian_rs_bench_{}_{}",
-                std::process::id(),
-                nonce
-            ));
-
-            let gen_t0 = Instant::now();
-            let gen_summary = generate_synthetic_vault(&tmp_dir, notes)?;
-            let generate_ms = gen_t0.elapsed().as_secs_f64() * 1000.0;
-
-            let idx_t0 = Instant::now();
-            let idx_res = index_directory(&tmp_dir);
-            let index_ms = idx_t0.elapsed().as_secs_f64() * 1000.0;
-
-            let _ = std::fs::remove_dir_all(&tmp_dir);
-            let idx = idx_res?;
-
-            let notes_per_sec = if index_ms > 0.0 {
-                (idx.note_count as f64) / (index_ms / 1000.0)
+        Command::Rename {
+            vault_dir,
+            old_path,
+            new_path,
+            dry_run,
+            json,
+        } => {
+            let report = rename_note_in_vault(&vault_dir, &old_path, &new_path, dry_run)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
-                0.0
-            };
+                let mode = if report.dry_run { " [DRY RUN]" } else { "" };
+                println!("Rename{mode}: {} -> {}", report.old_path, report.new_path);
+                println!(
+                    "Updated: {} file(s), {} link(s), {} embed(s), {} canvas node(s)",
+                    report.files_modified.len(),
+                    report.links_updated,
+                    report.embeds_updated,
+                    report.canvas_nodes_updated
+                );
+                for rw in &report.rewrites {
+                    println!(
+                        "  {}:{} [{}] {} => {}",
+                        rw.file, rw.line, rw.kind, rw.before, rw.after
+                    );
+                }
+            }
+        }
 
-            let report = BenchVaultReport {
-                note_count: idx.note_count,
-                total_bytes: gen_summary.total_bytes,
-                generate_ms,
-                index_ms,
-                notes_per_sec,
-                resolved_links: idx.resolved_links,
-                unresolved_links: idx.unresolved_links.len(),
-                tags: idx.tags.len(),
-                total_tasks: idx.total_tasks,
-            };
+        Command::Serve {
+            vault_dir,
+            port,
+            host,
+            watch_ms,
+        } => {
+            let mut cfg = ServerConfig::new(&vault_dir, port);
+            cfg.host = host;
+            cfg.watch_interval_ms = watch_ms;
+            let handle = start_server(cfg)?;
+            println!(
+                "obsidian-rs server running at {} (vault: {})",
+                handle.base_url(),
+                vault_dir.display()
+            );
+            println!("Press Ctrl+C to stop.");
+            handle.wait();
+        }
 
+        Command::BenchVault { notes, json } => {
+            let report = run_scale_benchmark(notes)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
@@ -314,9 +406,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     report.generate_ms
                 );
                 println!(
-                    "Indexed {} notes in {:.2} ms ({:.0} notes/sec)",
-                    report.note_count, report.index_ms, report.notes_per_sec
+                    "Cold in-memory index: {:.2} ms ({:.0} notes/sec)",
+                    report.cold_index_ms, report.notes_per_sec
                 );
+                println!(
+                    "SQLite FTS5 cold build: {:.2} ms",
+                    report.fts5_cold_build_ms
+                );
+                println!(
+                    "Incremental 10-file update: {:.2} ms",
+                    report.incremental_10_update_ms
+                );
+                println!(
+                    "FTS5 BM25 search latency: p50 = {:.3} ms, p95 = {:.3} ms",
+                    report.fts5_search_p50_ms, report.fts5_search_p95_ms
+                );
+                println!("Peak RSS: {:.2} MB", report.peak_rss_mb);
                 println!(
                     "Graph & metadata: {} resolved links, {} tags, {} tasks",
                     report.resolved_links, report.tags, report.total_tasks
@@ -326,4 +431,120 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     Ok(())
+}
+
+fn run_scale_benchmark(notes: usize) -> Result<BenchVaultReport, Box<dyn std::error::Error>> {
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "obsidian_rs_bench_{}_{}",
+        std::process::id(),
+        nonce
+    ));
+
+    let gen_t0 = Instant::now();
+    let gen_summary = generate_synthetic_vault(&tmp_dir, notes)?;
+    let generate_ms = gen_t0.elapsed().as_secs_f64() * 1000.0;
+
+    // 1. Cold parallel in-memory index
+    let idx_t0 = Instant::now();
+    let idx = index_directory(&tmp_dir)?;
+    let cold_index_ms = idx_t0.elapsed().as_secs_f64() * 1000.0;
+    let note_count = idx.note_count;
+    let resolved_links = idx.resolved_links;
+    let unresolved_links = idx.unresolved_links.len();
+    let tags = idx.tags.len();
+    let total_tasks = idx.total_tasks;
+    drop(idx);
+
+    // 2. Cold persistent SQLite FTS5 store build
+    let fts_t0 = Instant::now();
+    let mut store = VaultStore::open(&tmp_dir)?;
+    let _ = store.refresh()?;
+    let fts5_cold_build_ms = fts_t0.elapsed().as_secs_f64() * 1000.0;
+
+    // 3. Modify 10 files on disk and measure incremental refresh speed
+    let mod_count = notes.min(10);
+    let mut modified_rel_paths = Vec::with_capacity(mod_count);
+    for i in 0..mod_count {
+        let (rel, mut content) = obsidian_rs_core::render_synthetic_note(i, notes);
+        content.push_str("\nUpdated sentinel token quantum_benchmark_needle.\n");
+        std::fs::write(tmp_dir.join(&rel), content)?;
+        modified_rel_paths.push(rel);
+    }
+    let inc_t0 = Instant::now();
+    let inc_stats = store.refresh_paths(&modified_rel_paths)?;
+    let incremental_10_update_ms = inc_t0.elapsed().as_secs_f64() * 1000.0;
+    if inc_stats.added_or_updated != mod_count {
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        return Err(format!(
+            "expected {} incremental updates, got {}",
+            mod_count, inc_stats.added_or_updated
+        )
+        .into());
+    }
+
+    // 4. Measure FTS5 BM25 search p50 / p95 over 50 queries
+    let queries = [
+        "quantum_benchmark_needle",
+        "Synthetic benchmark callout",
+        "Note_00042",
+        "topic/t3",
+        "Open task",
+    ];
+    let mut latencies_ms: Vec<f64> = Vec::with_capacity(50);
+    for run_i in 0..50usize {
+        let q = queries[run_i % queries.len()];
+        let q_t0 = Instant::now();
+        let _ = store.search_fts(q, 20)?;
+        latencies_ms.push(q_t0.elapsed().as_secs_f64() * 1000.0);
+    }
+    latencies_ms.sort_by(|a, b| a.total_cmp(b));
+    let fts5_search_p50_ms = latencies_ms[latencies_ms.len() / 2];
+    let fts5_search_p95_ms = latencies_ms[(latencies_ms.len() * 95) / 100];
+
+    let peak_rss_mb = read_peak_rss_mb();
+
+    drop(store);
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+
+    let notes_per_sec = if cold_index_ms > 0.0 {
+        (note_count as f64) / (cold_index_ms / 1000.0)
+    } else {
+        0.0
+    };
+
+    Ok(BenchVaultReport {
+        note_count,
+        total_bytes: gen_summary.total_bytes,
+        generate_ms,
+        cold_index_ms,
+        notes_per_sec,
+        fts5_cold_build_ms,
+        incremental_10_update_ms,
+        fts5_search_p50_ms,
+        fts5_search_p95_ms,
+        peak_rss_mb,
+        resolved_links,
+        unresolved_links,
+        tags,
+        total_tasks,
+    })
+}
+
+fn read_peak_rss_mb() -> f64 {
+    if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
+        for line in status.lines() {
+            if let Some(rest) = line.strip_prefix("VmHWM:") {
+                if let Some(kb_str) = rest.split_whitespace().next() {
+                    if let Ok(kb) = kb_str.parse::<f64>() {
+                        return kb / 1024.0;
+                    }
+                }
+            }
+        }
+    }
+    0.0
 }

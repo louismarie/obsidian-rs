@@ -1,0 +1,1434 @@
+use crate::canvas::{is_canvas_path, parse_canvas, CanvasDocument};
+use crate::error::VaultError;
+use crate::parser::{normalize_vault_path, parse_note_owned, Note};
+use crate::{build_vault_index_from_vec, VaultIndex};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+/// Default filename for the persistent incremental SQLite FTS5 cache inside a vault.
+pub const DEFAULT_INDEX_DB_NAME: &str = ".obsidian-rs-index.db";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CachedFileMeta {
+    mtime_ns: i64,
+    size_bytes: u64,
+    sha256: String,
+}
+
+/// Summary statistics from an incremental `VaultStore::refresh` run.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RefreshStats {
+    pub scanned_files: usize,
+    pub added_or_updated: usize,
+    pub mtime_only_touched: usize,
+    pub unchanged_skipped: usize,
+    pub deleted: usize,
+    pub canvases_updated: usize,
+    pub canvases_deleted: usize,
+    pub total_notes: usize,
+    pub total_canvases: usize,
+    pub changed_paths: Vec<String>,
+    pub deleted_paths: Vec<String>,
+}
+
+/// Ranked full-text search hit returned by SQLite FTS5 BM25.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FtsSearchHit {
+    pub path: String,
+    pub title: String,
+    /// Positive BM25 relevance score (higher = stronger match).
+    pub score: f64,
+    pub snippet: String,
+    pub tags: Vec<String>,
+}
+
+/// Persistent row snapshot retrieved from the SQLite vault store.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredNoteRow {
+    pub path: String,
+    pub mtime_ns: i64,
+    pub size_bytes: u64,
+    pub sha256: String,
+    pub title: String,
+    pub frontmatter_json: String,
+    pub tags: String,
+    pub links: String,
+    pub tasks: String,
+    pub body: String,
+}
+
+/// Persistent incremental SQLite + FTS5 cache for an Obsidian vault.
+pub struct VaultStore {
+    vault_root: PathBuf,
+    db_path: PathBuf,
+    conn: Connection,
+    known_notes: HashMap<String, CachedFileMeta>,
+    known_canvases: HashMap<String, CachedFileMeta>,
+}
+
+impl VaultStore {
+    /// Open (or create) the default `<vault>/.obsidian-rs-index.db` SQLite FTS5 store.
+    pub fn open(vault_root: impl AsRef<Path>) -> Result<Self, VaultError> {
+        let root = vault_root.as_ref().to_path_buf();
+        if !root.is_dir() {
+            return Err(VaultError::InvalidVaultDir(root));
+        }
+        let db_path = root.join(DEFAULT_INDEX_DB_NAME);
+        Self::open_with_db_path(root, db_path)
+    }
+
+    /// Open (or create) a store for `vault_root` using a custom SQLite database file path.
+    pub fn open_with_db_path(
+        vault_root: impl AsRef<Path>,
+        db_path: impl AsRef<Path>,
+    ) -> Result<Self, VaultError> {
+        let root = vault_root.as_ref().to_path_buf();
+        if !root.is_dir() {
+            return Err(VaultError::InvalidVaultDir(root));
+        }
+        let db_path = db_path.as_ref().to_path_buf();
+        let conn = Connection::open(&db_path)
+            .map_err(|e| VaultError::Store(format!("failed to open {}: {e}", db_path.display())))?;
+
+        configure_connection(&conn)?;
+        init_schema(&conn)?;
+
+        let known_notes = load_known_notes(&conn)?;
+        let known_canvases = load_known_canvases(&conn)?;
+
+        Ok(Self {
+            vault_root: root,
+            db_path,
+            conn,
+            known_notes,
+            known_canvases,
+        })
+    }
+
+    pub fn vault_root(&self) -> &Path {
+        &self.vault_root
+    }
+
+    pub fn db_path(&self) -> &Path {
+        &self.db_path
+    }
+
+    pub fn note_count(&self) -> usize {
+        self.known_notes.len()
+    }
+
+    pub fn canvas_count(&self) -> usize {
+        self.known_canvases.len()
+    }
+
+    /// Incrementally refresh the SQLite FTS5 cache against the vault directory on disk.
+    /// Files whose `(mtime_ns, size_bytes)` are unchanged are skipped without opening or parsing.
+    /// Files whose metadata changed are SHA-256 hashed; if content hash is unchanged only `mtime_ns`
+    /// is updated; otherwise the file is re-parsed and updated inside a single SQLite transaction.
+    pub fn refresh(&mut self) -> Result<RefreshStats, VaultError> {
+        let scanned = scan_vault_metadata_parallel(&self.vault_root)?;
+        let mut stats = RefreshStats {
+            scanned_files: scanned.md_files.len() + scanned.canvas_files.len(),
+            ..RefreshStats::default()
+        };
+
+        let mut seen_md: HashMap<&str, ()> = HashMap::with_capacity(scanned.md_files.len());
+        let mut changed_md: Vec<&DiskFileEntry> = Vec::new();
+
+        for entry in &scanned.md_files {
+            seen_md.insert(entry.rel_path.as_str(), ());
+            match self.known_notes.get(&entry.rel_path) {
+                Some(meta)
+                    if meta.mtime_ns == entry.mtime_ns && meta.size_bytes == entry.size_bytes =>
+                {
+                    stats.unchanged_skipped += 1;
+                }
+                _ => {
+                    changed_md.push(entry);
+                }
+            }
+        }
+
+        let deleted_md: Vec<String> = self
+            .known_notes
+            .keys()
+            .filter(|k| !seen_md.contains_key(k.as_str()))
+            .cloned()
+            .collect();
+
+        let mut seen_canvases: HashMap<&str, ()> =
+            HashMap::with_capacity(scanned.canvas_files.len());
+        let mut changed_canvases: Vec<&DiskFileEntry> = Vec::new();
+        for entry in &scanned.canvas_files {
+            seen_canvases.insert(entry.rel_path.as_str(), ());
+            match self.known_canvases.get(&entry.rel_path) {
+                Some(meta)
+                    if meta.mtime_ns == entry.mtime_ns && meta.size_bytes == entry.size_bytes =>
+                {
+                    stats.unchanged_skipped += 1;
+                }
+                _ => {
+                    changed_canvases.push(entry);
+                }
+            }
+        }
+
+        let deleted_canvases: Vec<String> = self
+            .known_canvases
+            .keys()
+            .filter(|k| !seen_canvases.contains_key(k.as_str()))
+            .cloned()
+            .collect();
+
+        if changed_md.is_empty()
+            && deleted_md.is_empty()
+            && changed_canvases.is_empty()
+            && deleted_canvases.is_empty()
+        {
+            stats.total_notes = self.known_notes.len();
+            stats.total_canvases = self.known_canvases.len();
+            return Ok(stats);
+        }
+
+        // Cold bulk-load fast path: batch parse in 4,000-note chunks & single-pass FTS5 rebuild
+        if self.known_notes.is_empty() && deleted_md.is_empty() && changed_md.len() >= 1000 {
+            self.cold_bulk_insert(&changed_md, &changed_canvases, &mut stats)?;
+            stats.changed_paths.sort();
+            stats.total_notes = self.known_notes.len();
+            stats.total_canvases = self.known_canvases.len();
+            return Ok(stats);
+        }
+
+        // Parse changed Markdown files in parallel
+        let prepared_md = prepare_md_updates(&changed_md, &self.known_notes)?;
+        let prepared_canvases = prepare_canvas_updates(&changed_canvases, &self.known_canvases)?;
+
+        self.apply_prepared_updates(
+            prepared_md,
+            deleted_md,
+            prepared_canvases,
+            deleted_canvases,
+            &mut stats,
+        )?;
+
+        stats.changed_paths.sort();
+        stats.deleted_paths.sort();
+        stats.total_notes = self.known_notes.len();
+        stats.total_canvases = self.known_canvases.len();
+        Ok(stats)
+    }
+
+    fn cold_bulk_insert(
+        &mut self,
+        changed_md: &[&DiskFileEntry],
+        changed_canvases: &[&DiskFileEntry],
+        stats: &mut RefreshStats,
+    ) -> Result<(), VaultError> {
+        let tx = self
+            .conn
+            .transaction()
+            .map_err(|e| VaultError::Store(format!("failed to begin cold transaction: {e}")))?;
+
+        // Temporarily pause per-row FTS5 trigger and build the inverted index in one optimal pass
+        tx.execute_batch("DROP TRIGGER IF EXISTS notes_ai;")
+            .map_err(|e| VaultError::Store(format!("drop cold trigger failed: {e}")))?;
+
+        {
+            let mut insert_stmt = tx
+                .prepare(
+                    "INSERT INTO notes (path, mtime_ns, size_bytes, sha256, title, frontmatter_json, tags, links, tasks, body)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                )
+                .map_err(|e| VaultError::Store(format!("prepare cold insert failed: {e}")))?;
+
+            for batch in changed_md.chunks(4000) {
+                let prepared = prepare_md_updates(batch, &self.known_notes)?;
+                for upd in prepared {
+                    if let PreparedMdUpdate::Full(row) = upd {
+                        insert_stmt
+                            .execute(params![
+                                &row.path,
+                                row.mtime_ns,
+                                row.size_bytes as i64,
+                                &row.sha256,
+                                &row.title,
+                                &row.frontmatter_json,
+                                &row.tags,
+                                &row.links,
+                                &row.tasks,
+                                &row.body,
+                            ])
+                            .map_err(|e| VaultError::Store(format!("cold insert failed: {e}")))?;
+                        self.known_notes.insert(
+                            row.path,
+                            CachedFileMeta {
+                                mtime_ns: row.mtime_ns,
+                                size_bytes: row.size_bytes,
+                                sha256: row.sha256,
+                            },
+                        );
+                        stats.added_or_updated += 1;
+                    }
+                }
+            }
+
+            if !changed_canvases.is_empty() {
+                let prepared_c = prepare_canvas_updates(changed_canvases, &self.known_canvases)?;
+                let mut insert_canvas = tx
+                    .prepare(
+                        "INSERT OR REPLACE INTO canvases (path, mtime_ns, size_bytes, sha256, canvas_json)
+                         VALUES (?1, ?2, ?3, ?4, ?5)",
+                    )
+                    .map_err(|e| VaultError::Store(format!("prepare cold canvas failed: {e}")))?;
+                for upd in prepared_c {
+                    if let PreparedCanvasUpdate::Full {
+                        path,
+                        mtime_ns,
+                        size_bytes,
+                        sha256,
+                        canvas_json,
+                    } = upd
+                    {
+                        insert_canvas
+                            .execute(params![
+                                &path,
+                                mtime_ns,
+                                size_bytes as i64,
+                                &sha256,
+                                &canvas_json,
+                            ])
+                            .map_err(|e| {
+                                VaultError::Store(format!("cold canvas insert failed: {e}"))
+                            })?;
+                        self.known_canvases.insert(
+                            path,
+                            CachedFileMeta {
+                                mtime_ns,
+                                size_bytes,
+                                sha256,
+                            },
+                        );
+                        stats.canvases_updated += 1;
+                    }
+                }
+            }
+        }
+
+        tx.execute_batch(
+            "INSERT INTO notes_fts(notes_fts) VALUES('rebuild');
+             CREATE TRIGGER IF NOT EXISTS notes_ai AFTER INSERT ON notes BEGIN
+                 INSERT INTO notes_fts(rowid, path, title, tags, body)
+                 VALUES (new.id, new.path, new.title, new.tags, new.body);
+             END;",
+        )
+        .map_err(|e| VaultError::Store(format!("FTS5 cold rebuild failed: {e}")))?;
+
+        tx.commit()
+            .map_err(|e| VaultError::Store(format!("cold commit failed: {e}")))?;
+        let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        Ok(())
+    }
+
+    /// Targeted sub-millisecond incremental refresh for a specific set of vault-relative paths
+    /// (ideal for filesystem watcher events or immediately after a vault rename).
+    pub fn refresh_paths(&mut self, rel_paths: &[String]) -> Result<RefreshStats, VaultError> {
+        let mut stats = RefreshStats::default();
+        let mut md_entries = Vec::new();
+        let mut deleted_md = Vec::new();
+        let mut canvas_entries = Vec::new();
+        let mut deleted_canvases = Vec::new();
+
+        for raw in rel_paths {
+            let rel = normalize_vault_path(raw);
+            if rel.is_empty() {
+                continue;
+            }
+            let abs = self.vault_root.join(&rel);
+            stats.scanned_files += 1;
+            if is_markdown_path(&rel) {
+                if abs.is_file() {
+                    let meta = fs::metadata(&abs).map_err(|source| VaultError::Io {
+                        path: abs.clone(),
+                        source,
+                    })?;
+                    md_entries.push(DiskFileEntry {
+                        abs_path: abs,
+                        rel_path: rel,
+                        mtime_ns: file_mtime_ns(&meta),
+                        size_bytes: meta.len(),
+                    });
+                } else if self.known_notes.contains_key(&rel) {
+                    deleted_md.push(rel);
+                }
+            } else if is_canvas_path(&rel) {
+                if abs.is_file() {
+                    let meta = fs::metadata(&abs).map_err(|source| VaultError::Io {
+                        path: abs.clone(),
+                        source,
+                    })?;
+                    canvas_entries.push(DiskFileEntry {
+                        abs_path: abs,
+                        rel_path: rel,
+                        mtime_ns: file_mtime_ns(&meta),
+                        size_bytes: meta.len(),
+                    });
+                } else if self.known_canvases.contains_key(&rel) {
+                    deleted_canvases.push(rel);
+                }
+            }
+        }
+
+        let md_refs: Vec<&DiskFileEntry> = md_entries.iter().collect();
+        let canvas_refs: Vec<&DiskFileEntry> = canvas_entries.iter().collect();
+        let prepared_md = prepare_md_updates(&md_refs, &self.known_notes)?;
+        let prepared_canvases = prepare_canvas_updates(&canvas_refs, &self.known_canvases)?;
+
+        self.apply_prepared_updates(
+            prepared_md,
+            deleted_md,
+            prepared_canvases,
+            deleted_canvases,
+            &mut stats,
+        )?;
+
+        stats.changed_paths.sort();
+        stats.deleted_paths.sort();
+        stats.total_notes = self.known_notes.len();
+        stats.total_canvases = self.known_canvases.len();
+        Ok(stats)
+    }
+
+    fn apply_prepared_updates(
+        &mut self,
+        prepared_md: Vec<PreparedMdUpdate>,
+        deleted_md: Vec<String>,
+        prepared_canvases: Vec<PreparedCanvasUpdate>,
+        deleted_canvases: Vec<String>,
+        stats: &mut RefreshStats,
+    ) -> Result<(), VaultError> {
+        let tx = self
+            .conn
+            .transaction()
+            .map_err(|e| VaultError::Store(format!("failed to begin transaction: {e}")))?;
+
+        {
+            let mut upsert_stmt = tx
+                .prepare_cached(
+                    "INSERT INTO notes (path, mtime_ns, size_bytes, sha256, title, frontmatter_json, tags, links, tasks, body)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                     ON CONFLICT(path) DO UPDATE SET
+                         mtime_ns = excluded.mtime_ns,
+                         size_bytes = excluded.size_bytes,
+                         sha256 = excluded.sha256,
+                         title = excluded.title,
+                         frontmatter_json = excluded.frontmatter_json,
+                         tags = excluded.tags,
+                         links = excluded.links,
+                         tasks = excluded.tasks,
+                         body = excluded.body",
+                )
+                .map_err(|e| VaultError::Store(format!("prepare upsert note failed: {e}")))?;
+
+            let mut touch_stmt = tx
+                .prepare_cached("UPDATE notes SET mtime_ns = ?1, size_bytes = ?2 WHERE path = ?3")
+                .map_err(|e| VaultError::Store(format!("prepare touch note failed: {e}")))?;
+
+            let mut delete_stmt = tx
+                .prepare_cached("DELETE FROM notes WHERE path = ?1")
+                .map_err(|e| VaultError::Store(format!("prepare delete note failed: {e}")))?;
+
+            for upd in prepared_md {
+                match upd {
+                    PreparedMdUpdate::TouchOnly {
+                        path,
+                        mtime_ns,
+                        size_bytes,
+                        sha256,
+                    } => {
+                        touch_stmt
+                            .execute(params![mtime_ns, size_bytes as i64, &path])
+                            .map_err(|e| VaultError::Store(format!("touch note failed: {e}")))?;
+                        self.known_notes.insert(
+                            path,
+                            CachedFileMeta {
+                                mtime_ns,
+                                size_bytes,
+                                sha256,
+                            },
+                        );
+                        stats.mtime_only_touched += 1;
+                    }
+                    PreparedMdUpdate::Full(row) => {
+                        upsert_stmt
+                            .execute(params![
+                                &row.path,
+                                row.mtime_ns,
+                                row.size_bytes as i64,
+                                &row.sha256,
+                                &row.title,
+                                &row.frontmatter_json,
+                                &row.tags,
+                                &row.links,
+                                &row.tasks,
+                                &row.body,
+                            ])
+                            .map_err(|e| VaultError::Store(format!("upsert note failed: {e}")))?;
+                        stats.changed_paths.push(row.path.clone());
+                        self.known_notes.insert(
+                            row.path,
+                            CachedFileMeta {
+                                mtime_ns: row.mtime_ns,
+                                size_bytes: row.size_bytes,
+                                sha256: row.sha256,
+                            },
+                        );
+                        stats.added_or_updated += 1;
+                    }
+                }
+            }
+
+            for path in deleted_md {
+                delete_stmt
+                    .execute(params![&path])
+                    .map_err(|e| VaultError::Store(format!("delete note failed: {e}")))?;
+                self.known_notes.remove(&path);
+                stats.deleted_paths.push(path);
+                stats.deleted += 1;
+            }
+
+            let mut upsert_canvas = tx
+                .prepare_cached(
+                    "INSERT INTO canvases (path, mtime_ns, size_bytes, sha256, canvas_json)
+                     VALUES (?1, ?2, ?3, ?4, ?5)
+                     ON CONFLICT(path) DO UPDATE SET
+                         mtime_ns = excluded.mtime_ns,
+                         size_bytes = excluded.size_bytes,
+                         sha256 = excluded.sha256,
+                         canvas_json = excluded.canvas_json",
+                )
+                .map_err(|e| VaultError::Store(format!("prepare upsert canvas failed: {e}")))?;
+
+            let mut touch_canvas = tx
+                .prepare_cached(
+                    "UPDATE canvases SET mtime_ns = ?1, size_bytes = ?2 WHERE path = ?3",
+                )
+                .map_err(|e| VaultError::Store(format!("prepare touch canvas failed: {e}")))?;
+
+            let mut delete_canvas = tx
+                .prepare_cached("DELETE FROM canvases WHERE path = ?1")
+                .map_err(|e| VaultError::Store(format!("prepare delete canvas failed: {e}")))?;
+
+            for upd in prepared_canvases {
+                match upd {
+                    PreparedCanvasUpdate::TouchOnly {
+                        path,
+                        mtime_ns,
+                        size_bytes,
+                        sha256,
+                    } => {
+                        touch_canvas
+                            .execute(params![mtime_ns, size_bytes as i64, &path])
+                            .map_err(|e| VaultError::Store(format!("touch canvas failed: {e}")))?;
+                        self.known_canvases.insert(
+                            path,
+                            CachedFileMeta {
+                                mtime_ns,
+                                size_bytes,
+                                sha256,
+                            },
+                        );
+                        stats.mtime_only_touched += 1;
+                    }
+                    PreparedCanvasUpdate::Full {
+                        path,
+                        mtime_ns,
+                        size_bytes,
+                        sha256,
+                        canvas_json,
+                    } => {
+                        upsert_canvas
+                            .execute(params![
+                                &path,
+                                mtime_ns,
+                                size_bytes as i64,
+                                &sha256,
+                                &canvas_json,
+                            ])
+                            .map_err(|e| VaultError::Store(format!("upsert canvas failed: {e}")))?;
+                        stats.changed_paths.push(path.clone());
+                        self.known_canvases.insert(
+                            path,
+                            CachedFileMeta {
+                                mtime_ns,
+                                size_bytes,
+                                sha256,
+                            },
+                        );
+                        stats.canvases_updated += 1;
+                    }
+                }
+            }
+
+            for path in deleted_canvases {
+                delete_canvas
+                    .execute(params![&path])
+                    .map_err(|e| VaultError::Store(format!("delete canvas failed: {e}")))?;
+                self.known_canvases.remove(&path);
+                stats.deleted_paths.push(path);
+                stats.canvases_deleted += 1;
+            }
+        }
+
+        tx.commit()
+            .map_err(|e| VaultError::Store(format!("failed to commit transaction: {e}")))?;
+        Ok(())
+    }
+
+    /// Execute an instant BM25-ranked full-text search via SQLite FTS5.
+    /// Automatically falls back to safe token quoting if the user enters non-FTS5 punctuation.
+    pub fn search_fts(&self, query: &str, limit: usize) -> Result<Vec<FtsSearchHit>, VaultError> {
+        let trimmed = query.trim();
+        if trimmed.is_empty() || limit == 0 {
+            return Ok(Vec::new());
+        }
+
+        match self.run_fts_query(trimmed, limit) {
+            Ok(hits) => Ok(hits),
+            Err(_) => {
+                let sanitized = sanitize_fts_query(trimmed);
+                if sanitized.is_empty() {
+                    return Ok(Vec::new());
+                }
+                self.run_fts_query(&sanitized, limit)
+            }
+        }
+    }
+
+    fn run_fts_query(&self, fts_expr: &str, limit: usize) -> Result<Vec<FtsSearchHit>, VaultError> {
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                "SELECT
+                     n.path,
+                     n.title,
+                     bm25(notes_fts, 2.0, 5.0, 3.0, 1.0) AS rank_score,
+                     snippet(notes_fts, 3, '<mark>', '</mark>', '…', 20) AS snip,
+                     n.tags
+                 FROM notes_fts
+                 JOIN notes n ON n.id = notes_fts.rowid
+                 WHERE notes_fts MATCH ?1
+                 ORDER BY rank_score ASC, n.path ASC
+                 LIMIT ?2",
+            )
+            .map_err(|e| VaultError::Store(format!("prepare FTS5 search failed: {e}")))?;
+
+        let rows = stmt
+            .query_map(params![fts_expr, limit as i64], |row| {
+                let path: String = row.get(0)?;
+                let title: String = row.get(1)?;
+                let raw_bm25: f64 = row.get(2)?;
+                let snippet: String = row.get(3)?;
+                let tags_str: String = row.get(4)?;
+                Ok((path, title, raw_bm25, snippet, tags_str))
+            })
+            .map_err(|e| VaultError::Store(format!("FTS5 search query failed: {e}")))?;
+
+        let mut hits = Vec::new();
+        for item in rows {
+            let (path, title, raw_bm25, snippet, tags_str) =
+                item.map_err(|e| VaultError::Store(format!("FTS5 row read failed: {e}")))?;
+            let tags: Vec<String> = tags_str
+                .split_whitespace()
+                .filter(|t| !t.is_empty())
+                .map(ToString::to_string)
+                .collect();
+            // SQLite FTS5 bm25() returns negative scores (more negative = better match).
+            // Expose positive relevance magnitude for intuitive API consumers.
+            let score = if raw_bm25.is_finite() {
+                (-raw_bm25).max(0.0)
+            } else {
+                0.0
+            };
+            hits.push(FtsSearchHit {
+                path,
+                title,
+                score,
+                snippet,
+                tags,
+            });
+        }
+
+        Ok(hits)
+    }
+
+    /// Retrieve a single stored note row by vault-relative path.
+    pub fn get_stored_note(&self, path: &str) -> Result<Option<StoredNoteRow>, VaultError> {
+        let norm = normalize_vault_path(path);
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                "SELECT path, mtime_ns, size_bytes, sha256, title, frontmatter_json, tags, links, tasks, body
+                 FROM notes WHERE path = ?1",
+            )
+            .map_err(|e| VaultError::Store(format!("prepare get_stored_note failed: {e}")))?;
+
+        stmt.query_row(params![norm], |row| {
+            let size_i64: i64 = row.get(2)?;
+            Ok(StoredNoteRow {
+                path: row.get(0)?,
+                mtime_ns: row.get(1)?,
+                size_bytes: size_i64.max(0) as u64,
+                sha256: row.get(3)?,
+                title: row.get(4)?,
+                frontmatter_json: row.get(5)?,
+                tags: row.get(6)?,
+                links: row.get(7)?,
+                tasks: row.get(8)?,
+                body: row.get(9)?,
+            })
+        })
+        .optional()
+        .map_err(|e| VaultError::Store(format!("get_stored_note failed: {e}")))
+    }
+
+    /// Verify FTS5 internal index consistency (used in tests and diagnostics).
+    pub fn verify_fts_integrity(&self) -> Result<(), VaultError> {
+        self.conn
+            .execute(
+                "INSERT INTO notes_fts(notes_fts) VALUES('integrity-check')",
+                [],
+            )
+            .map_err(|e| VaultError::Store(format!("FTS5 integrity check failed: {e}")))?;
+        Ok(())
+    }
+
+    /// Build a full `VaultIndex` directly from the cached SQLite rows (parallel parsing + attachments).
+    pub fn load_vault_index(&self) -> Result<VaultIndex, VaultError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT path, body FROM notes ORDER BY path ASC")
+            .map_err(|e| VaultError::Store(format!("prepare load notes failed: {e}")))?;
+
+        let mut raw_notes: Vec<(String, String)> = Vec::with_capacity(self.known_notes.len());
+        let rows = stmt
+            .query_map([], |row| {
+                let p: String = row.get(0)?;
+                let b: String = row.get(1)?;
+                Ok((p, b))
+            })
+            .map_err(|e| VaultError::Store(format!("query notes failed: {e}")))?;
+
+        for row in rows {
+            raw_notes.push(row.map_err(|e| VaultError::Store(format!("row decode failed: {e}")))?);
+        }
+
+        let worker_count = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1)
+            .min(16);
+
+        let parsed_notes: Vec<Note> = if raw_notes.len() < 128 || worker_count <= 1 {
+            raw_notes
+                .into_iter()
+                .map(|(p, b)| parse_note_owned(&p, b))
+                .collect()
+        } else {
+            let chunk_size = raw_notes.len().div_ceil(worker_count);
+            let mut slices: Vec<Vec<(String, String)>> = Vec::with_capacity(worker_count);
+            let mut iter = raw_notes.into_iter();
+            loop {
+                let chunk: Vec<(String, String)> = iter.by_ref().take(chunk_size).collect();
+                if chunk.is_empty() {
+                    break;
+                }
+                slices.push(chunk);
+            }
+            let mut all = Vec::with_capacity(self.known_notes.len());
+            std::thread::scope(|scope| {
+                let mut handles = Vec::new();
+                for chunk in slices {
+                    handles.push(scope.spawn(move || -> Vec<Note> {
+                        chunk
+                            .into_iter()
+                            .map(|(p, b)| parse_note_owned(&p, b))
+                            .collect()
+                    }));
+                }
+                for handle in handles {
+                    if let Ok(part) = handle.join() {
+                        all.extend(part);
+                    }
+                }
+            });
+            all
+        };
+
+        let mut canvases: BTreeMap<String, CanvasDocument> = BTreeMap::new();
+        let mut attachments: BTreeSet<String> = BTreeSet::new();
+        let mut cstmt = self
+            .conn
+            .prepare("SELECT path, canvas_json FROM canvases ORDER BY path ASC")
+            .map_err(|e| VaultError::Store(format!("prepare load canvases failed: {e}")))?;
+        let crows = cstmt
+            .query_map([], |row| {
+                let p: String = row.get(0)?;
+                let j: String = row.get(1)?;
+                Ok((p, j))
+            })
+            .map_err(|e| VaultError::Store(format!("query canvases failed: {e}")))?;
+        for row in crows {
+            let (p, j) = row.map_err(|e| VaultError::Store(format!("canvas row failed: {e}")))?;
+            attachments.insert(p.clone());
+            if let Ok(doc) = parse_canvas(&p, &j) {
+                canvases.insert(doc.path.clone(), doc);
+            }
+        }
+
+        // Also scan attachment filenames (non-md, non-canvas) lightly so image embeds resolve
+        collect_attachments_only(&self.vault_root, &self.vault_root, &mut attachments)?;
+
+        Ok(build_vault_index_from_vec(
+            parsed_notes,
+            canvases,
+            &attachments,
+        ))
+    }
+}
+
+fn configure_connection(conn: &Connection) -> Result<(), VaultError> {
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;
+         PRAGMA temp_store = MEMORY;
+         PRAGMA cache_size = -64000;
+         PRAGMA mmap_size = 268435456;",
+    )
+    .map_err(|e| VaultError::Store(format!("failed to configure SQLite PRAGMAs: {e}")))
+}
+
+fn init_schema(conn: &Connection) -> Result<(), VaultError> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            path TEXT NOT NULL UNIQUE,
+            mtime_ns INTEGER NOT NULL,
+            size_bytes INTEGER NOT NULL,
+            sha256 TEXT NOT NULL,
+            title TEXT NOT NULL,
+            frontmatter_json TEXT NOT NULL,
+            tags TEXT NOT NULL,
+            links TEXT NOT NULL,
+            tasks TEXT NOT NULL,
+            body TEXT NOT NULL
+        );
+
+        CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
+            path,
+            title,
+            tags,
+            body,
+            content='notes',
+            content_rowid='id',
+            tokenize='unicode61 remove_diacritics 2'
+        );
+
+        CREATE TRIGGER IF NOT EXISTS notes_ai AFTER INSERT ON notes BEGIN
+            INSERT INTO notes_fts(rowid, path, title, tags, body)
+            VALUES (new.id, new.path, new.title, new.tags, new.body);
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS notes_ad AFTER DELETE ON notes BEGIN
+            INSERT INTO notes_fts(notes_fts, rowid, path, title, tags, body)
+            VALUES ('delete', old.id, old.path, old.title, old.tags, old.body);
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS notes_au AFTER UPDATE OF path, title, tags, body ON notes BEGIN
+            INSERT INTO notes_fts(notes_fts, rowid, path, title, tags, body)
+            VALUES ('delete', old.id, old.path, old.title, old.tags, old.body);
+            INSERT INTO notes_fts(rowid, path, title, tags, body)
+            VALUES (new.id, new.path, new.title, new.tags, new.body);
+        END;
+
+        CREATE TABLE IF NOT EXISTS canvases (
+            path TEXT PRIMARY KEY,
+            mtime_ns INTEGER NOT NULL,
+            size_bytes INTEGER NOT NULL,
+            sha256 TEXT NOT NULL,
+            canvas_json TEXT NOT NULL
+        );
+
+        INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', '1');",
+    )
+    .map_err(|e| VaultError::Store(format!("failed to initialize SQLite FTS5 schema: {e}")))
+}
+
+fn load_known_notes(conn: &Connection) -> Result<HashMap<String, CachedFileMeta>, VaultError> {
+    let mut stmt = conn
+        .prepare("SELECT path, mtime_ns, size_bytes, sha256 FROM notes")
+        .map_err(|e| VaultError::Store(format!("load known notes failed: {e}")))?;
+    let rows = stmt
+        .query_map([], |row| {
+            let path: String = row.get(0)?;
+            let mtime_ns: i64 = row.get(1)?;
+            let size_i64: i64 = row.get(2)?;
+            let sha256: String = row.get(3)?;
+            Ok((
+                path,
+                CachedFileMeta {
+                    mtime_ns,
+                    size_bytes: size_i64.max(0) as u64,
+                    sha256,
+                },
+            ))
+        })
+        .map_err(|e| VaultError::Store(format!("query known notes failed: {e}")))?;
+
+    let mut map = HashMap::new();
+    for item in rows {
+        let (path, meta) =
+            item.map_err(|e| VaultError::Store(format!("decode meta failed: {e}")))?;
+        map.insert(path, meta);
+    }
+    Ok(map)
+}
+
+fn load_known_canvases(conn: &Connection) -> Result<HashMap<String, CachedFileMeta>, VaultError> {
+    let mut stmt = conn
+        .prepare("SELECT path, mtime_ns, size_bytes, sha256 FROM canvases")
+        .map_err(|e| VaultError::Store(format!("load known canvases failed: {e}")))?;
+    let rows = stmt
+        .query_map([], |row| {
+            let path: String = row.get(0)?;
+            let mtime_ns: i64 = row.get(1)?;
+            let size_i64: i64 = row.get(2)?;
+            let sha256: String = row.get(3)?;
+            Ok((
+                path,
+                CachedFileMeta {
+                    mtime_ns,
+                    size_bytes: size_i64.max(0) as u64,
+                    sha256,
+                },
+            ))
+        })
+        .map_err(|e| VaultError::Store(format!("query known canvases failed: {e}")))?;
+
+    let mut map = HashMap::new();
+    for item in rows {
+        let (path, meta) =
+            item.map_err(|e| VaultError::Store(format!("decode canvas meta failed: {e}")))?;
+        map.insert(path, meta);
+    }
+    Ok(map)
+}
+
+#[derive(Debug, Clone)]
+struct DiskFileEntry {
+    abs_path: PathBuf,
+    rel_path: String,
+    mtime_ns: i64,
+    size_bytes: u64,
+}
+
+struct DiskScanResult {
+    md_files: Vec<DiskFileEntry>,
+    canvas_files: Vec<DiskFileEntry>,
+}
+
+fn scan_vault_metadata_parallel(root: &Path) -> Result<DiskScanResult, VaultError> {
+    let read_dir = fs::read_dir(root).map_err(|source| VaultError::Io {
+        path: root.to_path_buf(),
+        source,
+    })?;
+
+    let mut top_dirs: Vec<PathBuf> = Vec::new();
+    let mut md_files: Vec<DiskFileEntry> = Vec::new();
+    let mut canvas_files: Vec<DiskFileEntry> = Vec::new();
+
+    for entry_res in read_dir {
+        let entry = entry_res.map_err(|source| VaultError::Io {
+            path: root.to_path_buf(),
+            source,
+        })?;
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        let file_type = entry.file_type().map_err(|source| VaultError::Io {
+            path: path.clone(),
+            source,
+        })?;
+        if file_type.is_dir() {
+            top_dirs.push(path);
+        } else if file_type.is_file() {
+            let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy();
+            let rel_norm = normalize_vault_path(&rel);
+            if is_markdown_path(&rel_norm) {
+                let meta = entry.metadata().map_err(|source| VaultError::Io {
+                    path: path.clone(),
+                    source,
+                })?;
+                md_files.push(DiskFileEntry {
+                    abs_path: path,
+                    rel_path: rel_norm,
+                    mtime_ns: file_mtime_ns(&meta),
+                    size_bytes: meta.len(),
+                });
+            } else if is_canvas_path(&rel_norm) {
+                let meta = entry.metadata().map_err(|source| VaultError::Io {
+                    path: path.clone(),
+                    source,
+                })?;
+                canvas_files.push(DiskFileEntry {
+                    abs_path: path,
+                    rel_path: rel_norm,
+                    mtime_ns: file_mtime_ns(&meta),
+                    size_bytes: meta.len(),
+                });
+            }
+        }
+    }
+
+    if top_dirs.len() <= 1 {
+        for dir in top_dirs {
+            scan_dir_recursive(root, &dir, &mut md_files, &mut canvas_files)?;
+        }
+    } else {
+        let mut results: Vec<Result<DiskScanResult, VaultError>> =
+            Vec::with_capacity(top_dirs.len());
+        std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for dir in top_dirs {
+                handles.push(scope.spawn(move || {
+                    let mut local_md = Vec::new();
+                    let mut local_canvas = Vec::new();
+                    scan_dir_recursive(root, &dir, &mut local_md, &mut local_canvas)?;
+                    Ok(DiskScanResult {
+                        md_files: local_md,
+                        canvas_files: local_canvas,
+                    })
+                }));
+            }
+            for handle in handles {
+                match handle.join() {
+                    Ok(res) => results.push(res),
+                    Err(_) => results.push(Err(VaultError::Io {
+                        path: root.to_path_buf(),
+                        source: std::io::Error::other("metadata scan thread panicked"),
+                    })),
+                }
+            }
+        });
+        for res in results {
+            let part = res?;
+            md_files.extend(part.md_files);
+            canvas_files.extend(part.canvas_files);
+        }
+    }
+
+    Ok(DiskScanResult {
+        md_files,
+        canvas_files,
+    })
+}
+
+fn scan_dir_recursive(
+    root: &Path,
+    dir: &Path,
+    md_files: &mut Vec<DiskFileEntry>,
+    canvas_files: &mut Vec<DiskFileEntry>,
+) -> Result<(), VaultError> {
+    let read_dir = fs::read_dir(dir).map_err(|source| VaultError::Io {
+        path: dir.to_path_buf(),
+        source,
+    })?;
+    let mut subdirs = Vec::new();
+    for entry_res in read_dir {
+        let entry = entry_res.map_err(|source| VaultError::Io {
+            path: dir.to_path_buf(),
+            source,
+        })?;
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        let file_type = entry.file_type().map_err(|source| VaultError::Io {
+            path: path.clone(),
+            source,
+        })?;
+        if file_type.is_dir() {
+            subdirs.push(path);
+        } else if file_type.is_file() {
+            let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy();
+            let rel_norm = normalize_vault_path(&rel);
+            if is_markdown_path(&rel_norm) {
+                let meta = entry.metadata().map_err(|source| VaultError::Io {
+                    path: path.clone(),
+                    source,
+                })?;
+                md_files.push(DiskFileEntry {
+                    abs_path: path,
+                    rel_path: rel_norm,
+                    mtime_ns: file_mtime_ns(&meta),
+                    size_bytes: meta.len(),
+                });
+            } else if is_canvas_path(&rel_norm) {
+                let meta = entry.metadata().map_err(|source| VaultError::Io {
+                    path: path.clone(),
+                    source,
+                })?;
+                canvas_files.push(DiskFileEntry {
+                    abs_path: path,
+                    rel_path: rel_norm,
+                    mtime_ns: file_mtime_ns(&meta),
+                    size_bytes: meta.len(),
+                });
+            }
+        }
+    }
+    for sub in subdirs {
+        scan_dir_recursive(root, &sub, md_files, canvas_files)?;
+    }
+    Ok(())
+}
+
+fn collect_attachments_only(
+    root: &Path,
+    dir: &Path,
+    attachments: &mut BTreeSet<String>,
+) -> Result<(), VaultError> {
+    let read_dir = fs::read_dir(dir).map_err(|source| VaultError::Io {
+        path: dir.to_path_buf(),
+        source,
+    })?;
+    let mut subdirs = Vec::new();
+    for entry_res in read_dir {
+        let entry = entry_res.map_err(|source| VaultError::Io {
+            path: dir.to_path_buf(),
+            source,
+        })?;
+        if entry.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        let file_type = entry.file_type().map_err(|source| VaultError::Io {
+            path: path.clone(),
+            source,
+        })?;
+        if file_type.is_dir() {
+            subdirs.push(path);
+        } else if file_type.is_file() {
+            let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy();
+            let rel_norm = normalize_vault_path(&rel);
+            if !is_markdown_path(&rel_norm) && !is_canvas_path(&rel_norm) {
+                attachments.insert(rel_norm);
+            }
+        }
+    }
+    for sub in subdirs {
+        collect_attachments_only(root, &sub, attachments)?;
+    }
+    Ok(())
+}
+
+enum PreparedMdUpdate {
+    TouchOnly {
+        path: String,
+        mtime_ns: i64,
+        size_bytes: u64,
+        sha256: String,
+    },
+    Full(StoredNoteRow),
+}
+
+enum PreparedCanvasUpdate {
+    TouchOnly {
+        path: String,
+        mtime_ns: i64,
+        size_bytes: u64,
+        sha256: String,
+    },
+    Full {
+        path: String,
+        mtime_ns: i64,
+        size_bytes: u64,
+        sha256: String,
+        canvas_json: String,
+    },
+}
+
+fn prepare_single_md(
+    entry: &DiskFileEntry,
+    existing_sha: Option<&str>,
+) -> Result<PreparedMdUpdate, VaultError> {
+    let content = fs::read_to_string(&entry.abs_path).map_err(|source| VaultError::Io {
+        path: entry.abs_path.clone(),
+        source,
+    })?;
+    let sha256 = sha256_hex(content.as_bytes());
+    if existing_sha == Some(sha256.as_str()) {
+        return Ok(PreparedMdUpdate::TouchOnly {
+            path: entry.rel_path.clone(),
+            mtime_ns: entry.mtime_ns,
+            size_bytes: entry.size_bytes,
+            sha256,
+        });
+    }
+
+    let note = parse_note_owned(&entry.rel_path, content);
+    let title = note
+        .get_property("title")
+        .and_then(|v| v.as_str())
+        .map(ToString::to_string)
+        .or_else(|| note.headings.first().map(|h| h.text.clone()))
+        .unwrap_or_else(|| note.name.clone());
+
+    let frontmatter_json = serde_json::to_string(&note.frontmatter)
+        .map_err(|e| VaultError::Store(format!("serialize frontmatter failed: {e}")))?;
+    let tags = note.tags.iter().cloned().collect::<Vec<_>>().join(" ");
+    let links = serde_json::to_string(&note.links)
+        .map_err(|e| VaultError::Store(format!("serialize links failed: {e}")))?;
+    let tasks = serde_json::to_string(&note.tasks)
+        .map_err(|e| VaultError::Store(format!("serialize tasks failed: {e}")))?;
+
+    Ok(PreparedMdUpdate::Full(StoredNoteRow {
+        path: note.path,
+        mtime_ns: entry.mtime_ns,
+        size_bytes: entry.size_bytes,
+        sha256,
+        title,
+        frontmatter_json,
+        tags,
+        links,
+        tasks,
+        body: note.content,
+    }))
+}
+
+fn prepare_md_updates(
+    entries: &[&DiskFileEntry],
+    known_notes: &HashMap<String, CachedFileMeta>,
+) -> Result<Vec<PreparedMdUpdate>, VaultError> {
+    let worker_count = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .min(16);
+
+    if entries.len() < 64 || worker_count <= 1 {
+        let mut out = Vec::with_capacity(entries.len());
+        for entry in entries {
+            let existing_sha = known_notes.get(&entry.rel_path).map(|m| m.sha256.as_str());
+            out.push(prepare_single_md(entry, existing_sha)?);
+        }
+        return Ok(out);
+    }
+
+    let chunk_size = entries.len().div_ceil(worker_count);
+    let mut results: Vec<Result<Vec<PreparedMdUpdate>, VaultError>> =
+        Vec::with_capacity(worker_count);
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for chunk in entries.chunks(chunk_size) {
+            handles.push(
+                scope.spawn(move || -> Result<Vec<PreparedMdUpdate>, VaultError> {
+                    let mut local = Vec::with_capacity(chunk.len());
+                    for entry in chunk {
+                        let existing_sha =
+                            known_notes.get(&entry.rel_path).map(|m| m.sha256.as_str());
+                        local.push(prepare_single_md(entry, existing_sha)?);
+                    }
+                    Ok(local)
+                }),
+            );
+        }
+        for handle in handles {
+            match handle.join() {
+                Ok(res) => results.push(res),
+                Err(_) => results.push(Err(VaultError::Store(
+                    "store prepare worker thread panicked".into(),
+                ))),
+            }
+        }
+    });
+
+    let mut merged = Vec::with_capacity(entries.len());
+    for res in results {
+        merged.extend(res?);
+    }
+    Ok(merged)
+}
+
+fn prepare_canvas_updates(
+    entries: &[&DiskFileEntry],
+    known_canvases: &HashMap<String, CachedFileMeta>,
+) -> Result<Vec<PreparedCanvasUpdate>, VaultError> {
+    let mut out = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let content = fs::read_to_string(&entry.abs_path).map_err(|source| VaultError::Io {
+            path: entry.abs_path.clone(),
+            source,
+        })?;
+        let sha256 = sha256_hex(content.as_bytes());
+        if known_canvases
+            .get(&entry.rel_path)
+            .is_some_and(|m| m.sha256 == sha256)
+        {
+            out.push(PreparedCanvasUpdate::TouchOnly {
+                path: entry.rel_path.clone(),
+                mtime_ns: entry.mtime_ns,
+                size_bytes: entry.size_bytes,
+                sha256,
+            });
+        } else {
+            out.push(PreparedCanvasUpdate::Full {
+                path: entry.rel_path.clone(),
+                mtime_ns: entry.mtime_ns,
+                size_bytes: entry.size_bytes,
+                sha256,
+                canvas_json: content,
+            });
+        }
+    }
+    Ok(out)
+}
+
+fn file_mtime_ns(meta: &fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos().min(i64::MAX as u128) as i64)
+        .unwrap_or(0)
+}
+
+fn is_markdown_path(path: &str) -> bool {
+    path.len() >= 3
+        && path
+            .get(path.len() - 3..)
+            .is_some_and(|ext| ext.eq_ignore_ascii_case(".md"))
+}
+
+/// Convert arbitrary user text into a safe FTS5 query by double-quoting each token.
+pub fn sanitize_fts_query(raw: &str) -> String {
+    raw.split_whitespace()
+        .filter_map(|tok| {
+            let cleaned: String = tok.chars().filter(|&c| c != '"').collect();
+            if cleaned.is_empty() {
+                None
+            } else {
+                Some(format!("\"{cleaned}\""))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Pure-Rust, zero-`unsafe` FIPS 180-4 SHA-256 returning lowercase 64-char hex digest.
+pub fn sha256_hex(data: &[u8]) -> String {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
+    ];
+
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let pad_len = {
+        let rem = (data.len() + 9) % 64;
+        if rem == 0 {
+            0
+        } else {
+            64 - rem
+        }
+    };
+    let mut padded = Vec::with_capacity(data.len() + 9 + pad_len);
+    padded.extend_from_slice(data);
+    padded.push(0x80);
+    padded.resize(padded.len() + pad_len, 0);
+    padded.extend_from_slice(&bit_len.to_be_bytes());
+
+    let mut w = [0u32; 64];
+    for chunk in padded.as_chunks::<64>().0 {
+        for (i, word) in w.iter_mut().take(16).enumerate() {
+            let off = i * 4;
+            let b0 = chunk.get(off).copied().unwrap_or(0);
+            let b1 = chunk.get(off + 1).copied().unwrap_or(0);
+            let b2 = chunk.get(off + 2).copied().unwrap_or(0);
+            let b3 = chunk.get(off + 3).copied().unwrap_or(0);
+            *word = u32::from_be_bytes([b0, b1, b2, b3]);
+        }
+        for i in 16..64 {
+            let w15 = w.get(i - 15).copied().unwrap_or(0);
+            let w2 = w.get(i - 2).copied().unwrap_or(0);
+            let w16 = w.get(i - 16).copied().unwrap_or(0);
+            let w7 = w.get(i - 7).copied().unwrap_or(0);
+            let s0 = w15.rotate_right(7) ^ w15.rotate_right(18) ^ (w15 >> 3);
+            let s1 = w2.rotate_right(17) ^ w2.rotate_right(19) ^ (w2 >> 10);
+            if let Some(slot) = w.get_mut(i) {
+                *slot = w16.wrapping_add(s0).wrapping_add(w7).wrapping_add(s1);
+            }
+        }
+
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let ki = K.get(i).copied().unwrap_or(0);
+            let wi = w.get(i).copied().unwrap_or(0);
+            let temp1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(ki)
+                .wrapping_add(wi);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let temp2 = s0.wrapping_add(maj);
+
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(temp1);
+            d = c;
+            c = b;
+            b = a;
+            a = temp1.wrapping_add(temp2);
+        }
+
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+        h[5] = h[5].wrapping_add(f);
+        h[6] = h[6].wrapping_add(g);
+        h[7] = h[7].wrapping_add(hh);
+    }
+
+    let mut hex = String::with_capacity(64);
+    for word in h {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{word:08x}");
+    }
+    hex
+}

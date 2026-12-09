@@ -1,0 +1,20 @@
+{
+  "files": {
+    "Overview.md": "Embed board: ![[Roadmap.canvas]] and link [[Roadmap.canvas|Board]].\n",
+    "Milestone.md": "# Q4\nMilestone details.\n",
+    "Roadmap.canvas": "{\n  \"nodes\": [\n    { \"id\": \"t1\", \"type\": \"text\", \"x\": 0, \"y\": 0, \"width\": 260, \"height\": 120, \"text\": \"Primary goal: [[Milestone#Q4]] and ![[Milestone]]\" }\n  ],\n  \"edges\": []\n}"
+  },
+  "expected_notes": 2,
+  "expected_canvases": 1,
+  "expected_resolved_links": 1,
+  "expected_resolved_embeds": 1,
+  "expected_orphans": [],
+  "expected_backlinks": {
+    "Roadmap.canvas": ["Overview.md"],
+    "Milestone.md": ["Roadmap.canvas"]
+  },
+  "expected_outgoing": {
+    "Overview.md": ["Roadmap.canvas"],
+    "Roadmap.canvas": ["Milestone.md"]
+  }
+}

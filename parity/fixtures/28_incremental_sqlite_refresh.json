@@ -1,0 +1,38 @@
+{
+  "files": {
+    "A.md": "# Alpha\nInitial alpha content.\n",
+    "B.md": "# Beta\nUnchanged beta content.\n",
+    "C.md": "# Gamma\nInitial gamma content.\n",
+    "RemoveMe.md": "# Ephemeral\nTemporary obsolete_token_xyz.\n"
+  },
+  "expected_notes": 4,
+  "incremental_store_checks": {
+    "modify": {
+      "A.md": "# Alpha\nUpdated alpha with fresh_needle_one.\n",
+      "C.md": "# Gamma\nUpdated gamma with fresh_needle_two.\n"
+    },
+    "add": {
+      "D.md": "# Delta\nBrand new delta note with fresh_needle_three.\n"
+    },
+    "delete": ["RemoveMe.md"],
+    "expected_added_or_updated": 3,
+    "expected_unchanged_skipped": 1,
+    "expected_deleted": 1,
+    "post_fts_checks": [
+      {
+        "query": "obsolete_token_xyz",
+        "expected_count": 0
+      },
+      {
+        "query": "fresh_needle_one",
+        "expected_top_path": "A.md",
+        "expected_count": 1
+      },
+      {
+        "query": "fresh_needle_three",
+        "expected_top_path": "D.md",
+        "expected_count": 1
+      }
+    ]
+  }
+}

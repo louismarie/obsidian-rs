@@ -3,8 +3,9 @@
 > **Independent clean-room Rust reimplementation targeting compatibility with Obsidian (Electron / Markdown Vault Format).**
 > Not affiliated with or endorsed by the upstream project or trademark holders.
 
-Native Rust Markdown vault indexer, full-text search & Dataview query engine, and link-graph core compatible with Obsidian vaults.
-**Why:** Obsidian runs on Electron and degrades in RAM usage, startup time, graph rendering, and search on vaults with 10,000+ notes. `obsidian-rs` indexes **10,000 notes in ~181–197 ms (~51,000–55,000 notes/sec)** in pure, `#![forbid(unsafe_code)]` Rust.
+Native Rust Markdown vault engine, persistent incremental SQLite FTS5 search, JSON Canvas 1.0 parser, vault-wide link refactoring (`rename`), Dataview query engine (`GROUP BY`, `FLATTEN`, `contains()`, `date()`), OFM-to-HTML renderer, and local interactive web app server (`serve`) compatible with Obsidian vaults.
+
+**Why:** Obsidian runs on Electron and degrades in RAM usage, startup time, graph rendering, and search on vaults with 10,000–50,000+ notes. `obsidian-rs` indexes **10,000 notes in 127.5 ms (78,434 notes/sec)** and **50,000 notes in 701–960 ms (52,077–71,288 notes/sec)** with **sub-millisecond FTS5 BM25 search (`p50 = 0.33 ms`)** and **464 MB peak RSS at 50k notes** in pure, `#![forbid(unsafe_code)]` Rust.
 
 ---
 
@@ -27,15 +28,16 @@ Clone and work on https://github.com/louismarie/obsidian-rs.
 
 ---
 
-## Measured 10,000-Note Scale Benchmark
+## Measured 50,000-Note & 10,000-Note Scale Benchmarks
 
 Measured with `./scripts/bench.sh` (`cargo build --release`, 8-thread Linux x86_64):
 
-| Workload | Notes | Vault Size | Latency | Throughput | Graph & Metadata |
-|---|---:|---:|---:|---:|---|
-| `obsidian-rs bench-vault --notes 10000` (on-disk parallel scan + full OFM parse + link graph) | 10,000 | 3.20 MB | **196.63 ms** | **50,857 notes/sec** | 20,000 resolved links, 21 tags, 20,000 tasks |
-| `obsidian_rs-parity bench --notes 10000` (on-disk scale benchmark) | 10,000 | 3.20 MB | **181.39 ms** | **55,130 notes/sec** | 20,000 resolved links, backlinks, orphans & cycles |
-| `obsidian_rs-parity verify --strict` (16 fixtures incl. 2,000-note scale gate, 10-run average) | 2,000+ | — | **35.56 ms/run** | **16/16 (100.0%)** | Full OFM + search + Dataview + graph invariants |
+| Workload | Notes | Vault Size | Cold Index | SQLite FTS5 Build | Incremental 10-File Update | FTS5 BM25 p50 | Peak RSS |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `obsidian-rs bench-vault --notes 10000` | 10,000 | 3.20 MB | **127.50 ms** (78,434 notes/sec) | **1,135 ms** | **9.00 ms** | **3.04 ms** | **102.6 MB** |
+| `obsidian-rs bench-vault --notes 50000` | 50,000 | 16.06 MB | **960.11 ms** (52,077 notes/sec) | **4,329 ms** | **23.17 ms** | **6.68 ms** | **469.5 MB** |
+| `obsidian_rs-parity bench --notes 50000` | 50,000 | 16.06 MB | **701.38 ms** (71,288 notes/sec) | **5,578 ms** | **34.98 ms** watch / **86.57 ms** full scan (49,990 skipped) | **0.33 ms** | **464.2 MB** |
+| `obsidian_rs-parity verify --strict` (32 fixtures incl. 5,000-note FTS5 gate) | 7,000+ | — | **1,200 ms/run** | — | **32/32 (100.0%)** | — | — |
 
 ---
 
@@ -45,63 +47,92 @@ Measured with `./scripts/bench.sh` (`cargo build --release`, 8-thread Linux x86_
 # Build release binary
 cargo build --release -p obsidian_rs-cli
 
-# Index a vault directory (summary stats, unresolved links, orphans, cycles, latency)
-obsidian-rs index /path/to/vault [--json]
+# Launch the local interactive Obsidian-style Web App + JSON API server (with live FTS5 watcher)
+obsidian-rs serve /path/to/vault --port 4040
 
-# Search with Obsidian search syntax (tag:, path:, file:, line:(), "phrase", OR, -exclude)
+# Safely rename a note and refactor EVERY wikilink, embed, Markdown link, and .canvas node across the vault
+obsidian-rs rename /path/to/vault Projects/Old.md Archive/New.md --dry-run
+obsidian-rs rename /path/to/vault Projects/Old.md Archive/New.md
+
+# Index a vault directory (optional --cache refreshes .obsidian-rs-index.db SQLite FTS5 cache)
+obsidian-rs index /path/to/vault [--cache] [--json]
+
+# Instant BM25 ranked SQLite FTS5 full-text search
+obsidian-rs search /path/to/vault 'sqlite fts5' --fts
+
+# Structured Obsidian search syntax (tag:, path:, file:, line:(), "phrase", OR, -exclude)
 obsidian-rs search /path/to/vault 'tag:#rust path:"Projects/" line:(async runtime) -archived'
 
-# Run Dataview queries (TABLE / LIST / TASK with FROM / WHERE / SORT / LIMIT)
-obsidian-rs query /path/to/vault 'TABLE status, priority FROM #work OR "Projects" WHERE status = "active" AND priority <= 2 SORT priority ASC LIMIT 50'
+# Run Dataview queries (TABLE / LIST / TASK with FROM / WHERE / FLATTEN / GROUP BY / SORT / LIMIT)
+obsidian-rs query /path/to/vault 'TABLE length(rows) AS notes, sum(rows.effort) AS total FROM "Projects" FLATTEN tags AS tag GROUP BY tag SORT notes DESC'
 
-# Export resolved link graph as Graphviz DOT or JSON adjacency structure
+# Export resolved link graph (including .canvas backlinks) as Graphviz DOT or JSON
 obsidian-rs graph /path/to/vault --dot
 
-# Generate a temporary 10,000-note synthetic vault and benchmark indexing speed
-obsidian-rs bench-vault --notes 10000
+# Benchmark cold indexing, SQLite FTS5 build, incremental 10-file updates, BM25 p50, and peak RSS on 50,000 notes
+obsidian-rs bench-vault --notes 50000
 ```
+
+---
+
+## Local Web App & JSON API (`obsidian-rs serve`)
+
+`obsidian-rs serve <vault> --port 4040` boots a zero-dependency pure-Rust HTTP server with a live incremental SQLite FTS5 watcher:
+
+- **Embedded Obsidian-style Web UI (`GET /`)**: Dark/Light theme toggle, collapsible folder & `.canvas` sidebar, instant `Ctrl+K` BM25 FTS5 search with `<mark>` snippets, rendered OFM view (headings with anchors, foldable callouts, clickable wikilinks, embeds, checkboxes, GFM tables, `$...$`/`$$...$$` math, and live inline ` ```dataview ` tables), right-hand backlinks/outline panel, interactive Force-Directed Graph View, interactive JSON Canvas viewer, live Dataview playground, and Safe Vault-Wide Rename modal.
+- **JSON API Endpoints**:
+  - `GET /api/notes` — all notes, `.canvas` boards, and vault statistics
+  - `GET /api/note/<path>` — rendered OFM HTML, raw Markdown, frontmatter, tags, headings, links, embeds, tasks, backlinks (including `.canvas` backlinks), and outgoing links
+  - `GET /api/search?q=...` — instant BM25 ranked FTS5 search (or structured Obsidian search when operators like `tag:`/`path:`/`line:` are used)
+  - `GET /api/graph` — nodes (notes + canvases), directed edges, orphans, dead links, and cycles
+  - `POST /api/dataview` — live Dataview execution returning structured JSON, Markdown, and HTML
+  - `POST /api/rename` — live vault-wide link refactoring (`--dry-run` supported) with immediate FTS5 & graph refresh
+  - `POST /api/refresh` / `GET /api/health` — manual incremental refresh & health status
 
 ---
 
 ## Parity & Stability Verification Harness
 
-Every feature in this repository is gated by a **differential parity harness** (`crates/obsidian_rs-parity`) and **property-based stability tests** (`proptest`):
+Every feature in this repository is gated by a **differential parity harness** (`crates/obsidian_rs-parity`), **live HTTP & SQLite integration tests**, and **property-based stability tests** (`proptest`):
 
-- **Oracle:** Vault specification & golden graph oracle verifying YAML frontmatter, wikilinks, embeds, aliases, block IDs, nested tags, callouts, footnotes, backlink graph, orphan/cycle detection, Obsidian search, and Dataview queries across 2,000–10,000+ note vaults.
 - **Modes:**
-  - `cargo run -p obsidian_rs-parity -- verify` — runs the Rust engine against all 16 recorded fixtures & invariants, regenerates `PARITY.md` and `parity/parity-report.json`.
-  - `cargo run -p obsidian_rs-parity -- verify --live-oracle` — runs differential verification with live-oracle flag recorded.
-  - `./scripts/verify-parity.sh` — full local & CI quality gate (`fmt`, `clippy -D warnings`, 33 unit + `proptest` tests, 16-fixture parity harness, release CLI build).
-  - `./scripts/bench.sh` — reproducible 10,000-note disk indexing & parity latency benchmark.
+  - `cargo run -p obsidian_rs-parity -- verify --strict` — runs all **32 recorded fixtures & invariants** (OFM, YAML, graph, search, Dataview `GROUP BY`/`FLATTEN`/`date()`, JSON Canvas 1.0, safe rename, OFM-to-HTML rendering, SQLite FTS5 BM25, incremental refresh, live HTTP server API, and 5,000-note scale gate), regenerating `PARITY.md` and `parity/parity-report.json`.
+  - `./scripts/verify-parity.sh` — full local & CI quality gate (`fmt`, `clippy -D warnings`, 43 unit + integration + `proptest` tests, 32-fixture parity harness, release CLI build).
+  - `./scripts/bench.sh` — reproducible 50,000-note cold index, SQLite FTS5, incremental refresh, BM25 p50, and peak RSS benchmark.
 
 ### Parity Matrix Targets
 
 - [x] Obsidian Flavored Markdown parsing: `[[Note]]`, `[[Folder/Note]]`, `[[Note|Alias]]`, `[[Note#Heading]]`, `[[Note#Heading|Alias]]`, `[[Note#^block-id]]`, Markdown links, embeds `![[Embed]]`, callouts `> [!note]` (including foldable `-`/`+`), footnotes, H1–H6 outline, block IDs, tasks (`[ ]`, `[x]`, `[/]`, `[-]`), inline fields (`[key:: val]`, `key:: val`)
 - [x] YAML frontmatter properties (`tags`, `aliases`, `cssclasses`, scalars, dates, inline & multiline lists, nested maps) + inline `#nested/tags` (strictly ignoring fenced code blocks, inline code spans, URLs, and hex colors)
-- [x] Shortest-path / relative / suffix / exact link resolution + case-insensitive & alias matching + unresolved dead-link tracking
-- [x] Bidirectional backlinks graph (`A -> B` iff `B.backlinks` contains `A`), orphan detection, cycle detection, and Graphviz DOT / JSON export
-- [x] Full-text search (`tag:`, `path:`, `file:`, `line:`, `"exact phrase"`, `-exclude`, `OR`) & Dataview-compatible query engine (`TABLE`/`LIST`/`TASK` with `FROM`/`WHERE`/`SORT`/`LIMIT`)
-- [x] Scale benchmark gate: index 10,000 Markdown notes in < 200 ms (**181–197 ms measured**)
+- [x] Persistent incremental SQLite FTS5 vault cache (`.obsidian-rs-index.db`) tracking `(path, mtime, size, sha256, title, frontmatter_json, tags, links, tasks, body)` with skip-unchanged refresh and BM25 ranked full-text search
+- [x] Full JSON Canvas 1.0 (`.canvas`) parser, validator (`text`/`file`/`link`/`group` nodes + directed `edges`), and bidirectional `.canvas` backlinks graph integration
+- [x] Safe vault-wide note rename & link refactoring (`obsidian-rs rename <vault> <old.md> <new.md> [--dry-run]`) updating wikilinks, aliases, headings, block IDs, embeds, Markdown links, relative links, and `.canvas` nodes while strictly ignoring code blocks
+- [x] OFM-to-HTML renderer with heading anchors, foldable callouts, clickable wikilinks, embeds, checkboxes, GFM tables, code fences, `$...$`/`$$...$$` math delimiters, XSS escaping, and live inline ` ```dataview ` execution
+- [x] Pure-Rust local interactive Web App & JSON API server (`obsidian-rs serve <vault> --port 4040`) with live incremental filesystem watcher
+- [x] Dataview-compatible query engine (`TABLE`/`LIST`/`TASK` with `FROM`/`WHERE`/`FLATTEN`/`GROUP BY`/`SORT`/`LIMIT`, `contains()`, `date()`, `sum()`, `min()`, `max()`, `avg()`, `choice()`)
+- [x] 50,000-note scale benchmark: cold index in **701–960 ms**, FTS5 BM25 **p50 = 0.33 ms**, peak RSS **464 MB**
 
-See [PARITY.md](./PARITY.md) for the live auto-generated scoreboard (`16/16` — `100.0%`).
+See [PARITY.md](./PARITY.md) for the live auto-generated scoreboard (`32/32` — `100.0%`).
 
 ## Workspace Layout
 
 ```text
 obsidian-rs/
 ├── crates/
-│   ├── obsidian_rs-core/     # Pure Rust OFM parser, YAML, graph, search, Dataview, parallel FS loader + proptest
-│   ├── obsidian_rs-cli/      # Drop-in CLI binary (`obsidian-rs`: index, search, query, graph, bench-vault)
-│   └── obsidian_rs-parity/   # Differential oracle runner, normalizers, PARITY.md generator, 10k bench
+│   ├── obsidian_rs-core/     # OFM parser, YAML, graph, search, Dataview, JSON Canvas, SQLite FTS5 store, rename, HTML renderer, HTTP server + embedded UI
+│   ├── obsidian_rs-cli/      # Drop-in CLI binary (`obsidian-rs`: serve, rename, index, search, query, graph, bench-vault)
+│   └── obsidian_rs-parity/   # 32-fixture differential oracle runner, PARITY.md generator, 50k scale benchmark
 ├── parity/
-│   ├── manifest.json          # Fixture registry (16 cases incl. 2,000-note scale gate)
+│   ├── manifest.json          # Fixture registry (32 cases incl. 5,000-note FTS5 scale gate)
 │   └── fixtures/              # Real vault inputs & golden oracle expectations
 ├── scripts/
 │   ├── verify-parity.sh       # Complete verification gate (used by CI & agents)
-│   └── bench.sh               # 10,000-note disk & parity performance benchmark
+│   └── bench.sh               # 50,000-note cold index, FTS5, incremental refresh & RSS benchmark
 ├── AGENTS.md                  # Rules & workflow for AI coding agents
-├── PARITY.md                  # Auto-generated parity scoreboard
-└── .github/workflows/ci.yml   # Automated CI gate
+├── PARITY.md                  # Auto-generated parity scoreboard (32/32)
+└── .github/workflows/
+    ├── ci.yml                 # Automated CI & parity gate on ubuntu-latest
+    └── release.yml            # Cross-platform tagged release workflow (Linux / macOS / Windows)
 ```
 
 ## Quickstart

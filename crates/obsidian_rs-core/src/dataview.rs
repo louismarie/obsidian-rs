@@ -83,12 +83,22 @@ impl DataviewResult {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum QueryClause {
+    Where(Expr),
+    Flatten { expr: Expr, alias: String },
+    GroupBy { expr: Expr, alias: String },
+    Sort(Vec<SortKey>),
+    Limit(usize),
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct DataviewQuery {
     pub mode: QueryMode,
     pub from: Option<SourceExpr>,
     pub where_clause: Option<Expr>,
     pub sort: Vec<SortKey>,
     pub limit: Option<usize>,
+    pub clauses: Vec<QueryClause>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -206,13 +216,67 @@ pub fn execute_dataview(
     eval_dataview_query(notes, graph, &query)
 }
 
+#[derive(Clone)]
+struct PipelineRow<'a> {
+    note: Option<&'a Note>,
+    task: Option<&'a Task>,
+    bindings: BTreeMap<String, YamlValue>,
+    group_key: Option<YamlValue>,
+    group_rows: Vec<PipelineRow<'a>>,
+}
+
+impl<'a> PipelineRow<'a> {
+    fn from_note(note: &'a Note) -> Self {
+        Self {
+            note: Some(note),
+            task: None,
+            bindings: BTreeMap::new(),
+            group_key: None,
+            group_rows: Vec::new(),
+        }
+    }
+
+    fn from_task(note: &'a Note, task: &'a Task) -> Self {
+        Self {
+            note: Some(note),
+            task: Some(task),
+            bindings: BTreeMap::new(),
+            group_key: None,
+            group_rows: Vec::new(),
+        }
+    }
+
+    fn id_value(&self) -> YamlValue {
+        if let Some(key) = &self.group_key {
+            return key.clone();
+        }
+        if let Some(note) = self.note {
+            return YamlValue::String(note.path.clone());
+        }
+        YamlValue::Null
+    }
+
+    fn tiebreak_key(&self) -> (String, usize) {
+        if let Some(task) = self.task {
+            return (task.path.clone(), task.line);
+        }
+        if let Some(note) = self.note {
+            return (note.path.clone(), 0);
+        }
+        if let Some(key) = &self.group_key {
+            return (key.display_string(), 0);
+        }
+        (String::new(), 0)
+    }
+}
+
 pub fn eval_dataview_query(
     notes: &BTreeMap<String, Note>,
     graph: &VaultGraph,
     query: &DataviewQuery,
 ) -> Result<DataviewResult, VaultError> {
     // 1. Filter notes by FROM
-    let mut matching_notes: Vec<&Note> = notes
+    let matching_notes: Vec<&Note> = notes
         .values()
         .filter(|note| match &query.from {
             Some(src) => eval_source(src, note, notes, graph),
@@ -220,80 +284,170 @@ pub fn eval_dataview_query(
         })
         .collect();
 
-    match &query.mode {
+    // 2. Seed initial pipeline rows
+    let mut rows: Vec<PipelineRow<'_>> = match &query.mode {
         QueryMode::Task => {
-            let mut tasks: Vec<(&Note, &Task)> = Vec::new();
+            let mut task_rows = Vec::new();
             for note in matching_notes {
                 for task in &note.tasks {
-                    let ctx = EvalContext::Task { note, task, graph };
-                    let keep = match &query.where_clause {
-                        Some(w) => is_truthy(&eval_expr(w, &ctx)),
-                        None => true,
-                    };
-                    if keep {
-                        tasks.push((note, task));
+                    task_rows.push(PipelineRow::from_task(note, task));
+                }
+            }
+            task_rows
+        }
+        QueryMode::List { .. } | QueryMode::Table { .. } => matching_notes
+            .into_iter()
+            .map(PipelineRow::from_note)
+            .collect(),
+    };
+
+    // Collect TABLE column aliases so `SORT total DESC` can reference `AS total` cleanly
+    let mut column_aliases: BTreeMap<String, &Expr> = BTreeMap::new();
+    if let QueryMode::Table { columns, .. } = &query.mode {
+        for col in columns {
+            // Only register aliases whose expression isn't a direct self-reference to the same field name
+            let is_self =
+                matches!(&col.expr, Expr::Field(f) if f.eq_ignore_ascii_case(&col.header));
+            if !is_self {
+                column_aliases.insert(col.header.to_lowercase(), &col.expr);
+            }
+        }
+    }
+
+    // 3. Execute clauses in pipeline order (WHERE / FLATTEN / GROUP BY / SORT / LIMIT)
+    let mut grouped_header: Option<String> = None;
+    for clause in &query.clauses {
+        match clause {
+            QueryClause::Where(cond) => {
+                rows.retain(|row| {
+                    is_truthy(&eval_expr(
+                        cond,
+                        &EvalContext {
+                            row,
+                            graph,
+                            aliases: &column_aliases,
+                            alias_depth: 0,
+                        },
+                    ))
+                });
+            }
+            QueryClause::Flatten { expr, alias } => {
+                let mut expanded = Vec::with_capacity(rows.len());
+                for row in rows {
+                    let val = eval_expr(
+                        expr,
+                        &EvalContext {
+                            row: &row,
+                            graph,
+                            aliases: &column_aliases,
+                            alias_depth: 0,
+                        },
+                    );
+                    match val {
+                        YamlValue::List(items) => {
+                            for item in items {
+                                let mut cloned = row.clone();
+                                cloned.bindings.insert(alias.clone(), item);
+                                expanded.push(cloned);
+                            }
+                        }
+                        other => {
+                            let mut cloned = row.clone();
+                            cloned.bindings.insert(alias.clone(), other);
+                            expanded.push(cloned);
+                        }
+                    }
+                }
+                rows = expanded;
+            }
+            QueryClause::GroupBy { expr, alias } => {
+                grouped_header = Some(alias.clone());
+                let mut groups: Vec<(YamlValue, Vec<PipelineRow<'_>>)> = Vec::new();
+                for row in rows {
+                    let key_val = eval_expr(
+                        expr,
+                        &EvalContext {
+                            row: &row,
+                            graph,
+                            aliases: &column_aliases,
+                            alias_depth: 0,
+                        },
+                    );
+                    if let Some((_, bucket)) =
+                        groups.iter_mut().find(|(k, _)| values_equal(k, &key_val))
+                    {
+                        bucket.push(row);
+                    } else {
+                        groups.push((key_val, vec![row]));
+                    }
+                }
+                // Deterministic default sort by group key ascending
+                groups.sort_by(|(ka, _), (kb, _)| compare_values(ka, kb));
+
+                rows = groups
+                    .into_iter()
+                    .map(|(key_val, member_rows)| {
+                        let mut bindings = BTreeMap::new();
+                        bindings.insert("key".to_string(), key_val.clone());
+                        bindings.insert(alias.clone(), key_val.clone());
+                        PipelineRow {
+                            note: None,
+                            task: None,
+                            bindings,
+                            group_key: Some(key_val),
+                            group_rows: member_rows,
+                        }
+                    })
+                    .collect();
+            }
+            QueryClause::Sort(sort_keys) => {
+                sort_pipeline_rows(&mut rows, sort_keys, graph, &column_aliases);
+            }
+            QueryClause::Limit(limit) => {
+                rows.truncate(*limit);
+            }
+        }
+    }
+
+    // 4. Project output according to query mode
+    match &query.mode {
+        QueryMode::Task => {
+            let mut tasks = Vec::new();
+            for row in rows {
+                if let Some(t) = row.task {
+                    tasks.push(t.clone());
+                } else if !row.group_rows.is_empty() {
+                    for member in row.group_rows {
+                        if let Some(t) = member.task {
+                            tasks.push(t.clone());
+                        }
                     }
                 }
             }
-
-            if !query.sort.is_empty() {
-                tasks.sort_by(|(na, ta), (nb, tb)| {
-                    let ca = EvalContext::Task {
-                        note: na,
-                        task: ta,
-                        graph,
-                    };
-                    let cb = EvalContext::Task {
-                        note: nb,
-                        task: tb,
-                        graph,
-                    };
-                    for key in &query.sort {
-                        let va = eval_expr(&key.expr, &ca);
-                        let vb = eval_expr(&key.expr, &cb);
-                        let ord = compare_values(&va, &vb);
-                        let ord = if key.descending { ord.reverse() } else { ord };
-                        if ord != Ordering::Equal {
-                            return ord;
-                        }
-                    }
-                    ta.path.cmp(&tb.path).then_with(|| ta.line.cmp(&tb.line))
-                });
-            }
-
-            if let Some(limit) = query.limit {
-                tasks.truncate(limit);
-            }
-
-            Ok(DataviewResult::Task {
-                tasks: tasks.into_iter().map(|(_, t)| t.clone()).collect(),
-            })
+            Ok(DataviewResult::Task { tasks })
         }
 
         QueryMode::List { expr } => {
-            matching_notes.retain(|note| match &query.where_clause {
-                Some(w) => is_truthy(&eval_expr(w, &EvalContext::Note { note, graph })),
-                None => true,
-            });
-
-            sort_notes(&mut matching_notes, &query.sort, graph);
-            if let Some(limit) = query.limit {
-                matching_notes.truncate(limit);
-            }
-
-            let items = matching_notes
-                .into_iter()
-                .map(|note| {
-                    let value = expr
-                        .as_ref()
-                        .map(|e| eval_expr(e, &EvalContext::Note { note, graph }));
+            let items = rows
+                .iter()
+                .map(|row| {
+                    let value = expr.as_ref().map(|e| {
+                        eval_expr(
+                            e,
+                            &EvalContext {
+                                row,
+                                graph,
+                                aliases: &column_aliases,
+                                alias_depth: 0,
+                            },
+                        )
+                    });
                     DataviewListItem {
-                        file: note.path.clone(),
+                        file: row.id_value().display_string(),
                         value,
                     }
                 })
                 .collect();
-
             Ok(DataviewResult::List { items })
         }
 
@@ -301,49 +455,62 @@ pub fn eval_dataview_query(
             without_id,
             columns,
         } => {
-            matching_notes.retain(|note| match &query.where_clause {
-                Some(w) => is_truthy(&eval_expr(w, &EvalContext::Note { note, graph })),
-                None => true,
-            });
-
-            sort_notes(&mut matching_notes, &query.sort, graph);
-            if let Some(limit) = query.limit {
-                matching_notes.truncate(limit);
-            }
-
             let mut headers = Vec::new();
             if !without_id {
-                headers.push("File".to_string());
+                headers.push(grouped_header.unwrap_or_else(|| "File".to_string()));
             }
             for col in columns {
                 headers.push(col.header.clone());
             }
 
-            let mut rows = Vec::with_capacity(matching_notes.len());
-            for note in matching_notes {
-                let ctx = EvalContext::Note { note, graph };
-                let mut row = Vec::with_capacity(headers.len());
+            let mut out_rows = Vec::with_capacity(rows.len());
+            for row in &rows {
+                let ctx = EvalContext {
+                    row,
+                    graph,
+                    aliases: &column_aliases,
+                    alias_depth: 0,
+                };
+                let mut out_row = Vec::with_capacity(headers.len());
                 if !without_id {
-                    row.push(YamlValue::String(note.path.clone()));
+                    out_row.push(row.id_value());
                 }
                 for col in columns {
-                    row.push(eval_expr(&col.expr, &ctx));
+                    out_row.push(eval_expr(&col.expr, &ctx));
                 }
-                rows.push(row);
+                out_rows.push(out_row);
             }
 
-            Ok(DataviewResult::Table { headers, rows })
+            Ok(DataviewResult::Table {
+                headers,
+                rows: out_rows,
+            })
         }
     }
 }
 
-fn sort_notes(notes: &mut Vec<&Note>, sort_keys: &[SortKey], graph: &VaultGraph) {
+fn sort_pipeline_rows(
+    rows: &mut [PipelineRow<'_>],
+    sort_keys: &[SortKey],
+    graph: &VaultGraph,
+    aliases: &BTreeMap<String, &Expr>,
+) {
     if sort_keys.is_empty() {
         return;
     }
-    notes.sort_by(|a, b| {
-        let ca = EvalContext::Note { note: a, graph };
-        let cb = EvalContext::Note { note: b, graph };
+    rows.sort_by(|a, b| {
+        let ca = EvalContext {
+            row: a,
+            graph,
+            aliases,
+            alias_depth: 0,
+        };
+        let cb = EvalContext {
+            row: b,
+            graph,
+            aliases,
+            alias_depth: 0,
+        };
         for key in sort_keys {
             let va = eval_expr(&key.expr, &ca);
             let vb = eval_expr(&key.expr, &cb);
@@ -353,7 +520,7 @@ fn sort_notes(notes: &mut Vec<&Note>, sort_keys: &[SortKey], graph: &VaultGraph)
                 return ord;
             }
         }
-        a.path.cmp(&b.path)
+        a.tiebreak_key().cmp(&b.tiebreak_key())
     });
 }
 
@@ -416,16 +583,11 @@ fn resolve_source_note_path(target: &str, notes: &BTreeMap<String, Note>) -> Opt
     None
 }
 
-enum EvalContext<'a> {
-    Note {
-        note: &'a Note,
-        graph: &'a VaultGraph,
-    },
-    Task {
-        note: &'a Note,
-        task: &'a Task,
-        graph: &'a VaultGraph,
-    },
+struct EvalContext<'a> {
+    row: &'a PipelineRow<'a>,
+    graph: &'a VaultGraph,
+    aliases: &'a BTreeMap<String, &'a Expr>,
+    alias_depth: usize,
 }
 
 fn eval_expr(expr: &Expr, ctx: &EvalContext<'_>) -> YamlValue {
@@ -486,35 +648,98 @@ fn eval_expr(expr: &Expr, ctx: &EvalContext<'_>) -> YamlValue {
 
 fn resolve_field(name: &str, ctx: &EvalContext<'_>) -> YamlValue {
     let lower = name.to_lowercase();
-    let (note, graph) = match ctx {
-        EvalContext::Note { note, graph } => (*note, *graph),
-        EvalContext::Task { note, task, graph } => {
-            // Task-specific fields take priority in TASK queries
-            match lower.as_str() {
-                "completed" | "checked" => return YamlValue::Bool(task.completed),
-                "text" => return YamlValue::String(task.text.clone()),
-                "status" => return YamlValue::String(task.status_char.to_string()),
-                "line" => return YamlValue::Int(task.line as i64),
-                "path" => return YamlValue::String(task.path.clone()),
-                "tags" => {
-                    return YamlValue::List(
-                        task.tags
-                            .iter()
-                            .map(|t| YamlValue::String(t.clone()))
-                            .collect(),
-                    );
-                }
-                _ => {
-                    if let Some(v) = crate::parser::lookup_map_path(&task.inline_fields, name) {
-                        return v.clone();
-                    }
+    let row = ctx.row;
+    let graph = ctx.graph;
+
+    // 1. Check `rows` / `rows.<field>` for GROUP BY aggregated rows
+    if lower == "rows" {
+        return YamlValue::List(row.group_rows.iter().map(PipelineRow::id_value).collect());
+    }
+    if let Some(sub) = lower.strip_prefix("rows.") {
+        // Preserve original casing of `sub` for map lookups
+        let orig_sub = name.get(5..).unwrap_or(sub);
+        let vals = row
+            .group_rows
+            .iter()
+            .map(|member| {
+                resolve_field(
+                    orig_sub,
+                    &EvalContext {
+                        row: member,
+                        graph,
+                        aliases: ctx.aliases,
+                        alias_depth: ctx.alias_depth,
+                    },
+                )
+            })
+            .collect();
+        return YamlValue::List(vals);
+    }
+
+    // 2. Check FLATTEN / GROUP BY row bindings first
+    if let Some(v) = crate::parser::lookup_map_path(&row.bindings, name) {
+        return v.clone();
+    }
+
+    // 2b. Fallback to TABLE column alias (e.g. `TABLE length(rows) AS n ... SORT n DESC`)
+    if row.note.is_none() && ctx.alias_depth < 4 {
+        if let Some(alias_expr) = ctx.aliases.get(&lower) {
+            return eval_expr(
+                alias_expr,
+                &EvalContext {
+                    row,
+                    graph,
+                    aliases: ctx.aliases,
+                    alias_depth: ctx.alias_depth + 1,
+                },
+            );
+        }
+    }
+
+    // 3. Check date sub-properties like `created.year`, `created.month`, `created.day`
+    if let Some((base, suffix)) = name.rsplit_once('.') {
+        if matches!(suffix.to_lowercase().as_str(), "year" | "month" | "day") {
+            let base_val = resolve_field(base, ctx);
+            if let Some((y, m, d)) = parse_iso_date_parts(&base_val.display_string()) {
+                return match suffix.to_lowercase().as_str() {
+                    "year" => YamlValue::Int(i64::from(y)),
+                    "month" => YamlValue::Int(i64::from(m)),
+                    "day" => YamlValue::Int(i64::from(d)),
+                    _ => YamlValue::Null,
+                };
+            }
+        }
+    }
+
+    // 4. Task-specific fields take priority in TASK queries
+    if let Some(task) = row.task {
+        match lower.as_str() {
+            "completed" | "checked" => return YamlValue::Bool(task.completed),
+            "text" => return YamlValue::String(task.text.clone()),
+            "status" => return YamlValue::String(task.status_char.to_string()),
+            "line" => return YamlValue::Int(task.line as i64),
+            "path" => return YamlValue::String(task.path.clone()),
+            "tags" => {
+                return YamlValue::List(
+                    task.tags
+                        .iter()
+                        .map(|t| YamlValue::String(t.clone()))
+                        .collect(),
+                );
+            }
+            _ => {
+                if let Some(v) = crate::parser::lookup_map_path(&task.inline_fields, name) {
+                    return v.clone();
                 }
             }
-            (*note, *graph)
         }
+    }
+
+    let Some(note) = row.note else {
+        return YamlValue::Null;
     };
 
-    // Built-in `file.*` metadata fields
+    // 5. Built-in `file.*` metadata fields
     if let Some(sub) = lower.strip_prefix("file.") {
         return match sub {
             "name" | "title" => YamlValue::String(note.name.clone()),
@@ -561,7 +786,25 @@ fn resolve_field(name: &str, ctx: &EvalContext<'_>) -> YamlValue {
         );
     }
 
-    note.get_property(name).cloned().unwrap_or(YamlValue::Null)
+    if let Some(prop) = note.get_property(name) {
+        return prop.clone();
+    }
+
+    if ctx.alias_depth < 4 {
+        if let Some(alias_expr) = ctx.aliases.get(&lower) {
+            return eval_expr(
+                alias_expr,
+                &EvalContext {
+                    row,
+                    graph,
+                    aliases: ctx.aliases,
+                    alias_depth: ctx.alias_depth + 1,
+                },
+            );
+        }
+    }
+
+    YamlValue::Null
 }
 
 fn eval_function(name: &str, args: &[Expr], ctx: &EvalContext<'_>) -> YamlValue {
@@ -626,7 +869,11 @@ fn eval_function(name: &str, args: &[Expr], ctx: &EvalContext<'_>) -> YamlValue 
             .first()
             .map(|v| YamlValue::String(v.display_string().to_uppercase()))
             .unwrap_or(YamlValue::Null),
-        "date" | "string" => evaled
+        "date" => match evaled.first() {
+            Some(v) => normalize_date_value(&v.display_string()),
+            None => YamlValue::Null,
+        },
+        "string" => evaled
             .first()
             .map(|v| YamlValue::String(v.display_string()))
             .unwrap_or(YamlValue::Null),
@@ -653,8 +900,210 @@ fn eval_function(name: &str, args: &[Expr], ctx: &EvalContext<'_>) -> YamlValue 
             (Some(v), _) => v.clone(),
             _ => YamlValue::Null,
         },
+        "choice" => match (evaled.first(), evaled.get(1), evaled.get(2)) {
+            (Some(cond), Some(t), Some(f)) => {
+                if is_truthy(cond) {
+                    t.clone()
+                } else {
+                    f.clone()
+                }
+            }
+            _ => YamlValue::Null,
+        },
+        "sum" => {
+            let items = flatten_func_args(&evaled);
+            let mut all_int = true;
+            let mut int_sum = 0i64;
+            let mut float_sum = 0.0f64;
+            let mut count = 0usize;
+            for item in items {
+                match item {
+                    YamlValue::Int(i) => {
+                        int_sum = int_sum.saturating_add(i);
+                        float_sum += i as f64;
+                        count += 1;
+                    }
+                    YamlValue::Float(f) if f.is_finite() => {
+                        all_int = false;
+                        float_sum += f;
+                        count += 1;
+                    }
+                    _ => {}
+                }
+            }
+            if count == 0 {
+                YamlValue::Int(0)
+            } else if all_int {
+                YamlValue::Int(int_sum)
+            } else {
+                YamlValue::Float(float_sum)
+            }
+        }
+        "min" => {
+            let mut items: Vec<YamlValue> = flatten_func_args(&evaled)
+                .into_iter()
+                .filter(|v| !matches!(v, YamlValue::Null))
+                .collect();
+            items.sort_by(compare_values);
+            items.into_iter().next().unwrap_or(YamlValue::Null)
+        }
+        "max" => {
+            let mut items: Vec<YamlValue> = flatten_func_args(&evaled)
+                .into_iter()
+                .filter(|v| !matches!(v, YamlValue::Null))
+                .collect();
+            items.sort_by(compare_values);
+            items.into_iter().last().unwrap_or(YamlValue::Null)
+        }
+        "avg" => {
+            let items = flatten_func_args(&evaled);
+            let mut sum = 0.0f64;
+            let mut count = 0usize;
+            for item in items {
+                if let Some(f) = item.as_f64() {
+                    if f.is_finite() {
+                        sum += f;
+                        count += 1;
+                    }
+                }
+            }
+            if count == 0 {
+                YamlValue::Null
+            } else {
+                let avg = sum / count as f64;
+                if avg.fract() == 0.0 {
+                    YamlValue::Int(avg as i64)
+                } else {
+                    YamlValue::Float(avg)
+                }
+            }
+        }
+        "round" => match (
+            evaled.first().and_then(YamlValue::as_f64),
+            evaled.get(1).and_then(YamlValue::as_i64),
+        ) {
+            (Some(v), Some(digits)) if digits > 0 => {
+                let factor = 10f64.powi(digits.min(10) as i32);
+                YamlValue::Float((v * factor).round() / factor)
+            }
+            (Some(v), _) => YamlValue::Int(v.round() as i64),
+            _ => YamlValue::Null,
+        },
+        "join" => {
+            let sep = evaled
+                .get(1)
+                .map(YamlValue::display_string)
+                .unwrap_or_else(|| ", ".to_string());
+            match evaled.first() {
+                Some(YamlValue::List(items)) => YamlValue::String(
+                    items
+                        .iter()
+                        .map(YamlValue::display_string)
+                        .collect::<Vec<_>>()
+                        .join(&sep),
+                ),
+                Some(v) => YamlValue::String(v.display_string()),
+                None => YamlValue::String(String::new()),
+            }
+        }
+        "unique" => match evaled.first() {
+            Some(YamlValue::List(items)) => {
+                let mut out = Vec::new();
+                for item in items {
+                    if !out.iter().any(|existing| values_equal(existing, item)) {
+                        out.push(item.clone());
+                    }
+                }
+                YamlValue::List(out)
+            }
+            Some(v) => YamlValue::List(vec![v.clone()]),
+            None => YamlValue::List(Vec::new()),
+        },
+        "nonnull" => match evaled.first() {
+            Some(YamlValue::List(items)) => YamlValue::List(
+                items
+                    .iter()
+                    .filter(|v| !matches!(v, YamlValue::Null))
+                    .cloned()
+                    .collect(),
+            ),
+            Some(YamlValue::Null) | None => YamlValue::List(Vec::new()),
+            Some(v) => YamlValue::List(vec![v.clone()]),
+        },
+        "sort" => match evaled.first() {
+            Some(YamlValue::List(items)) => {
+                let mut sorted = items.clone();
+                sorted.sort_by(compare_values);
+                YamlValue::List(sorted)
+            }
+            Some(v) => v.clone(),
+            None => YamlValue::Null,
+        },
+        "flat" => YamlValue::List(flatten_func_args(&evaled)),
         _ => YamlValue::Null,
     }
+}
+
+fn flatten_func_args(args: &[YamlValue]) -> Vec<YamlValue> {
+    let mut out = Vec::new();
+    for arg in args {
+        match arg {
+            YamlValue::List(items) => out.extend(items.iter().cloned()),
+            other => out.push(other.clone()),
+        }
+    }
+    out
+}
+
+fn normalize_date_value(raw: &str) -> YamlValue {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return YamlValue::Null;
+    }
+    if trimmed.eq_ignore_ascii_case("today") || trimmed.eq_ignore_ascii_case("now") {
+        // Compute current UTC date YYYY-MM-DD from SystemTime without external deps
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let (y, m, d) = unix_days_to_ymd((secs / 86_400) as i64);
+        return YamlValue::String(format!("{y:04}-{m:02}-{d:02}"));
+    }
+    if let Some((y, m, d)) = parse_iso_date_parts(trimmed) {
+        YamlValue::String(format!("{y:04}-{m:02}-{d:02}"))
+    } else {
+        YamlValue::Null
+    }
+}
+
+fn parse_iso_date_parts(s: &str) -> Option<(i32, u32, u32)> {
+    let date_part = s.split(['T', ' ']).next()?.trim();
+    let mut parts = date_part.split('-');
+    let y: i32 = parts.next()?.parse().ok()?;
+    let m: u32 = parts.next()?.parse().ok()?;
+    let d: u32 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    Some((y, m, d))
+}
+
+fn unix_days_to_ymd(days_since_epoch: i64) -> (i32, u32, u32) {
+    // Howard Hinnant's civil-from-days algorithm
+    let z = days_since_epoch + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    (year as i32, m as u32, d as u32)
 }
 
 fn is_truthy(v: &YamlValue) -> bool {
@@ -1022,6 +1471,8 @@ impl DvParser {
     fn is_clause_start(&self) -> bool {
         self.peek_keyword("FROM")
             || self.peek_keyword("WHERE")
+            || self.peek_keyword("FLATTEN")
+            || self.peek_keyword("GROUP")
             || self.peek_keyword("SORT")
             || self.peek_keyword("LIMIT")
     }
@@ -1082,12 +1533,14 @@ impl DvParser {
         let mut where_clause = None;
         let mut sort = Vec::new();
         let mut limit = None;
+        let mut clauses = Vec::new();
 
         while self.peek().is_some() {
             if self.consume_keyword("FROM") {
                 from = Some(self.parse_source_or(0)?);
             } else if self.consume_keyword("WHERE") {
                 let cond = self.parse_expr(0)?;
+                clauses.push(QueryClause::Where(cond.clone()));
                 where_clause = Some(match where_clause {
                     None => cond,
                     Some(prev) => Expr::Binary {
@@ -1096,7 +1549,43 @@ impl DvParser {
                         right: Box::new(cond),
                     },
                 });
+            } else if self.consume_keyword("FLATTEN") {
+                let expr = self.parse_expr(0)?;
+                let default_alias = expr_default_header(&expr);
+                let alias = if self.consume_keyword("AS") {
+                    match self.next() {
+                        Some(Token::String(s)) | Some(Token::Ident(s)) => s,
+                        _ => {
+                            return Err(VaultError::DataviewParse(
+                                "expected alias after FLATTEN ... AS".into(),
+                            ))
+                        }
+                    }
+                } else {
+                    default_alias
+                };
+                clauses.push(QueryClause::Flatten { expr, alias });
+            } else if self.consume_keyword("GROUP") {
+                if !self.consume_keyword("BY") {
+                    return Err(VaultError::DataviewParse("expected BY after GROUP".into()));
+                }
+                let expr = self.parse_expr(0)?;
+                let default_alias = expr_default_header(&expr);
+                let alias = if self.consume_keyword("AS") {
+                    match self.next() {
+                        Some(Token::String(s)) | Some(Token::Ident(s)) => s,
+                        _ => {
+                            return Err(VaultError::DataviewParse(
+                                "expected alias after GROUP BY ... AS".into(),
+                            ))
+                        }
+                    }
+                } else {
+                    default_alias
+                };
+                clauses.push(QueryClause::GroupBy { expr, alias });
             } else if self.consume_keyword("SORT") {
+                let mut sort_keys = Vec::new();
                 loop {
                     let expr = self.parse_expr(0)?;
                     let descending = if self.consume_keyword("DESC")
@@ -1107,16 +1596,23 @@ impl DvParser {
                         let _ = self.consume_keyword("ASC") || self.consume_keyword("ASCENDING");
                         false
                     };
-                    sort.push(SortKey { expr, descending });
+                    let sk = SortKey { expr, descending };
+                    sort.push(sk.clone());
+                    sort_keys.push(sk);
                     if matches!(self.peek(), Some(Token::Comma)) {
                         self.next();
                     } else {
                         break;
                     }
                 }
+                clauses.push(QueryClause::Sort(sort_keys));
             } else if self.consume_keyword("LIMIT") {
                 match self.next() {
-                    Some(Token::Int(n)) if n >= 0 => limit = Some(n as usize),
+                    Some(Token::Int(n)) if n >= 0 => {
+                        let lim = n as usize;
+                        limit = Some(lim);
+                        clauses.push(QueryClause::Limit(lim));
+                    }
                     _ => {
                         return Err(VaultError::DataviewParse(
                             "expected non-negative integer after LIMIT".into(),
@@ -1137,6 +1633,7 @@ impl DvParser {
             where_clause,
             sort,
             limit,
+            clauses,
         })
     }
 

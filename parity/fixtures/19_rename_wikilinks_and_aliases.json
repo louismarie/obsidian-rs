@@ -1,0 +1,34 @@
+{
+  "files": {
+    "Projects/Alpha.md": "# Intro\nDetails ^blk-1\n",
+    "Home.md": "Plain [[Alpha]], alias [[Alpha|Core]], heading [[Alpha#Intro]], combo [[Alpha#Intro|Read Intro]], block [[Alpha#^blk-1]], table [[Alpha\\|TCol]], embed ![[Alpha#Intro]].\n"
+  },
+  "expected_notes": 2,
+  "expected_resolved_links": 6,
+  "expected_resolved_embeds": 1,
+  "rename_checks": [
+    {
+      "old_path": "Projects/Alpha.md",
+      "new_path": "Projects/Omega.md",
+      "expected_files_modified": ["Home.md"],
+      "expected_links_updated": 6,
+      "expected_embeds_updated": 1,
+      "expected_file_contains": {
+        "Home.md": [
+          "[[Omega]]",
+          "[[Omega|Core]]",
+          "[[Omega#Intro]]",
+          "[[Omega#Intro|Read Intro]]",
+          "[[Omega#^blk-1]]",
+          "[[Omega\\|TCol]]",
+          "![[Omega#Intro]]"
+        ]
+      },
+      "expected_file_not_contains": {
+        "Home.md": ["[[Alpha"]
+      },
+      "expected_post_resolved_links": 6,
+      "expected_post_unresolved_links": []
+    }
+  ]
+}

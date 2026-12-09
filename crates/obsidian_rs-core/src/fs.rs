@@ -1,3 +1,4 @@
+use crate::canvas::{is_canvas_path, parse_canvas, CanvasDocument};
 use crate::error::VaultError;
 use crate::parser::{normalize_vault_path, parse_note_owned, Note};
 use crate::{build_vault_index_from_vec, VaultIndex};
@@ -6,8 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Walk a vault directory on disk, parse all Markdown notes in parallel across CPU cores,
-/// and return a deterministic `VaultIndex`.
+/// Walk a vault directory on disk, parse all Markdown notes (and `.canvas` files) in parallel
+/// across CPU cores, and return a deterministic `VaultIndex`.
 pub fn index_directory(root: impl AsRef<Path>) -> Result<VaultIndex, VaultError> {
     let root = root.as_ref();
     if !root.is_dir() {
@@ -15,8 +16,15 @@ pub fn index_directory(root: impl AsRef<Path>) -> Result<VaultIndex, VaultError>
     }
 
     let mut md_entries: Vec<(PathBuf, String)> = Vec::new();
+    let mut canvas_entries: Vec<(PathBuf, String)> = Vec::new();
     let mut attachments: BTreeSet<String> = BTreeSet::new();
-    collect_vault_entries(root, root, &mut md_entries, &mut attachments)?;
+    collect_vault_entries(
+        root,
+        root,
+        &mut md_entries,
+        &mut canvas_entries,
+        &mut attachments,
+    )?;
 
     let worker_count = std::thread::available_parallelism()
         .map(|n| n.get())
@@ -73,13 +81,29 @@ pub fn index_directory(root: impl AsRef<Path>) -> Result<VaultIndex, VaultError>
         merged
     };
 
-    Ok(build_vault_index_from_vec(parsed_notes, &attachments))
+    let mut canvases: BTreeMap<String, CanvasDocument> = BTreeMap::new();
+    for (abs_path, rel_path) in &canvas_entries {
+        let content = fs::read_to_string(abs_path).map_err(|source| VaultError::Io {
+            path: abs_path.clone(),
+            source,
+        })?;
+        if let Ok(doc) = parse_canvas(rel_path, &content) {
+            canvases.insert(doc.path.clone(), doc);
+        }
+    }
+
+    Ok(build_vault_index_from_vec(
+        parsed_notes,
+        canvases,
+        &attachments,
+    ))
 }
 
 fn collect_vault_entries(
     root: &Path,
     dir: &Path,
     md_entries: &mut Vec<(PathBuf, String)>,
+    canvas_entries: &mut Vec<(PathBuf, String)>,
     attachments: &mut BTreeSet<String>,
 ) -> Result<(), VaultError> {
     let read_dir = fs::read_dir(dir).map_err(|source| VaultError::Io {
@@ -95,7 +119,7 @@ fn collect_vault_entries(
         })?;
         let file_name = entry.file_name();
         let name_str = file_name.to_string_lossy();
-        // Skip hidden dotfiles/dirs such as .obsidian, .git, .trash
+        // Skip hidden dotfiles/dirs such as .obsidian, .git, .trash, .obsidian-rs-index.db
         if name_str.starts_with('.') {
             continue;
         }
@@ -113,6 +137,9 @@ fn collect_vault_entries(
             let rel_norm = normalize_vault_path(&rel);
             if is_markdown_path(&rel_norm) {
                 md_entries.push((path, rel_norm));
+            } else if is_canvas_path(&rel_norm) {
+                attachments.insert(rel_norm.clone());
+                canvas_entries.push((path, rel_norm));
             } else {
                 attachments.insert(rel_norm);
             }
@@ -120,7 +147,7 @@ fn collect_vault_entries(
     }
 
     for sub in stack_dirs {
-        collect_vault_entries(root, &sub, md_entries, attachments)?;
+        collect_vault_entries(root, &sub, md_entries, canvas_entries, attachments)?;
     }
     Ok(())
 }
