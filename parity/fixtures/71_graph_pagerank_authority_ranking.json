@@ -1,0 +1,19 @@
+{
+  "files": {
+    "Authority.md": "# Authority\nFinal sink (dangling node).\n",
+    "Hub.md": "# Hub\nLinks to [[Authority]].\n",
+    "Spoke1.md": "[[Authority]] [[Hub]]\n",
+    "Spoke2.md": "[[Authority]] [[Hub]]\n",
+    "Spoke3.md": "[[Authority]]\n",
+    "Spoke4.md": "[[Hub]]\n"
+  },
+  "expected_notes": 6,
+  "graph_analytics_checks": {
+    "top_n": 6,
+    "damping": 0.85,
+    "expected_pagerank_sum_approx": 1.0,
+    "expected_top_pagerank_prefix": ["Authority.md", "Hub.md"],
+    "expected_cluster_count": 1,
+    "expected_largest_cluster_size": 6
+  }
+}

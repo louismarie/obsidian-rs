@@ -1,0 +1,55 @@
+{
+  "files": {
+    "Start.md": "[[MidA]] [[MidB]]\n",
+    "MidA.md": "[[End]]\n",
+    "MidB.md": "[[MidC]]\n",
+    "MidC.md": "[[End]]\n",
+    "End.md": "Final destination.\n",
+    "Island.md": "Unreachable island.\n"
+  },
+  "expected_notes": 6,
+  "graph_analytics_checks": {
+    "shortest_paths": [
+      {
+        "from": "Start",
+        "to": "End",
+        "undirected": false,
+        "expected_found": true,
+        "expected_hops": 2,
+        "expected_path": ["Start.md", "MidA.md", "End.md"]
+      },
+      {
+        "from": "End.md",
+        "to": "Start.md",
+        "undirected": false,
+        "expected_found": false,
+        "expected_hops": 0,
+        "expected_path": []
+      },
+      {
+        "from": "End.md",
+        "to": "Start.md",
+        "undirected": true,
+        "expected_found": true,
+        "expected_hops": 2,
+        "expected_path": ["End.md", "MidA.md", "Start.md"]
+      },
+      {
+        "from": "Start.md",
+        "to": "Island.md",
+        "undirected": true,
+        "expected_found": false,
+        "expected_hops": 0,
+        "expected_path": []
+      },
+      {
+        "from": "Start.md",
+        "to": "Start.md",
+        "undirected": false,
+        "expected_found": true,
+        "expected_hops": 0,
+        "expected_path": ["Start.md"]
+      }
+    ]
+  }
+}

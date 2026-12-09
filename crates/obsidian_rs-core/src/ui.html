@@ -295,12 +295,12 @@ function connectSse() {
     pill.textContent = '● Live';
     pill.classList.add('live');
   });
-  es.addEventListener('vault_change', async ev => {
+  const handleVaultEvent = async (kind, ev) => {
     let info = {};
     try { info = JSON.parse(ev.data || '{}'); } catch {}
     await loadVaultList(true);
     if (!state.currentPath) return;
-    if (info.action === 'deleted' && info.path === state.currentPath) {
+    if ((info.action === 'deleted' || kind === 'note_deleted') && info.path === state.currentPath) {
       state.currentPath = null;
       state.currentNote = null;
       state.editMode = false;
@@ -314,10 +314,12 @@ function connectSse() {
     if (affectsCurrent && state.editMode && state.editorDirty) {
       $('conflictText').textContent = 'External edit detected via SSE while you have unsaved edits.';
       $('conflictBanner').classList.add('open');
-    } else if (affectsCurrent || info.action === 'disk_sync' || info.action === 'updated') {
+    } else if (affectsCurrent || info.action === 'disk_sync' || info.action === 'updated' || kind === 'note_updated' || kind === 'base_updated') {
       if (!state.editMode) openPath(state.currentPath, true);
     }
-  });
+  };
+  ['vault_change', 'note_updated', 'note_deleted', 'base_updated', 'base_deleted', 'canvas_updated', 'canvas_deleted']
+    .forEach(evt => es.addEventListener(evt, ev => handleVaultEvent(evt, ev)));
   es.onerror = () => {
     pill.textContent = '○ Reconnecting';
     pill.classList.remove('live');

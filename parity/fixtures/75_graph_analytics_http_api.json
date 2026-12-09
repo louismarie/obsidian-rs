@@ -1,0 +1,41 @@
+{
+  "files": {
+    "Core.md": "---\ntags: [arch]\n---\n# Core\n[[Bridge]]\n",
+    "Leaf1.md": "---\ntags: [arch]\n---\n[[Core]]\n",
+    "Leaf2.md": "---\ntags: [arch]\n---\n[[Core]]\n",
+    "Bridge.md": "---\ntags: [ops]\n---\n[[Target]]\n",
+    "Target.md": "---\ntags: [ops]\n---\n[[Core]]\n",
+    "Orphan.md": "Alone.\n"
+  },
+  "expected_notes": 6,
+  "server_checks": [
+    {
+      "method": "GET",
+      "path": "/api/graph/analytics?top=5",
+      "expected_status": 200,
+      "expected_json_fields": {
+        "analytics.node_count": 6,
+        "analytics.cluster_count": 2,
+        "analytics.orphan_count": 1,
+        "analytics.top_pagerank.0.path": "Core.md"
+      },
+      "expected_body_contains": ["Knowledge Graph Analytics", "Core.md"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/graph/path?from=Leaf1&to=Target",
+      "expected_status": 200,
+      "expected_json_fields": {
+        "found": true,
+        "hops": 3,
+        "path.0": "Leaf1.md",
+        "path.3": "Target.md"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/graph/path?from=Leaf1",
+      "expected_status": 400
+    }
+  ]
+}

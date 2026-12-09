@@ -1,0 +1,38 @@
+{
+  "files": {
+    "Item.md": "---\nprice: 10\nqty: 4\n---\n# Item\n"
+  },
+  "expected_notes": 1,
+  "watch_daemon_checks": {
+    "debounce_ms": 35,
+    "steps": [
+      {
+        "op": "write",
+        "path": "Board.canvas",
+        "content": "{\"nodes\":[{\"id\":\"n1\",\"type\":\"file\",\"file\":\"Item.md\",\"x\":0,\"y\":0,\"width\":200,\"height\":100}],\"edges\":[]}"
+      },
+      {
+        "op": "write",
+        "path": "Metrics.base",
+        "content": "formulas:\n  total: price * qty\nviews:\n  - type: table\n    name: Main\n    order: [file.name, formula.total]\n"
+      },
+      {
+        "op": "write",
+        "path": "Metrics.base",
+        "content": "formulas:\n  total: price * qty + 5\nviews:\n  - type: table\n    name: Main\n    order: [file.name, formula.total]\n"
+      },
+      {
+        "op": "delete",
+        "path": "Board.canvas"
+      }
+    ],
+    "expected_events": [
+      { "event": "canvas_updated", "path": "Board.canvas" },
+      { "event": "base_updated", "path": "Metrics.base" },
+      { "event": "canvas_deleted", "path": "Board.canvas" }
+    ],
+    "expected_store_note_count": 1,
+    "expected_store_canvas_count": 0,
+    "expected_store_base_count": 1
+  }
+}

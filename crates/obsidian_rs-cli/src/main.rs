@@ -3,8 +3,9 @@
 use clap::{Parser, Subcommand};
 use obsidian_rs_core::{
     create_or_open_daily_note, doctor_directory, generate_synthetic_vault, index_directory,
-    publish_vault, rename_note_in_vault, start_server, DailyNoteConfig, PublishConfig,
-    ServerConfig, VaultStore,
+    publish_vault, rename_note_in_vault, render_base_view_to_html, start_server, start_vault_watch,
+    DailyNoteConfig, GraphAnalyticsConfig, PublishConfig, RenderOptions, ServerConfig, VaultStore,
+    WatchConfig,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -66,13 +67,82 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Export the vault link graph (including .canvas backlinks) as Graphviz DOT or JSON
+    /// Evaluate Obsidian `.base` database views (filters, computed formulas, table/cards, sort, groupBy, limit)
+    Base {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Vault-relative path to a `.base` file (omit or pass --list to list all `.base` files)
+        base_file: Option<String>,
+        /// Optional view name inside the `.base` file (defaults to the first view)
+        #[arg(long)]
+        view: Option<String>,
+        /// List all `.base` files and their views in the vault
+        #[arg(long)]
+        list: bool,
+        /// Evaluate using the persistent SQLite index cache (.obsidian-rs-index.db)
+        #[arg(long)]
+        cache: bool,
+        /// Render XSS-sanitized HTML instead of Markdown
+        #[arg(long)]
+        html: bool,
+        /// Output structured JSON instead of Markdown
+        #[arg(long)]
+        json: bool,
+    },
+    /// Export the vault link graph (DOT/JSON) or run Knowledge Graph analytics (PageRank, clusters, bridges, shortest path)
     Graph {
         /// Path to the Obsidian vault directory
         vault_dir: PathBuf,
-        /// Emit Graphviz DOT format (defaults to JSON adjacency graph)
+        /// Emit Graphviz DOT format
         #[arg(long)]
         dot: bool,
+        /// Compute full Knowledge Graph analytics (PageRank, topic clusters, hubs, bridges, orphans, unresolved links)
+        #[arg(long)]
+        analytics: bool,
+        /// Show top-N PageRank authority notes
+        #[arg(long)]
+        pagerank: bool,
+        /// Show connected components / topic clusters
+        #[arg(long)]
+        clusters: bool,
+        /// Show bridge edges and articulation points
+        #[arg(long)]
+        bridges: bool,
+        /// Number of top entries to return for PageRank & hubs
+        #[arg(long, default_value_t = 20)]
+        top: usize,
+        /// PageRank damping factor (default: 0.85)
+        #[arg(long, default_value_t = 0.85)]
+        damping: f64,
+        /// Maximum PageRank power iterations (default: 50)
+        #[arg(long, default_value_t = 50)]
+        iterations: usize,
+        /// Compute shortest path between two notes (--path FROM TO)
+        #[arg(long = "path", num_args = 2, value_names = ["FROM", "TO"])]
+        shortest_path: Option<Vec<String>>,
+        /// Treat graph links as undirected when computing shortest path
+        #[arg(long)]
+        undirected: bool,
+        /// Output structured JSON
+        #[arg(long)]
+        json: bool,
+        /// Optional graph subcommand (`path <from> <to>`)
+        #[command(subcommand)]
+        action: Option<GraphSubcommand>,
+    },
+    /// Run the live incremental OS filesystem watcher daemon syncing .md, .canvas, and .base files into SQLite WAL
+    Watch {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Debounce quiet window in milliseconds for filesystem bursts
+        #[arg(long, default_value_t = 75)]
+        debounce_ms: u64,
+        /// Emit newline-delimited JSON events
+        #[arg(long)]
+        json: bool,
+        /// Optional maximum number of change batches before exiting (0 = run indefinitely)
+        #[arg(long, default_value_t = 0)]
+        max_batches: usize,
     },
     /// Safely rename a note and refactor all wikilinks, embeds, Markdown links, and .canvas references
     Rename {
@@ -99,7 +169,13 @@ enum Command {
         /// Bind host address
         #[arg(long, default_value = "127.0.0.1")]
         host: String,
-        /// Incremental watcher polling interval in milliseconds (0 disables polling)
+        /// Enable real-time OS filesystem watcher daemon pushing granular SSE events (note_updated, note_deleted, base_updated)
+        #[arg(long)]
+        watch: bool,
+        /// Burst debounce window in milliseconds for OS filesystem watch events
+        #[arg(long, default_value_t = 60)]
+        debounce_ms: u64,
+        /// Incremental watcher polling fallback interval in milliseconds (0 disables polling)
         #[arg(long, default_value_t = 500)]
         watch_ms: u64,
     },
@@ -160,12 +236,29 @@ enum Command {
         #[arg(long)]
         strict: bool,
     },
-    /// Generate a temporary synthetic Obsidian vault and benchmark cold index, FTS5, incremental refresh, Dataview & RSS
+    /// Generate a temporary synthetic Obsidian vault and benchmark cold index, FTS5, incremental refresh, Dataview, .base views, PageRank & RSS
     BenchVault {
         /// Number of synthetic Markdown notes to generate and benchmark
-        #[arg(long, default_value_t = 50_000)]
+        #[arg(long, default_value_t = 100_000)]
         notes: usize,
         /// Output JSON benchmark report
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum GraphSubcommand {
+    /// Compute the shortest path between two notes in the vault knowledge graph
+    Path {
+        /// Source note path or name
+        from: String,
+        /// Destination note path or name
+        to: String,
+        /// Traverse links bidirectionally (undirected)
+        #[arg(long)]
+        undirected: bool,
+        /// Output structured JSON
         #[arg(long)]
         json: bool,
     },
@@ -218,6 +311,8 @@ struct BenchVaultReport {
     dataview_table_ms: f64,
     dataview_task_ms: f64,
     dataview_group_by_ms: f64,
+    base_view_ms: f64,
+    pagerank_analytics_ms: f64,
     peak_rss_mb: f64,
     resolved_links: usize,
     unresolved_links: usize,
@@ -245,7 +340,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let Some(command) = cli.command else {
         println!(
-            "obsidian-rs v{} — run `obsidian-rs --help` for subcommands (index, search, query, graph, rename, serve, publish, daily, doctor, bench-vault).",
+            "obsidian-rs v{} — run `obsidian-rs --help` for subcommands (index, search, query, base, graph, watch, rename, serve, publish, daily, doctor, bench-vault).",
             env!("CARGO_PKG_VERSION")
         );
         return Ok(());
@@ -391,9 +486,131 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
 
-        Command::Graph { vault_dir, dot } => {
+        Command::Base {
+            vault_dir,
+            base_file,
+            view,
+            list,
+            cache,
+            html,
+            json,
+        } => {
+            if list || base_file.is_none() {
+                let idx = if cache {
+                    let mut store = VaultStore::open(&vault_dir)?;
+                    let _ = store.refresh()?;
+                    store.load_vault_index()?
+                } else {
+                    index_directory(&vault_dir)?
+                };
+                let items: Vec<serde_json::Value> = idx
+                    .bases
+                    .values()
+                    .map(|b| {
+                        serde_json::json!({
+                            "path": b.path,
+                            "formulas": b.formulas.keys().collect::<Vec<_>>(),
+                            "views": b.views.iter().map(|v| serde_json::json!({"name": v.name, "type": v.view_type.as_str()})).collect::<Vec<_>>(),
+                        })
+                    })
+                    .collect();
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&items)?);
+                } else if items.is_empty() {
+                    println!("No .base files found in {}", vault_dir.display());
+                } else {
+                    for b in idx.bases.values() {
+                        let vnames: Vec<String> = b
+                            .views
+                            .iter()
+                            .map(|v| format!("{} ({})", v.name, v.view_type.as_str()))
+                            .collect();
+                        println!(
+                            "{} — views: [{}], formulas: {}",
+                            b.path,
+                            vnames.join(", "),
+                            b.formulas.len()
+                        );
+                    }
+                }
+            } else if let Some(bfile) = base_file {
+                let res = if cache {
+                    let mut store = VaultStore::open(&vault_dir)?;
+                    let _ = store.refresh()?;
+                    store.evaluate_base(&bfile, view.as_deref())?
+                } else {
+                    let idx = index_directory(&vault_dir)?;
+                    idx.evaluate_base(&bfile, view.as_deref())?
+                };
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&res)?);
+                } else if html {
+                    println!(
+                        "{}",
+                        render_base_view_to_html(&res, &RenderOptions::default())
+                    );
+                } else {
+                    print!("{}", res.render_markdown());
+                }
+            }
+        }
+
+        Command::Graph {
+            vault_dir,
+            dot,
+            analytics,
+            pagerank,
+            clusters,
+            bridges,
+            top,
+            damping,
+            iterations,
+            shortest_path,
+            undirected,
+            json,
+            action,
+        } => {
             let idx = index_directory(&vault_dir)?;
-            if dot {
+            if let Some(GraphSubcommand::Path {
+                from,
+                to,
+                undirected: sub_undir,
+                json: sub_json,
+            }) = action
+            {
+                let res = idx.shortest_path(&from, &to, undirected || sub_undir);
+                if json || sub_json {
+                    println!("{}", serde_json::to_string_pretty(&res)?);
+                } else if res.found {
+                    println!("{} ({} hop(s))", res.path.join(" -> "), res.hops);
+                } else {
+                    println!("No path found from '{}' to '{}'", res.from, res.to);
+                }
+            } else if let Some(pair) = shortest_path {
+                let from = pair.first().map(String::as_str).unwrap_or("");
+                let to = pair.get(1).map(String::as_str).unwrap_or("");
+                let res = idx.shortest_path(from, to, undirected);
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&res)?);
+                } else if res.found {
+                    println!("{} ({} hop(s))", res.path.join(" -> "), res.hops);
+                } else {
+                    println!("No path found from '{}' to '{}'", res.from, res.to);
+                }
+            } else if analytics || pagerank || clusters || bridges {
+                let cfg = GraphAnalyticsConfig {
+                    damping,
+                    max_iterations: iterations,
+                    top_n: top,
+                    ..GraphAnalyticsConfig::default()
+                };
+                let report = idx.graph_analytics(&cfg);
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                } else {
+                    print!("{}", report.render_markdown());
+                }
+            } else if dot {
                 print!("{}", idx.to_dot());
             } else {
                 let report = GraphJsonReport {
@@ -406,6 +623,49 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 };
                 println!("{}", serde_json::to_string_pretty(&report)?);
             }
+        }
+
+        Command::Watch {
+            vault_dir,
+            debounce_ms,
+            json,
+            max_batches,
+        } => {
+            let mut cfg = WatchConfig::new(&vault_dir);
+            cfg.debounce_ms = debounce_ms;
+            let daemon = start_vault_watch(cfg)?;
+            if !json {
+                println!(
+                    "Watching {} (notes={}, canvases={}, bases={}, debounce={}ms). Press Ctrl+C to stop.",
+                    vault_dir.display(),
+                    daemon.initial_stats().total_notes,
+                    daemon.initial_stats().total_canvases,
+                    daemon.initial_stats().total_bases,
+                    debounce_ms
+                );
+            }
+            let mut batches_seen = 0usize;
+            loop {
+                if let Some(batch) = daemon.recv_timeout(std::time::Duration::from_millis(250)) {
+                    if json {
+                        println!("{}", serde_json::to_string(&batch)?);
+                    } else {
+                        for ev in &batch.events {
+                            println!(
+                                "[{:.2} ms] {} {}",
+                                batch.elapsed_ms,
+                                ev.event.as_str(),
+                                ev.path
+                            );
+                        }
+                    }
+                    batches_seen += 1;
+                    if max_batches > 0 && batches_seen >= max_batches {
+                        break;
+                    }
+                }
+            }
+            daemon.shutdown();
         }
 
         Command::Rename {
@@ -441,14 +701,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             vault_dir,
             port,
             host,
+            watch,
+            debounce_ms,
             watch_ms,
         } => {
             let mut cfg = ServerConfig::new(&vault_dir, port);
             cfg.host = host;
+            cfg.watch = watch;
+            cfg.debounce_ms = debounce_ms;
             cfg.watch_interval_ms = watch_ms;
             let handle = start_server(cfg)?;
+            let watch_mode = if watch { " [live watch SSE]" } else { "" };
             println!(
-                "obsidian-rs server running at {} (vault: {})",
+                "obsidian-rs server running at {}{watch_mode} (vault: {})",
                 handle.base_url(),
                 vault_dir.display()
             );
@@ -580,6 +845,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "Dataview query latency: TABLE = {:.2} ms, TASK = {:.2} ms, GROUP BY = {:.2} ms",
                     report.dataview_table_ms, report.dataview_task_ms, report.dataview_group_by_ms
                 );
+                println!("Obsidian .base view latency: {:.2} ms", report.base_view_ms);
+                println!(
+                    "Knowledge Graph PageRank + analytics latency: {:.2} ms",
+                    report.pagerank_analytics_ms
+                );
                 println!("Peak RSS: {:.2} MB", report.peak_rss_mb);
                 println!(
                     "Graph & metadata: {} resolved links, {} tags, {} tasks",
@@ -635,6 +905,44 @@ fn run_scale_benchmark(notes: usize) -> Result<BenchVaultReport, Box<dyn std::er
         r#"TABLE length(rows) AS count FROM "Projects" GROUP BY status SORT count DESC"#,
     )?;
     let dataview_group_by_ms = dv_group_t0.elapsed().as_secs_f64() * 1000.0;
+
+    // 1c. Obsidian .base view query latency (and/or/not filters + formula + sort + limit)
+    let bench_base_yaml = concat!(
+        "filters:\n",
+        "  and:\n",
+        "    - file.inFolder(\"Projects\")\n",
+        "    - or:\n",
+        "        - status == \"active\"\n",
+        "        - priority <= 2\n",
+        "    - not:\n",
+        "        - status == \"archived\"\n",
+        "formulas:\n",
+        "  weight: priority * 10 + file.links.length\n",
+        "views:\n",
+        "  - type: table\n",
+        "    name: Top Projects\n",
+        "    order:\n",
+        "      - file.name\n",
+        "      - status\n",
+        "      - priority\n",
+        "      - formula.weight\n",
+        "    sort:\n",
+        "      - property: formula.weight\n",
+        "        direction: DESC\n",
+        "    limit: 50\n",
+    );
+    let base_t0 = Instant::now();
+    let _ = idx.evaluate_base_yaml("Bench.base", bench_base_yaml, None)?;
+    let base_view_ms = base_t0.elapsed().as_secs_f64() * 1000.0;
+
+    // 1d. Knowledge Graph PageRank + clusters + bridges analytics latency
+    let pr_t0 = Instant::now();
+    let gcfg = GraphAnalyticsConfig {
+        include_cluster_nodes: false,
+        ..GraphAnalyticsConfig::default()
+    };
+    let _ = idx.graph_analytics(&gcfg);
+    let pagerank_analytics_ms = pr_t0.elapsed().as_secs_f64() * 1000.0;
 
     drop(idx);
 
@@ -708,6 +1016,8 @@ fn run_scale_benchmark(notes: usize) -> Result<BenchVaultReport, Box<dyn std::er
         dataview_table_ms,
         dataview_task_ms,
         dataview_group_by_ms,
+        base_view_ms,
+        pagerank_analytics_ms,
         peak_rss_mb,
         resolved_links,
         unresolved_links,

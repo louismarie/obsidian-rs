@@ -1,0 +1,35 @@
+{
+  "files": {
+    "Rust/Core.md": "---\ntags: [rust, systems]\n---\n[[Rust/Async]]\n",
+    "Rust/Async.md": "---\ntags: [rust]\n---\n[[Rust/Core]] [[Rust/CLI]]\n",
+    "Rust/CLI.md": "---\ntags: [rust]\n---\n[[Rust/Core]]\n",
+    "Design/Tokens.md": "---\ntags: [design]\n---\n[[Design/Grid]]\n",
+    "Design/Grid.md": "---\ntags: [design]\n---\n[[Design/Tokens]]\n",
+    "Solo.md": "---\ntags: [solo]\n---\nIsolated note.\n"
+  },
+  "expected_notes": 6,
+  "graph_analytics_checks": {
+    "expected_cluster_count": 3,
+    "expected_largest_cluster_size": 3,
+    "expected_clusters": [
+      {
+        "size": 3,
+        "hub": "Rust/Core.md",
+        "top_tag": "rust",
+        "nodes": ["Rust/Async.md", "Rust/CLI.md", "Rust/Core.md"]
+      },
+      {
+        "size": 2,
+        "hub": "Design/Grid.md",
+        "top_tag": "design",
+        "nodes": ["Design/Grid.md", "Design/Tokens.md"]
+      },
+      {
+        "size": 1,
+        "hub": "Solo.md",
+        "top_tag": "solo",
+        "nodes": ["Solo.md"]
+      }
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "files": {
+    "Items/Safe.md": "---\nstatus: active\nlabel: \"<script>alert(1)</script>Safe Item\"\ncover: \"javascript:alert(1)\"\n---\n# Safe\n",
+    "Items/Hidden.md": "---\nstatus: archived\nlabel: Hidden\n---\n# Hidden\n",
+    "Secure.base": "filters:\n  and:\n    - file.inFolder(\"Items\")\nviews:\n  - type: cards\n    name: Safe Cards\n    image: cover\n    filters:\n      and:\n        - status == \"active\"\n    order: [file.name, label]\n"
+  },
+  "expected_notes": 2,
+  "base_checks": [
+    {
+      "base_path": "Secure.base",
+      "view": "Safe Cards",
+      "expected_view_type": "cards",
+      "expected_count": 1,
+      "expected_files": ["Items/Safe.md"],
+      "expected_html_contains": ["base-cards", "Safe Item"],
+      "expected_html_not_contains": ["<script>", "javascript:alert"]
+    }
+  ]
+}

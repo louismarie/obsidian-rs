@@ -1,3 +1,4 @@
+use crate::bases::{is_base_path, parse_base, BaseDocument};
 use crate::canvas::{is_canvas_path, parse_canvas, CanvasDocument};
 use crate::error::VaultError;
 use crate::parser::{normalize_vault_path, parse_note_owned, Note};
@@ -18,12 +19,14 @@ pub fn index_directory(root: impl AsRef<Path>) -> Result<VaultIndex, VaultError>
 
     let mut md_entries: Vec<(PathBuf, String)> = Vec::new();
     let mut canvas_entries: Vec<(PathBuf, String)> = Vec::new();
+    let mut base_entries: Vec<(PathBuf, String)> = Vec::new();
     let mut attachments: BTreeSet<String> = BTreeSet::new();
     collect_vault_entries(
         root,
         root,
         &mut md_entries,
         &mut canvas_entries,
+        &mut base_entries,
         &mut attachments,
     )?;
 
@@ -109,9 +112,21 @@ pub fn index_directory(root: impl AsRef<Path>) -> Result<VaultIndex, VaultError>
         }
     }
 
+    let mut bases: BTreeMap<String, BaseDocument> = BTreeMap::new();
+    for (abs_path, rel_path) in &base_entries {
+        let content = fs::read_to_string(abs_path).map_err(|source| VaultError::Io {
+            path: abs_path.clone(),
+            source,
+        })?;
+        if let Ok(doc) = parse_base(rel_path, &content) {
+            bases.insert(doc.path.clone(), doc);
+        }
+    }
+
     Ok(build_vault_index_from_vec(
         parsed_notes,
         canvases,
+        bases,
         &attachments,
     ))
 }
@@ -121,6 +136,7 @@ fn collect_vault_entries(
     dir: &Path,
     md_entries: &mut Vec<(PathBuf, String)>,
     canvas_entries: &mut Vec<(PathBuf, String)>,
+    base_entries: &mut Vec<(PathBuf, String)>,
     attachments: &mut BTreeSet<String>,
 ) -> Result<(), VaultError> {
     let read_dir = fs::read_dir(dir).map_err(|source| VaultError::Io {
@@ -157,6 +173,9 @@ fn collect_vault_entries(
             } else if is_canvas_path(&rel_norm) {
                 attachments.insert(rel_norm.clone());
                 canvas_entries.push((path, rel_norm));
+            } else if is_base_path(&rel_norm) {
+                attachments.insert(rel_norm.clone());
+                base_entries.push((path, rel_norm));
             } else {
                 attachments.insert(rel_norm);
             }
@@ -164,7 +183,14 @@ fn collect_vault_entries(
     }
 
     for sub in stack_dirs {
-        collect_vault_entries(root, &sub, md_entries, canvas_entries, attachments)?;
+        collect_vault_entries(
+            root,
+            &sub,
+            md_entries,
+            canvas_entries,
+            base_entries,
+            attachments,
+        )?;
     }
     Ok(())
 }

@@ -1,0 +1,21 @@
+{
+  "files": {
+    "Hub.md": "# Hub\n",
+    "Items/Keyboard.md": "---\nprice: 120\nqty: 3\ndiscount: 0.1\n---\n# Keyboard\n[[Hub]] [[Mouse]]\n",
+    "Items/Mouse.md": "---\nprice: 45.5\nqty: 4\ndiscount: 0\n---\n# Mouse\n[[Hub]]\n",
+    "Items/Cable.md": "---\nprice: 10\nqty: 1\ndiscount: 0\n---\n# Cable\n",
+    "Pricing.base": "filters:\n  and:\n    - file.inFolder(\"Items\")\n    - formula.net >= 100\nformulas:\n  subtotal: price * qty\n  net: round(formula.subtotal * (1 - discount), 2)\n  tier: if(formula.net >= 300, \"high\", \"mid\")\n  out_links: file.links.length\n  in_links: file.backlinks.length\nviews:\n  - type: table\n    name: High Value\n    order:\n      - file.name\n      - formula.subtotal\n      - formula.net\n      - formula.tier\n      - formula.out_links\n      - formula.in_links\n    sort:\n      - property: formula.net\n        direction: DESC\n"
+  },
+  "expected_notes": 4,
+  "base_checks": [
+    {
+      "base_path": "Pricing.base",
+      "expected_count": 2,
+      "expected_files": ["Items/Keyboard.md", "Items/Mouse.md"],
+      "expected_rows": [
+        ["Keyboard", 360, 324.0, "high", 2, 0],
+        ["Mouse", 182.0, 182.0, "mid", 1, 1]
+      ]
+    }
+  ]
+}

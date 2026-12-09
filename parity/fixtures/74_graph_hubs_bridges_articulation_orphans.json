@@ -1,0 +1,27 @@
+{
+  "files": {
+    "A1.md": "[[A2]] [[A3]] [[Bridge]] [[WantedTopic]]\n",
+    "A2.md": "[[A3]] [[A1]]\n",
+    "A3.md": "[[A1]] [[A2]] [[WantedTopic]]\n",
+    "Bridge.md": "[[B1]] [[RareMissing]]\n",
+    "B1.md": "[[B2]] [[B3]]\n",
+    "B2.md": "[[B3]] [[B1]]\n",
+    "B3.md": "[[B1]] [[B2]]\n",
+    "Orphan1.md": "No links here.\n"
+  },
+  "expected_notes": 8,
+  "graph_analytics_checks": {
+    "expected_cluster_count": 2,
+    "expected_top_hub": "B1.md",
+    "expected_bridges": [
+      ["A1.md", "Bridge.md"],
+      ["B1.md", "Bridge.md"]
+    ],
+    "expected_articulation_points": ["A1.md", "B1.md", "Bridge.md"],
+    "expected_orphans": ["Orphan1.md"],
+    "expected_unresolved_report": [
+      { "target": "WantedTopic", "count": 2 },
+      { "target": "RareMissing", "count": 1 }
+    ]
+  }
+}

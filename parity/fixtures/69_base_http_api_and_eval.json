@@ -1,0 +1,63 @@
+{
+  "files": {
+    "Items/One.md": "---\nprice: 12\nqty: 5\nstatus: open\n---\n# One\n",
+    "Items/Two.md": "---\nprice: 8\nqty: 2\nstatus: closed\n---\n# Two\n",
+    "Board.base": "formulas:\n  total: price * qty\nviews:\n  - type: table\n    name: Summary\n    order: [file.name, status, formula.total]\n    sort:\n      - property: formula.total\n        direction: DESC\n  - type: cards\n    name: Open Cards\n    filters:\n      and:\n        - status == \"open\"\n    order: [file.name, formula.total]\n"
+  },
+  "expected_notes": 2,
+  "server_checks": [
+    {
+      "method": "GET",
+      "path": "/api/bases",
+      "expected_status": 200,
+      "expected_json_fields": {
+        "count": 1,
+        "bases.0.path": "Board.base"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/bases/Board.base",
+      "expected_status": 200,
+      "expected_json_fields": {
+        "view_name": "Summary",
+        "view_type": "table",
+        "result.rows.0.file": "Items/One.md"
+      },
+      "expected_body_contains": ["base-table", "60"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/bases/Board.base?view=Open%20Cards",
+      "expected_status": 200,
+      "expected_json_fields": {
+        "view_name": "Open Cards",
+        "view_type": "cards",
+        "result.total_matched": 1
+      },
+      "expected_body_contains": ["base-cards"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/bases/eval",
+      "body": "{\"yaml\":\"formulas:\\n  double_price: price * 2\\nviews:\\n  - type: table\\n    name: AdHoc\\n    order: [file.name, formula.double_price]\\n    sort:\\n      - property: formula.double_price\\n        direction: DESC\\n\"}",
+      "expected_status": 200,
+      "expected_json_fields": {
+        "result.view_name": "AdHoc",
+        "result.rows.0.cells.1": 24
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/bases/eval",
+      "body": "{\"yaml\":\"formulas:\\n  a: formula.b + 1\\n  b: formula.a + 1\\n\"}",
+      "expected_status": 400,
+      "expected_body_contains": ["cyclic formula"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/bases/..%2fsecret.base",
+      "expected_status": 403
+    }
+  ]
+}

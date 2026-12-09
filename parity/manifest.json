@@ -312,6 +312,106 @@
       "id": "62_atomic_write_and_concurrent_integrity",
       "description": "Atomic temp-file + rename writes leaving zero temp files behind with strict 412 concurrency and instant FTS5/Dataview consistency",
       "fixture": "fixtures/62_atomic_write_and_concurrent_integrity.json"
+    },
+    {
+      "id": "63_base_yaml_parse_and_table_view",
+      "description": "Obsidian .base YAML parsing, table view, order columns, properties displayName, multi-key sort, and limit",
+      "fixture": "fixtures/63_base_yaml_parse_and_table_view.json"
+    },
+    {
+      "id": "64_base_boolean_and_or_not_filters",
+      "description": "Obsidian .base recursive and/or/not filter trees with property, tag (file.hasTag), folder (file.inFolder), and link (file.hasLink) predicates",
+      "fixture": "fixtures/64_base_boolean_and_or_not_filters.json"
+    },
+    {
+      "id": "65_base_computed_formulas_and_file_props",
+      "description": "Obsidian .base computed formulas (price * qty, chained formula.*, round, if, file.name, file.links.length, file.backlinks.length)",
+      "fixture": "fixtures/65_base_computed_formulas_and_file_props.json"
+    },
+    {
+      "id": "66_base_formula_cycle_rejection",
+      "description": "Obsidian .base strict formula dependency cycle detection rejecting self, 2-node, and 3-node cycles with typed error",
+      "fixture": "fixtures/66_base_formula_cycle_rejection.json"
+    },
+    {
+      "id": "67_base_cards_view_and_group_by",
+      "description": "Obsidian .base cards layout view, groupBy bucketing, cover image property, and HTML/Markdown cards rendering",
+      "fixture": "fixtures/67_base_cards_view_and_group_by.json"
+    },
+    {
+      "id": "68_base_sqlite_store_and_inline_fields",
+      "description": "Obsidian .base view evaluation over persistent SQLite store combining frontmatter, inline key:: value fields, and graph links",
+      "fixture": "fixtures/68_base_sqlite_store_and_inline_fields.json"
+    },
+    {
+      "id": "69_base_http_api_and_eval",
+      "description": "Live HTTP /api/bases, /api/bases/<path>?view=..., POST /api/bases/eval, 400 cycle rejection, and 403 path confinement",
+      "fixture": "fixtures/69_base_http_api_and_eval.json"
+    },
+    {
+      "id": "70_base_publish_static_site_rendering",
+      "description": "Static publish rendering dedicated .base.html pages, embedded ![[Catalog.base#Card View]], and inline ```base blocks while excluding drafts",
+      "fixture": "fixtures/70_base_publish_static_site_rendering.json"
+    },
+    {
+      "id": "71_graph_pagerank_authority_ranking",
+      "description": "Deterministic power-iteration PageRank over wikilink graph with dangling-node mass conservation and authority ordering",
+      "fixture": "fixtures/71_graph_pagerank_authority_ranking.json"
+    },
+    {
+      "id": "72_graph_connected_components_clusters",
+      "description": "Knowledge Graph connected components / topic clusters with cluster size ordering, hub selection, and top topic tags",
+      "fixture": "fixtures/72_graph_connected_components_clusters.json"
+    },
+    {
+      "id": "73_graph_shortest_path_directed_and_undirected",
+      "description": "Knowledge Graph deterministic BFS shortest path (directed, undirected, unreachable, and self-path)",
+      "fixture": "fixtures/73_graph_shortest_path_directed_and_undirected.json"
+    },
+    {
+      "id": "74_graph_hubs_bridges_articulation_orphans",
+      "description": "Knowledge Graph iterative Tarjan bridges, articulation points, top hubs, orphans, and grouped unresolved-link frequency report",
+      "fixture": "fixtures/74_graph_hubs_bridges_articulation_orphans.json"
+    },
+    {
+      "id": "75_graph_analytics_http_api",
+      "description": "Live HTTP GET /api/graph/analytics and GET /api/graph/path endpoints returning PageRank, clusters, bridges, and shortest path",
+      "fixture": "fixtures/75_graph_analytics_http_api.json"
+    },
+    {
+      "id": "76_watch_daemon_create_modify_delete_md",
+      "description": "Live OS notify watch daemon + debouncer syncing created, modified, renamed, and deleted .md files into SQLite WAL",
+      "fixture": "fixtures/76_watch_daemon_create_modify_delete_md.json"
+    },
+    {
+      "id": "77_watch_daemon_canvas_and_base_updates",
+      "description": "Live OS notify watch daemon tracking .canvas and .base file creations, updates, and deletions in SQLite WAL",
+      "fixture": "fixtures/77_watch_daemon_canvas_and_base_updates.json"
+    },
+    {
+      "id": "78_serve_watch_live_sse_granular_events",
+      "description": "Live serve --watch pushing granular SSE events (note_updated, base_updated, note_deleted) on external disk edits",
+      "fixture": "fixtures/78_serve_watch_live_sse_granular_events.json"
+    },
+    {
+      "id": "79_base_edge_cases_unicode_null_divzero",
+      "description": "Obsidian .base edge cases: Unicode filenames/properties/tags, missing fields, default() fallback, and safe division-by-zero",
+      "fixture": "fixtures/79_base_edge_cases_unicode_null_divzero.json"
+    },
+    {
+      "id": "80_base_and_graph_scale_2000_gate",
+      "description": "2,000-note synthetic vault verifying .base view query, PageRank, connected components, and shortest path accuracy & latency gate",
+      "fixture": "fixtures/80_base_and_graph_scale_2000_gate.json"
+    },
+    {
+      "id": "81_graph_embeds_and_canvas_analytics",
+      "description": "Knowledge Graph analytics incorporating note-to-note ![[Embed]] edges and .canvas backlinks into clusters and shortest paths",
+      "fixture": "fixtures/81_graph_embeds_and_canvas_analytics.json"
+    },
+    {
+      "id": "82_base_view_filters_and_xss_sanitization",
+      "description": "Obsidian .base view-level filters combined with top-level filters and XSS sanitization of script/javascript: values in cards HTML",
+      "fixture": "fixtures/82_base_view_filters_and_xss_sanitization.json"
     }
   ]
 }

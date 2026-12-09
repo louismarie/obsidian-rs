@@ -1,0 +1,23 @@
+{
+  "files": {
+    "Hub.md": "# Hub\nCentral roadmap.\n",
+    "Projects/A.md": "---\nstatus: active\npriority: 3\ntags: [work/backend]\n---\n# A\nSee [[Hub]].\n",
+    "Projects/B.md": "---\nstatus: review\npriority: 1\ntags: [work/frontend]\n---\n# B\nSee [[Hub]].\n",
+    "Projects/C.md": "---\nstatus: active\npriority: 1\ntags: [work, archived]\n---\n# C\nSee [[Hub]].\n",
+    "Projects/D.md": "---\nstatus: active\npriority: 1\ntags: [work]\n---\n# D\nNo hub link.\n",
+    "Personal/E.md": "---\nstatus: active\npriority: 1\ntags: [work]\n---\n# E\nSee [[Hub]].\n",
+    "FilterTree.base": "filters:\n  and:\n    - file.inFolder(\"Projects\")\n    - file.hasTag(\"work\")\n    - file.hasLink(\"Hub\")\n    - or:\n        - status == \"active\"\n        - priority <= 1\n    - not:\n        - file.hasTag(\"archived\")\nviews:\n  - type: table\n    name: Filtered\n    order: [file.name, status, priority]\n    sort:\n      - property: file.name\n        direction: ASC\n"
+  },
+  "expected_notes": 6,
+  "base_checks": [
+    {
+      "base_path": "FilterTree.base",
+      "expected_count": 2,
+      "expected_files": ["Projects/A.md", "Projects/B.md"],
+      "expected_rows": [
+        ["A", "active", 3],
+        ["B", "review", 1]
+      ]
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "files": {
+    "Hub.md": "# Hub\n",
+    "Tasks/Alpha.md": "---\nprice: 20\n---\n# Alpha\nqty:: 5\nowner:: alice\nSee [[Hub]].\n",
+    "Tasks/Beta.md": "---\nprice: 30\n---\n# Beta\n[qty:: 2] (owner:: bob)\nSee [[Hub]].\n",
+    "Inline.base": "filters:\n  and:\n    - file.inFolder(\"Tasks\")\n    - file.hasLink(\"Hub\")\nformulas:\n  total: price * qty\nviews:\n  - type: table\n    name: SQLite Backed\n    order: [file.name, owner, formula.total]\n    sort:\n      - property: formula.total\n        direction: DESC\n"
+  },
+  "expected_notes": 3,
+  "base_checks": [
+    {
+      "base_path": "Inline.base",
+      "via_sqlite": true,
+      "expected_count": 2,
+      "expected_files": ["Tasks/Alpha.md", "Tasks/Beta.md"],
+      "expected_rows": [
+        ["Alpha", "alice", 100],
+        ["Beta", "bob", 60]
+      ]
+    }
+  ]
+}

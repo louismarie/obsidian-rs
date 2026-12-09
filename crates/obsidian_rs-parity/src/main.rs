@@ -3,10 +3,11 @@
 use clap::{Parser, Subcommand};
 use obsidian_rs_core::{
     apply_rename_in_memory, create_or_open_daily_note, doctor_vault, generate_synthetic_vault,
-    generate_synthetic_vault_in_memory, index_directory, index_vault, parse_canvas, publish_vault,
-    rename_note_in_vault, render_note_to_html, render_synthetic_note, sanitize_html, start_server,
-    DailyNoteConfig, DataviewResult, FoldState, PublishConfig, RenderOptions, ServerConfig,
-    VaultIndex, VaultStore,
+    generate_synthetic_vault_in_memory, index_directory, index_vault, parse_base, parse_canvas,
+    publish_vault, rename_note_in_vault, render_base_view_to_html, render_note_to_html,
+    render_synthetic_note, sanitize_html, start_server, start_vault_watch, DailyNoteConfig,
+    DataviewResult, FoldState, GraphAnalyticsConfig, PublishConfig, RenderOptions, ServerConfig,
+    VaultIndex, VaultStore, WatchConfig,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -35,8 +36,8 @@ enum Command {
         live_oracle: bool,
     },
     Bench {
-        /// Number of notes for the full-scale disk + FTS5 + Dataview benchmark
-        #[arg(long, default_value_t = 50_000)]
+        /// Number of notes for the full-scale disk + FTS5 + Dataview + .base + PageRank benchmark
+        #[arg(long, default_value_t = 100_000)]
         notes: usize,
     },
 }
@@ -398,6 +399,9 @@ fn eval_fixture(
     check_disk_dataview_cases(&files, fixture, &mut checks_run, &mut failures)?;
     check_disk_rename_cases(&files, fixture, &mut checks_run, &mut failures)?;
     check_sanitize_html_cases(fixture, &mut checks_run, &mut failures)?;
+    check_base_cases(&idx, &files, fixture, &mut checks_run, &mut failures)?;
+    check_graph_analytics_cases(&idx, fixture, &mut checks_run, &mut failures)?;
+    check_watch_daemon_cases(&files, fixture, &mut checks_run, &mut failures)?;
 
     // Optional latency gate (debug builds get 5x headroom vs release threshold)
     if let Some(max_ms) = fixture
@@ -1424,8 +1428,19 @@ fn check_server_cases(
         .get("server_watch_ms")
         .and_then(serde_json::Value::as_u64)
         .unwrap_or(0);
+    let server_watch = fixture
+        .get("server_watch")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
     let mut cfg = ServerConfig::new(&dir, 0);
     cfg.watch_interval_ms = watch_ms;
+    cfg.watch = server_watch;
+    if let Some(db_ms) = fixture
+        .get("server_debounce_ms")
+        .and_then(serde_json::Value::as_u64)
+    {
+        cfg.debounce_ms = db_ms;
+    }
     let handle = start_server(cfg)?;
     let addr = handle.addr();
 
@@ -1598,6 +1613,14 @@ fn check_server_cases(
                         fs::create_dir_all(p)?;
                     }
                     fs::write(&full, content)?;
+                } else if let Some(del_path) = trig
+                    .get("disk_delete_path")
+                    .and_then(serde_json::Value::as_str)
+                {
+                    let full = dir.join(del_path);
+                    if full.exists() {
+                        fs::remove_file(&full)?;
+                    }
                 } else {
                     let m = trig
                         .get("method")
@@ -1610,7 +1633,11 @@ fn check_server_cases(
                     let b = trig.get("body").and_then(serde_json::Value::as_str);
                     let _ = send_http_with_headers(addr, m, p, &[], b)?;
                 }
-                std::thread::sleep(Duration::from_millis(40));
+                let delay = trig
+                    .get("delay_ms")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(40);
+                std::thread::sleep(Duration::from_millis(delay));
             }
         }
 
@@ -2529,6 +2556,42 @@ fn run_bench(notes: usize) -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let dv_group_ms = dv_group_t0.elapsed().as_secs_f64() * 1000.0;
 
+    let bench_base_yaml = concat!(
+        "filters:\n",
+        "  and:\n",
+        "    - file.inFolder(\"Projects\")\n",
+        "    - or:\n",
+        "        - status == \"active\"\n",
+        "        - priority <= 2\n",
+        "    - not:\n",
+        "        - status == \"archived\"\n",
+        "formulas:\n",
+        "  weight: priority * 10 + file.links.length\n",
+        "views:\n",
+        "  - type: table\n",
+        "    name: Top Projects\n",
+        "    order:\n",
+        "      - file.name\n",
+        "      - status\n",
+        "      - priority\n",
+        "      - formula.weight\n",
+        "    sort:\n",
+        "      - property: formula.weight\n",
+        "        direction: DESC\n",
+        "    limit: 50\n",
+    );
+    let base_t0 = Instant::now();
+    let _ = idx.evaluate_base_yaml("Bench.base", bench_base_yaml, None)?;
+    let base_view_ms = base_t0.elapsed().as_secs_f64() * 1000.0;
+
+    let pr_t0 = Instant::now();
+    let gcfg = GraphAnalyticsConfig {
+        include_cluster_nodes: false,
+        ..GraphAnalyticsConfig::default()
+    };
+    let _ = idx.graph_analytics(&gcfg);
+    let pagerank_ms = pr_t0.elapsed().as_secs_f64() * 1000.0;
+
     drop(idx);
 
     let fts_t0 = Instant::now();
@@ -2610,7 +2673,639 @@ fn run_bench(notes: usize) -> Result<(), Box<dyn std::error::Error>> {
         "  Dataview query latency:     TABLE={:.2} ms, TASK={:.2} ms, GROUP BY={:.2} ms",
         dv_table_ms, dv_task_ms, dv_group_ms
     );
+    println!("  Obsidian .base view query:  {:.2} ms", base_view_ms);
+    println!("  Knowledge Graph PageRank:   {:.2} ms", pagerank_ms);
     println!("  Peak RSS (VmHWM):           {:.2} MB", peak_rss_mb);
+    Ok(())
+}
+
+fn check_base_cases(
+    idx: &VaultIndex,
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("base_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+
+    for check in checks {
+        *checks_run += 1;
+        let base_path = check
+            .get("base_path")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("Inline.base");
+        let view_name = check.get("view").and_then(serde_json::Value::as_str);
+        let via_sqlite = check
+            .get("via_sqlite")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+
+        let eval_res = if let Some(yaml) = check.get("yaml").and_then(serde_json::Value::as_str) {
+            idx.evaluate_base_yaml(base_path, yaml, view_name)
+        } else if via_sqlite {
+            let dir = make_temp_dir("base_sql")?;
+            write_vault_files(&dir, files)?;
+            let mut store = VaultStore::open(&dir)?;
+            let _ = store.refresh()?;
+            let r = store.evaluate_base(base_path, view_name);
+            drop(store);
+            let _ = fs::remove_dir_all(&dir);
+            r
+        } else if idx.bases.contains_key(base_path) {
+            idx.evaluate_base(base_path, view_name)
+        } else if let Some(raw_yaml) = files.get(base_path) {
+            parse_base(base_path, raw_yaml).and_then(|doc| {
+                obsidian_rs_core::evaluate_base_view(&doc, view_name, &idx.notes, &idx.graph)
+            })
+        } else {
+            idx.evaluate_base(base_path, view_name)
+        };
+
+        if let Some(exp_err) = check
+            .get("expected_error_contains")
+            .and_then(serde_json::Value::as_str)
+        {
+            match eval_res {
+                Ok(ok) => failures.push(format!(
+                    "base({base_path}): expected error containing '{exp_err}', got Ok({} rows)",
+                    ok.rows.len()
+                )),
+                Err(err) => {
+                    let msg = err.to_string();
+                    if !msg.to_lowercase().contains(&exp_err.to_lowercase()) {
+                        failures.push(format!(
+                            "base({base_path}): error '{msg}' did not contain '{exp_err}'"
+                        ));
+                    }
+                }
+            }
+            continue;
+        }
+
+        let res = match eval_res {
+            Ok(r) => r,
+            Err(err) => {
+                failures.push(format!("base({base_path}): unexpected error: {err}"));
+                continue;
+            }
+        };
+
+        if let Some(exp_type) = check
+            .get("expected_view_type")
+            .and_then(serde_json::Value::as_str)
+        {
+            if res.view_type.as_str() != exp_type {
+                failures.push(format!(
+                    "base({base_path}) view_type: got '{}', expected '{exp_type}'",
+                    res.view_type.as_str()
+                ));
+            }
+        }
+        if let Some(exp_name) = check
+            .get("expected_view_name")
+            .and_then(serde_json::Value::as_str)
+        {
+            if res.view_name != exp_name {
+                failures.push(format!(
+                    "base({base_path}) view_name: got '{}', expected '{exp_name}'",
+                    res.view_name
+                ));
+            }
+        }
+        if let Some(exp_cols) = check.get("expected_columns") {
+            let exp: Vec<String> = serde_json::from_value(exp_cols.clone())?;
+            if res.columns != exp {
+                failures.push(format!(
+                    "base({base_path}) columns: got {:?}, expected {exp:?}",
+                    res.columns
+                ));
+            }
+        }
+        if let Some(exp_labels) = check.get("expected_column_labels") {
+            let exp: Vec<String> = serde_json::from_value(exp_labels.clone())?;
+            if res.column_labels != exp {
+                failures.push(format!(
+                    "base({base_path}) column_labels: got {:?}, expected {exp:?}",
+                    res.column_labels
+                ));
+            }
+        }
+        if let Some(exp_files) = check.get("expected_files") {
+            let exp: Vec<String> = serde_json::from_value(exp_files.clone())?;
+            let got: Vec<String> = res.rows.iter().map(|r| r.file.clone()).collect();
+            if got != exp {
+                failures.push(format!(
+                    "base({base_path}) files: got {got:?}, expected {exp:?}"
+                ));
+            }
+        }
+        if let Some(exp_count) = check
+            .get("expected_count")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if res.rows.len() != exp_count as usize {
+                failures.push(format!(
+                    "base({base_path}) row count: got {}, expected {exp_count}",
+                    res.rows.len()
+                ));
+            }
+        }
+        if let Some(exp_total) = check
+            .get("expected_total_matched")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if res.total_matched != exp_total as usize {
+                failures.push(format!(
+                    "base({base_path}) total_matched: got {}, expected {exp_total}",
+                    res.total_matched
+                ));
+            }
+        }
+        if let Some(exp_rows) = check.get("expected_rows") {
+            let got_cells: Vec<&Vec<obsidian_rs_core::YamlValue>> =
+                res.rows.iter().map(|r| &r.cells).collect();
+            let got_json = serde_json::to_value(&got_cells)?;
+            if &got_json != exp_rows {
+                failures.push(format!(
+                    "base({base_path}) rows: got {got_json}, expected {exp_rows}"
+                ));
+            }
+        }
+        if let Some(exp_groups) = check
+            .get("expected_groups")
+            .and_then(serde_json::Value::as_array)
+        {
+            let got_groups: Vec<serde_json::Value> = res
+                .groups
+                .iter()
+                .map(|g| serde_json::json!({ "key": g.key, "count": g.count }))
+                .collect();
+            if &got_groups != exp_groups {
+                failures.push(format!(
+                    "base({base_path}) groups: got {got_groups:?}, expected {exp_groups:?}"
+                ));
+            }
+        }
+        if let Some(subs) = check
+            .get("expected_html_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            let html = render_base_view_to_html(&res, &RenderOptions::default());
+            for sub in subs.iter().filter_map(serde_json::Value::as_str) {
+                if !html.contains(sub) {
+                    failures.push(format!("base({base_path}) html missing '{sub}'"));
+                }
+            }
+        }
+        if let Some(subs) = check
+            .get("expected_html_not_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            let html = render_base_view_to_html(&res, &RenderOptions::default());
+            for sub in subs.iter().filter_map(serde_json::Value::as_str) {
+                if html.contains(sub) {
+                    failures.push(format!(
+                        "base({base_path}) html unexpectedly contained '{sub}'"
+                    ));
+                }
+            }
+        }
+        if let Some(subs) = check
+            .get("expected_markdown_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            let md = res.render_markdown();
+            for sub in subs.iter().filter_map(serde_json::Value::as_str) {
+                if !md.contains(sub) {
+                    failures.push(format!("base({base_path}) markdown missing '{sub}'"));
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn check_graph_analytics_cases(
+    idx: &VaultIndex,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(gcheck) = fixture.get("graph_analytics_checks") else {
+        return Ok(());
+    };
+    *checks_run += 1;
+
+    let mut cfg = GraphAnalyticsConfig::default();
+    if let Some(top) = gcheck.get("top_n").and_then(serde_json::Value::as_u64) {
+        cfg.top_n = top as usize;
+    }
+    if let Some(d) = gcheck.get("damping").and_then(serde_json::Value::as_f64) {
+        cfg.damping = d;
+    }
+
+    let t0 = Instant::now();
+    let report = idx.graph_analytics(&cfg);
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    if let Some(max_ms) = gcheck
+        .get("max_analytics_ms")
+        .and_then(serde_json::Value::as_f64)
+    {
+        let limit = if cfg!(debug_assertions) {
+            max_ms * 5.0
+        } else {
+            max_ms
+        };
+        if elapsed_ms > limit {
+            failures.push(format!(
+                "graph_analytics latency {elapsed_ms:.2}ms exceeded {limit:.2}ms"
+            ));
+        }
+    }
+
+    if let Some(exp_order) = gcheck.get("expected_top_pagerank_prefix") {
+        let exp: Vec<String> = serde_json::from_value(exp_order.clone())?;
+        let got: Vec<String> = report
+            .top_pagerank
+            .iter()
+            .take(exp.len())
+            .map(|e| e.path.clone())
+            .collect();
+        if got != exp {
+            failures.push(format!(
+                "graph_analytics top_pagerank prefix: got {got:?}, expected {exp:?}"
+            ));
+        }
+    }
+
+    if let Some(exp_sum) = gcheck
+        .get("expected_pagerank_sum_approx")
+        .and_then(serde_json::Value::as_f64)
+    {
+        if (report.pagerank_sum - exp_sum).abs() > 1e-5 {
+            failures.push(format!(
+                "graph_analytics pagerank_sum: got {}, expected ~{exp_sum}",
+                report.pagerank_sum
+            ));
+        }
+    }
+
+    if let Some(exp_cc) = gcheck
+        .get("expected_cluster_count")
+        .and_then(serde_json::Value::as_u64)
+    {
+        if report.cluster_count != exp_cc as usize {
+            failures.push(format!(
+                "graph_analytics cluster_count: got {}, expected {exp_cc}",
+                report.cluster_count
+            ));
+        }
+    }
+
+    if let Some(exp_largest) = gcheck
+        .get("expected_largest_cluster_size")
+        .and_then(serde_json::Value::as_u64)
+    {
+        if report.largest_cluster_size != exp_largest as usize {
+            failures.push(format!(
+                "graph_analytics largest_cluster_size: got {}, expected {exp_largest}",
+                report.largest_cluster_size
+            ));
+        }
+    }
+
+    if let Some(exp_clusters) = gcheck
+        .get("expected_clusters")
+        .and_then(serde_json::Value::as_array)
+    {
+        if report.clusters.len() != exp_clusters.len() {
+            failures.push(format!(
+                "graph_analytics clusters len: got {}, expected {}",
+                report.clusters.len(),
+                exp_clusters.len()
+            ));
+        } else {
+            for (got_c, exp_c) in report.clusters.iter().zip(exp_clusters.iter()) {
+                if let Some(sz) = exp_c.get("size").and_then(serde_json::Value::as_u64) {
+                    if got_c.size != sz as usize {
+                        failures.push(format!(
+                            "cluster[{}] size: got {}, expected {sz}",
+                            got_c.id, got_c.size
+                        ));
+                    }
+                }
+                if let Some(hub) = exp_c.get("hub").and_then(serde_json::Value::as_str) {
+                    if got_c.hub != hub {
+                        failures.push(format!(
+                            "cluster[{}] hub: got '{}', expected '{hub}'",
+                            got_c.id, got_c.hub
+                        ));
+                    }
+                }
+                if let Some(nodes_val) = exp_c.get("nodes") {
+                    let exp_nodes: Vec<String> = serde_json::from_value(nodes_val.clone())?;
+                    if got_c.nodes != exp_nodes {
+                        failures.push(format!(
+                            "cluster[{}] nodes: got {:?}, expected {exp_nodes:?}",
+                            got_c.id, got_c.nodes
+                        ));
+                    }
+                }
+                if let Some(top_tag) = exp_c.get("top_tag").and_then(serde_json::Value::as_str) {
+                    if got_c.top_tags.first().map(|t| t.tag.as_str()) != Some(top_tag) {
+                        failures.push(format!(
+                            "cluster[{}] top_tag: got {:?}, expected '{top_tag}'",
+                            got_c.id, got_c.top_tags
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(exp_bridges) = gcheck.get("expected_bridges") {
+        let exp: Vec<Vec<String>> = serde_json::from_value(exp_bridges.clone())?;
+        let got: Vec<Vec<String>> = report
+            .bridges
+            .iter()
+            .map(|b| vec![b.from.clone(), b.to.clone()])
+            .collect();
+        if got != exp {
+            failures.push(format!(
+                "graph_analytics bridges: got {got:?}, expected {exp:?}"
+            ));
+        }
+    }
+
+    if let Some(exp_cuts) = gcheck
+        .get("expected_articulation_points")
+        .and_then(sorted_string_array)
+    {
+        let mut got = report.articulation_points.clone();
+        got.sort();
+        if got != exp_cuts {
+            failures.push(format!(
+                "graph_analytics articulation_points: got {got:?}, expected {exp_cuts:?}"
+            ));
+        }
+    }
+
+    if let Some(exp_hub) = gcheck
+        .get("expected_top_hub")
+        .and_then(serde_json::Value::as_str)
+    {
+        if report.top_hubs.first().map(|h| h.path.as_str()) != Some(exp_hub) {
+            failures.push(format!(
+                "graph_analytics top_hub: got {:?}, expected '{exp_hub}'",
+                report.top_hubs.first().map(|h| &h.path)
+            ));
+        }
+    }
+
+    if let Some(exp_orphans) = gcheck.get("expected_orphans").and_then(sorted_string_array) {
+        let mut got = report.orphans.clone();
+        got.sort();
+        if got != exp_orphans {
+            failures.push(format!(
+                "graph_analytics orphans: got {got:?}, expected {exp_orphans:?}"
+            ));
+        }
+    }
+
+    if let Some(exp_unres) = gcheck
+        .get("expected_unresolved_report")
+        .and_then(serde_json::Value::as_array)
+    {
+        let got: Vec<serde_json::Value> = report
+            .unresolved_links
+            .iter()
+            .map(|u| serde_json::json!({ "target": u.target, "count": u.count }))
+            .collect();
+        if &got != exp_unres {
+            failures.push(format!(
+                "graph_analytics unresolved_report: got {got:?}, expected {exp_unres:?}"
+            ));
+        }
+    }
+
+    if let Some(paths) = gcheck
+        .get("shortest_paths")
+        .and_then(serde_json::Value::as_array)
+    {
+        for sp in paths {
+            *checks_run += 1;
+            let from = sp
+                .get("from")
+                .and_then(serde_json::Value::as_str)
+                .ok_or("shortest_path missing from")?;
+            let to = sp
+                .get("to")
+                .and_then(serde_json::Value::as_str)
+                .ok_or("shortest_path missing to")?;
+            let undir = sp
+                .get("undirected")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
+            let res = idx.shortest_path(from, to, undir);
+
+            if let Some(exp_found) = sp
+                .get("expected_found")
+                .and_then(serde_json::Value::as_bool)
+            {
+                if res.found != exp_found {
+                    failures.push(format!(
+                        "shortest_path({from}->{to}, undir={undir}) found: got {}, expected {exp_found}",
+                        res.found
+                    ));
+                }
+            }
+            if let Some(exp_hops) = sp.get("expected_hops").and_then(serde_json::Value::as_u64) {
+                if res.hops != exp_hops as usize {
+                    failures.push(format!(
+                        "shortest_path({from}->{to}) hops: got {}, expected {exp_hops}",
+                        res.hops
+                    ));
+                }
+            }
+            if let Some(exp_path) = sp.get("expected_path") {
+                let exp: Vec<String> = serde_json::from_value(exp_path.clone())?;
+                if res.path != exp {
+                    failures.push(format!(
+                        "shortest_path({from}->{to}) path: got {:?}, expected {exp:?}",
+                        res.path
+                    ));
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn check_watch_daemon_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(wcheck) = fixture.get("watch_daemon_checks") else {
+        return Ok(());
+    };
+    *checks_run += 1;
+
+    let dir = make_temp_dir("watch")?;
+    write_vault_files(&dir, files)?;
+
+    let debounce_ms = wcheck
+        .get("debounce_ms")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(40);
+    let mut cfg = WatchConfig::new(&dir);
+    cfg.debounce_ms = debounce_ms;
+    let daemon = start_vault_watch(cfg)?;
+
+    let mut observed: Vec<(String, String)> = Vec::new();
+    if let Some(steps) = wcheck.get("steps").and_then(serde_json::Value::as_array) {
+        for step in steps {
+            let op = step
+                .get("op")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("write");
+            match op {
+                "write" => {
+                    let rel = step
+                        .get("path")
+                        .and_then(serde_json::Value::as_str)
+                        .ok_or("watch write step missing path")?;
+                    let content = step
+                        .get("content")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("");
+                    let full = dir.join(rel);
+                    if let Some(parent) = full.parent() {
+                        fs::create_dir_all(parent)?;
+                    }
+                    fs::write(&full, content)?;
+                }
+                "delete" => {
+                    let rel = step
+                        .get("path")
+                        .and_then(serde_json::Value::as_str)
+                        .ok_or("watch delete step missing path")?;
+                    let full = dir.join(rel);
+                    if full.exists() {
+                        fs::remove_file(&full)?;
+                    }
+                }
+                "rename" => {
+                    let from = step
+                        .get("from")
+                        .and_then(serde_json::Value::as_str)
+                        .ok_or("watch rename step missing from")?;
+                    let to = step
+                        .get("to")
+                        .and_then(serde_json::Value::as_str)
+                        .ok_or("watch rename step missing to")?;
+                    let to_full = dir.join(to);
+                    if let Some(parent) = to_full.parent() {
+                        fs::create_dir_all(parent)?;
+                    }
+                    fs::rename(dir.join(from), &to_full)?;
+                }
+                _ => {}
+            }
+
+            // Collect debounced batch for this step
+            if let Some(batch) = daemon.recv_timeout(Duration::from_secs(3)) {
+                for ev in batch.events {
+                    observed.push((ev.event.as_str().to_string(), ev.path));
+                }
+            }
+            // Drain any trailing split batch within a brief window
+            while let Some(extra) = daemon.recv_timeout(Duration::from_millis(100)) {
+                for ev in extra.events {
+                    observed.push((ev.event.as_str().to_string(), ev.path));
+                }
+            }
+        }
+    }
+
+    daemon.shutdown();
+
+    if let Some(exp_events) = wcheck
+        .get("expected_events")
+        .and_then(serde_json::Value::as_array)
+    {
+        for item in exp_events {
+            let kind = item
+                .get("event")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            let path = item
+                .get("path")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            if !observed.iter().any(|(k, p)| k == kind && p == path) {
+                failures.push(format!(
+                    "watch_daemon missing event ({kind}, {path}); observed={observed:?}"
+                ));
+            }
+        }
+    }
+
+    // Verify SQLite WAL state directly after watcher stops (without calling refresh!)
+    let store = VaultStore::open(&dir)?;
+    if let Some(exp_notes) = wcheck
+        .get("expected_store_note_count")
+        .and_then(serde_json::Value::as_u64)
+    {
+        if store.note_count() != exp_notes as usize {
+            failures.push(format!(
+                "watch_daemon store.note_count: got {}, expected {exp_notes}",
+                store.note_count()
+            ));
+        }
+    }
+    if let Some(exp_canvases) = wcheck
+        .get("expected_store_canvas_count")
+        .and_then(serde_json::Value::as_u64)
+    {
+        if store.canvas_count() != exp_canvases as usize {
+            failures.push(format!(
+                "watch_daemon store.canvas_count: got {}, expected {exp_canvases}",
+                store.canvas_count()
+            ));
+        }
+    }
+    if let Some(exp_bases) = wcheck
+        .get("expected_store_base_count")
+        .and_then(serde_json::Value::as_u64)
+    {
+        if store.base_count() != exp_bases as usize {
+            failures.push(format!(
+                "watch_daemon store.base_count: got {}, expected {exp_bases}",
+                store.base_count()
+            ));
+        }
+    }
+    if let Some(fts_checks) = wcheck
+        .get("post_fts_checks")
+        .and_then(serde_json::Value::as_array)
+    {
+        for fc in fts_checks {
+            verify_fts5_query(&store, fc, failures)?;
+        }
+    }
+
+    drop(store);
+    let _ = fs::remove_dir_all(&dir);
     Ok(())
 }
 

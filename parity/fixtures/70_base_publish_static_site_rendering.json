@@ -1,0 +1,30 @@
+{
+  "files": {
+    "Index.md": "---\npublish: true\n---\n# Catalog Home\n\n![[Catalog.base#Card View]]\n\n```base\nfilters:\n  and:\n    - file.inFolder(\"Items\")\nformulas:\n  val: price * qty\nviews:\n  - type: table\n    name: Inline Base\n    order: [file.name, formula.val]\n    sort:\n      - property: formula.val\n        direction: DESC\n```\n",
+    "Items/PublicItem.md": "---\npublish: true\nprice: 25\nqty: 4\n---\n# Public Item\n",
+    "Items/DraftItem.md": "---\ndraft: true\nprice: 999\nqty: 9\n---\n# Secret Draft\n",
+    "Catalog.base": "filters:\n  and:\n    - file.inFolder(\"Items\")\nformulas:\n  val: price * qty\nviews:\n  - type: table\n    name: Table View\n    order: [file.name, formula.val]\n  - type: cards\n    name: Card View\n    order: [file.name, formula.val]\n"
+  },
+  "expected_notes": 3,
+  "publish_checks": {
+    "site_title": "Base Garden",
+    "base_url": "https://garden.example.com",
+    "expected_published_notes": 2,
+    "expected_skipped_drafts": 1,
+    "expected_files_exist": [
+      "index.html",
+      "Catalog.base.html",
+      "Items/PublicItem.html",
+      "sitemap.xml"
+    ],
+    "expected_file_contains": {
+      "index.html": ["base-cards", "base-table", "PublicItem", "100"],
+      "Catalog.base.html": ["Table View", "Card View", "PublicItem", "100"],
+      "sitemap.xml": ["Catalog.base.html"]
+    },
+    "expected_file_not_contains": {
+      "index.html": ["DraftItem", "999"],
+      "Catalog.base.html": ["DraftItem", "999"]
+    }
+  }
+}

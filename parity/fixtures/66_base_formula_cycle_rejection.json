@@ -1,0 +1,23 @@
+{
+  "files": {
+    "Note.md": "---\nprice: 10\n---\n# Note\n"
+  },
+  "expected_notes": 1,
+  "base_checks": [
+    {
+      "base_path": "SelfCycle.base",
+      "yaml": "formulas:\n  a: formula.a + 1\nviews:\n  - type: table\n    name: Bad\n",
+      "expected_error_contains": "cyclic formula"
+    },
+    {
+      "base_path": "TwoCycle.base",
+      "yaml": "formulas:\n  alpha: formula.beta * 2\n  beta: formula.alpha + 1\nviews:\n  - type: table\n    name: Bad\n",
+      "expected_error_contains": "cyclic formula"
+    },
+    {
+      "base_path": "ThreeCycle.base",
+      "yaml": "formulas:\n  x: y + 1\n  y: z + 1\n  z: x + 1\nviews:\n  - type: table\n    name: Bad\n",
+      "expected_error_contains": "cyclic formula"
+    }
+  ]
+}

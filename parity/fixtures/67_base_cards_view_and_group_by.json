@@ -1,0 +1,24 @@
+{
+  "files": {
+    "Books/Dune.md": "---\ngenre: scifi\nrating: 5\ncover: covers/dune.jpg\n---\n# Dune\n",
+    "Books/Neuromancer.md": "---\ngenre: scifi\nrating: 4\ncover: covers/neuro.jpg\n---\n# Neuromancer\n",
+    "Books/Hobbit.md": "---\ngenre: fantasy\nrating: 5\ncover: covers/hobbit.jpg\n---\n# Hobbit\n",
+    "Library.base": "filters:\n  and:\n    - file.inFolder(\"Books\")\nviews:\n  - type: cards\n    name: Shelf Cards\n    image: cover\n    groupBy:\n      property: genre\n      direction: ASC\n    order:\n      - file.name\n      - rating\n    sort:\n      - property: rating\n        direction: DESC\n      - property: file.name\n        direction: ASC\n"
+  },
+  "expected_notes": 3,
+  "base_checks": [
+    {
+      "base_path": "Library.base",
+      "view": "Shelf Cards",
+      "expected_view_type": "cards",
+      "expected_count": 3,
+      "expected_files": ["Books/Hobbit.md", "Books/Dune.md", "Books/Neuromancer.md"],
+      "expected_groups": [
+        { "key": "fantasy", "count": 1 },
+        { "key": "scifi", "count": 2 }
+      ],
+      "expected_html_contains": ["base-cards", "base-card", "base-group-title", "covers/dune.jpg", "fantasy", "scifi"],
+      "expected_markdown_contains": ["### fantasy (1)", "### scifi (2)", "**Dune**"]
+    }
+  ]
+}

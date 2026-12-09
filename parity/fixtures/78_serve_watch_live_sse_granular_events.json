@@ -1,0 +1,35 @@
+{
+  "files": {
+    "Seed.md": "---\nprice: 10\nqty: 2\n---\n# Seed\n"
+  },
+  "expected_notes": 1,
+  "server_watch": true,
+  "server_debounce_ms": 35,
+  "sse_checks": {
+    "max_events": 3,
+    "triggers": [
+      {
+        "disk_write_path": "Ephemeral.md",
+        "content": "# Ephemeral\nCreated externally.\n",
+        "delay_ms": 130
+      },
+      {
+        "disk_write_path": "Live.base",
+        "content": "formulas:\n  total: price * qty\nviews:\n  - type: table\n    name: Live\n",
+        "delay_ms": 130
+      },
+      {
+        "disk_delete_path": "Ephemeral.md",
+        "delay_ms": 130
+      }
+    ],
+    "expected_stream_contains": [
+      "event: connected",
+      "event: note_updated",
+      "Ephemeral.md",
+      "event: base_updated",
+      "Live.base",
+      "event: note_deleted"
+    ]
+  }
+}

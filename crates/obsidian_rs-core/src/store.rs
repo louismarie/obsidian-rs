@@ -1,3 +1,4 @@
+use crate::bases::{evaluate_base_yaml, is_base_path, parse_base, BaseDocument, BaseViewResult};
 use crate::canvas::{is_canvas_path, parse_canvas, CanvasDocument};
 use crate::dataview::DataviewResult;
 use crate::error::VaultError;
@@ -30,8 +31,14 @@ pub struct RefreshStats {
     pub deleted: usize,
     pub canvases_updated: usize,
     pub canvases_deleted: usize,
+    #[serde(default)]
+    pub bases_updated: usize,
+    #[serde(default)]
+    pub bases_deleted: usize,
     pub total_notes: usize,
     pub total_canvases: usize,
+    #[serde(default)]
+    pub total_bases: usize,
     pub changed_paths: Vec<String>,
     pub deleted_paths: Vec<String>,
 }
@@ -99,6 +106,7 @@ pub struct VaultStore {
     conn: Connection,
     known_notes: HashMap<String, CachedFileMeta>,
     known_canvases: HashMap<String, CachedFileMeta>,
+    known_bases: HashMap<String, CachedFileMeta>,
 }
 
 impl VaultStore {
@@ -130,6 +138,7 @@ impl VaultStore {
 
         let known_notes = load_known_notes(&conn)?;
         let known_canvases = load_known_canvases(&conn)?;
+        let known_bases = load_known_bases(&conn)?;
 
         Ok(Self {
             vault_root: root,
@@ -137,6 +146,7 @@ impl VaultStore {
             conn,
             known_notes,
             known_canvases,
+            known_bases,
         })
     }
 
@@ -156,6 +166,10 @@ impl VaultStore {
         self.known_canvases.len()
     }
 
+    pub fn base_count(&self) -> usize {
+        self.known_bases.len()
+    }
+
     /// Incrementally refresh the SQLite FTS5 cache against the vault directory on disk.
     /// Files whose `(mtime_ns, size_bytes)` are unchanged are skipped without opening or parsing.
     /// Files whose metadata changed are SHA-256 hashed; if content hash is unchanged only `mtime_ns`
@@ -163,7 +177,9 @@ impl VaultStore {
     pub fn refresh(&mut self) -> Result<RefreshStats, VaultError> {
         let scanned = scan_vault_metadata_parallel(&self.vault_root)?;
         let mut stats = RefreshStats {
-            scanned_files: scanned.md_files.len() + scanned.canvas_files.len(),
+            scanned_files: scanned.md_files.len()
+                + scanned.canvas_files.len()
+                + scanned.base_files.len(),
             ..RefreshStats::default()
         };
 
@@ -215,34 +231,64 @@ impl VaultStore {
             .cloned()
             .collect();
 
+        let mut seen_bases: HashMap<&str, ()> = HashMap::with_capacity(scanned.base_files.len());
+        let mut changed_bases: Vec<&DiskFileEntry> = Vec::new();
+        for entry in &scanned.base_files {
+            seen_bases.insert(entry.rel_path.as_str(), ());
+            match self.known_bases.get(&entry.rel_path) {
+                Some(meta)
+                    if meta.mtime_ns == entry.mtime_ns && meta.size_bytes == entry.size_bytes =>
+                {
+                    stats.unchanged_skipped += 1;
+                }
+                _ => {
+                    changed_bases.push(entry);
+                }
+            }
+        }
+
+        let deleted_bases: Vec<String> = self
+            .known_bases
+            .keys()
+            .filter(|k| !seen_bases.contains_key(k.as_str()))
+            .cloned()
+            .collect();
+
         if changed_md.is_empty()
             && deleted_md.is_empty()
             && changed_canvases.is_empty()
             && deleted_canvases.is_empty()
+            && changed_bases.is_empty()
+            && deleted_bases.is_empty()
         {
             stats.total_notes = self.known_notes.len();
             stats.total_canvases = self.known_canvases.len();
+            stats.total_bases = self.known_bases.len();
             return Ok(stats);
         }
 
         // Cold bulk-load fast path: batch parse in 4,000-note chunks & single-pass FTS5 rebuild
         if self.known_notes.is_empty() && deleted_md.is_empty() && changed_md.len() >= 1000 {
-            self.cold_bulk_insert(&changed_md, &changed_canvases, &mut stats)?;
+            self.cold_bulk_insert(&changed_md, &changed_canvases, &changed_bases, &mut stats)?;
             stats.changed_paths.sort();
             stats.total_notes = self.known_notes.len();
             stats.total_canvases = self.known_canvases.len();
+            stats.total_bases = self.known_bases.len();
             return Ok(stats);
         }
 
         // Parse changed Markdown files in parallel
         let prepared_md = prepare_md_updates(&changed_md, &self.known_notes)?;
         let prepared_canvases = prepare_canvas_updates(&changed_canvases, &self.known_canvases)?;
+        let prepared_bases = prepare_base_updates(&changed_bases, &self.known_bases)?;
 
         self.apply_prepared_updates(
             prepared_md,
             deleted_md,
             prepared_canvases,
             deleted_canvases,
+            prepared_bases,
+            deleted_bases,
             &mut stats,
         )?;
 
@@ -250,6 +296,7 @@ impl VaultStore {
         stats.deleted_paths.sort();
         stats.total_notes = self.known_notes.len();
         stats.total_canvases = self.known_canvases.len();
+        stats.total_bases = self.known_bases.len();
         Ok(stats)
     }
 
@@ -257,6 +304,7 @@ impl VaultStore {
         &mut self,
         changed_md: &[&DiskFileEntry],
         changed_canvases: &[&DiskFileEntry],
+        changed_bases: &[&DiskFileEntry],
         stats: &mut RefreshStats,
     ) -> Result<(), VaultError> {
         let tx = self
@@ -382,6 +430,47 @@ impl VaultStore {
                     }
                 }
             }
+
+            if !changed_bases.is_empty() {
+                let prepared_b = prepare_base_updates(changed_bases, &self.known_bases)?;
+                let mut insert_base = tx
+                    .prepare(
+                        "INSERT OR REPLACE INTO bases (path, mtime_ns, size_bytes, sha256, base_yaml)
+                         VALUES (?1, ?2, ?3, ?4, ?5)",
+                    )
+                    .map_err(|e| VaultError::Store(format!("prepare cold base failed: {e}")))?;
+                for upd in prepared_b {
+                    if let PreparedBaseUpdate::Full {
+                        path,
+                        mtime_ns,
+                        size_bytes,
+                        sha256,
+                        base_yaml,
+                    } = upd
+                    {
+                        insert_base
+                            .execute(params![
+                                &path,
+                                mtime_ns,
+                                size_bytes as i64,
+                                &sha256,
+                                &base_yaml,
+                            ])
+                            .map_err(|e| {
+                                VaultError::Store(format!("cold base insert failed: {e}"))
+                            })?;
+                        self.known_bases.insert(
+                            path,
+                            CachedFileMeta {
+                                mtime_ns,
+                                size_bytes,
+                                sha256,
+                            },
+                        );
+                        stats.bases_updated += 1;
+                    }
+                }
+            }
         }
 
         tx.execute_batch(
@@ -410,6 +499,8 @@ impl VaultStore {
         let mut deleted_md = Vec::new();
         let mut canvas_entries = Vec::new();
         let mut deleted_canvases = Vec::new();
+        let mut base_entries = Vec::new();
+        let mut deleted_bases = Vec::new();
 
         for raw in rel_paths {
             let rel = normalize_vault_path(raw);
@@ -419,48 +510,82 @@ impl VaultStore {
             let abs = self.vault_root.join(&rel);
             stats.scanned_files += 1;
             if is_markdown_path(&rel) {
-                if abs.is_file() {
-                    let meta = fs::metadata(&abs).map_err(|source| VaultError::Io {
-                        path: abs.clone(),
-                        source,
-                    })?;
-                    md_entries.push(DiskFileEntry {
-                        abs_path: abs,
-                        rel_path: rel,
-                        mtime_ns: file_mtime_ns(&meta),
-                        size_bytes: meta.len(),
-                    });
-                } else if self.known_notes.contains_key(&rel) {
-                    deleted_md.push(rel);
+                match fs::metadata(&abs) {
+                    Ok(meta) if meta.is_file() => {
+                        md_entries.push(DiskFileEntry {
+                            abs_path: abs,
+                            rel_path: rel,
+                            mtime_ns: file_mtime_ns(&meta),
+                            size_bytes: meta.len(),
+                        });
+                    }
+                    Ok(_) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        if self.known_notes.contains_key(&rel) {
+                            deleted_md.push(rel);
+                        }
+                    }
+                    Err(source) => {
+                        return Err(VaultError::Io { path: abs, source });
+                    }
                 }
             } else if is_canvas_path(&rel) {
-                if abs.is_file() {
-                    let meta = fs::metadata(&abs).map_err(|source| VaultError::Io {
-                        path: abs.clone(),
-                        source,
-                    })?;
-                    canvas_entries.push(DiskFileEntry {
-                        abs_path: abs,
-                        rel_path: rel,
-                        mtime_ns: file_mtime_ns(&meta),
-                        size_bytes: meta.len(),
-                    });
-                } else if self.known_canvases.contains_key(&rel) {
-                    deleted_canvases.push(rel);
+                match fs::metadata(&abs) {
+                    Ok(meta) if meta.is_file() => {
+                        canvas_entries.push(DiskFileEntry {
+                            abs_path: abs,
+                            rel_path: rel,
+                            mtime_ns: file_mtime_ns(&meta),
+                            size_bytes: meta.len(),
+                        });
+                    }
+                    Ok(_) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        if self.known_canvases.contains_key(&rel) {
+                            deleted_canvases.push(rel);
+                        }
+                    }
+                    Err(source) => {
+                        return Err(VaultError::Io { path: abs, source });
+                    }
+                }
+            } else if is_base_path(&rel) {
+                match fs::metadata(&abs) {
+                    Ok(meta) if meta.is_file() => {
+                        base_entries.push(DiskFileEntry {
+                            abs_path: abs,
+                            rel_path: rel,
+                            mtime_ns: file_mtime_ns(&meta),
+                            size_bytes: meta.len(),
+                        });
+                    }
+                    Ok(_) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        if self.known_bases.contains_key(&rel) {
+                            deleted_bases.push(rel);
+                        }
+                    }
+                    Err(source) => {
+                        return Err(VaultError::Io { path: abs, source });
+                    }
                 }
             }
         }
 
         let md_refs: Vec<&DiskFileEntry> = md_entries.iter().collect();
         let canvas_refs: Vec<&DiskFileEntry> = canvas_entries.iter().collect();
+        let base_refs: Vec<&DiskFileEntry> = base_entries.iter().collect();
         let prepared_md = prepare_md_updates(&md_refs, &self.known_notes)?;
         let prepared_canvases = prepare_canvas_updates(&canvas_refs, &self.known_canvases)?;
+        let prepared_bases = prepare_base_updates(&base_refs, &self.known_bases)?;
 
         self.apply_prepared_updates(
             prepared_md,
             deleted_md,
             prepared_canvases,
             deleted_canvases,
+            prepared_bases,
+            deleted_bases,
             &mut stats,
         )?;
 
@@ -468,15 +593,19 @@ impl VaultStore {
         stats.deleted_paths.sort();
         stats.total_notes = self.known_notes.len();
         stats.total_canvases = self.known_canvases.len();
+        stats.total_bases = self.known_bases.len();
         Ok(stats)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn apply_prepared_updates(
         &mut self,
         prepared_md: Vec<PreparedMdUpdate>,
         deleted_md: Vec<String>,
         prepared_canvases: Vec<PreparedCanvasUpdate>,
         deleted_canvases: Vec<String>,
+        prepared_bases: Vec<PreparedBaseUpdate>,
+        deleted_bases: Vec<String>,
         stats: &mut RefreshStats,
     ) -> Result<(), VaultError> {
         let tx = self
@@ -724,6 +853,95 @@ impl VaultStore {
                     stats.canvases_deleted += 1;
                 }
             }
+
+            if !prepared_bases.is_empty() {
+                let mut upsert_base = tx
+                    .prepare_cached(
+                        "INSERT INTO bases (path, mtime_ns, size_bytes, sha256, base_yaml)
+                         VALUES (?1, ?2, ?3, ?4, ?5)
+                         ON CONFLICT(path) DO UPDATE SET
+                             mtime_ns = excluded.mtime_ns,
+                             size_bytes = excluded.size_bytes,
+                             sha256 = excluded.sha256,
+                             base_yaml = excluded.base_yaml",
+                    )
+                    .map_err(|e| VaultError::Store(format!("prepare upsert base failed: {e}")))?;
+
+                let mut touch_base = tx
+                    .prepare_cached(
+                        "UPDATE bases SET mtime_ns = ?1, size_bytes = ?2 WHERE path = ?3",
+                    )
+                    .map_err(|e| VaultError::Store(format!("prepare touch base failed: {e}")))?;
+
+                for upd in prepared_bases {
+                    match upd {
+                        PreparedBaseUpdate::TouchOnly {
+                            path,
+                            mtime_ns,
+                            size_bytes,
+                            sha256,
+                        } => {
+                            touch_base
+                                .execute(params![mtime_ns, size_bytes as i64, &path])
+                                .map_err(|e| {
+                                    VaultError::Store(format!("touch base failed: {e}"))
+                                })?;
+                            self.known_bases.insert(
+                                path,
+                                CachedFileMeta {
+                                    mtime_ns,
+                                    size_bytes,
+                                    sha256,
+                                },
+                            );
+                            stats.mtime_only_touched += 1;
+                        }
+                        PreparedBaseUpdate::Full {
+                            path,
+                            mtime_ns,
+                            size_bytes,
+                            sha256,
+                            base_yaml,
+                        } => {
+                            upsert_base
+                                .execute(params![
+                                    &path,
+                                    mtime_ns,
+                                    size_bytes as i64,
+                                    &sha256,
+                                    &base_yaml,
+                                ])
+                                .map_err(|e| {
+                                    VaultError::Store(format!("upsert base failed: {e}"))
+                                })?;
+                            stats.changed_paths.push(path.clone());
+                            self.known_bases.insert(
+                                path,
+                                CachedFileMeta {
+                                    mtime_ns,
+                                    size_bytes,
+                                    sha256,
+                                },
+                            );
+                            stats.bases_updated += 1;
+                        }
+                    }
+                }
+            }
+
+            if !deleted_bases.is_empty() {
+                let mut delete_base = tx
+                    .prepare_cached("DELETE FROM bases WHERE path = ?1")
+                    .map_err(|e| VaultError::Store(format!("prepare delete base failed: {e}")))?;
+                for path in deleted_bases {
+                    delete_base
+                        .execute(params![&path])
+                        .map_err(|e| VaultError::Store(format!("delete base failed: {e}")))?;
+                    self.known_bases.remove(&path);
+                    stats.deleted_paths.push(path);
+                    stats.bases_deleted += 1;
+                }
+            }
         }
 
         tx.commit()
@@ -938,6 +1156,36 @@ impl VaultStore {
         idx.query_dataview(query)
     }
 
+    /// Retrieve raw YAML content of a `.base` file stored in SQLite `bases`.
+    pub fn get_stored_base(&self, path: &str) -> Result<Option<String>, VaultError> {
+        let norm = normalize_vault_path(path);
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT base_yaml FROM bases WHERE path = ?1")
+            .map_err(|e| VaultError::Store(format!("prepare get_stored_base failed: {e}")))?;
+        stmt.query_row(params![norm], |row| row.get::<_, String>(0))
+            .optional()
+            .map_err(|e| VaultError::Store(format!("get_stored_base failed: {e}")))
+    }
+
+    /// Evaluate an Obsidian `.base` view over the SQLite-backed frontmatter, inline-field, and graph index.
+    pub fn evaluate_base(
+        &self,
+        base_path: &str,
+        view_name: Option<&str>,
+    ) -> Result<BaseViewResult, VaultError> {
+        let norm = normalize_vault_path(base_path);
+        let yaml = self
+            .get_stored_base(&norm)?
+            .or_else(|| {
+                let with_ext = format!("{norm}.base");
+                self.get_stored_base(&with_ext).ok().flatten()
+            })
+            .ok_or_else(|| VaultError::BaseEval(format!("base file not found in store: {norm}")))?;
+        let idx = self.load_vault_index()?;
+        evaluate_base_yaml(&norm, &yaml, view_name, &idx.notes, &idx.graph)
+    }
+
     /// Verify FTS5 internal index consistency (used in tests and diagnostics).
     pub fn verify_fts_integrity(&self) -> Result<(), VaultError> {
         self.conn
@@ -1040,12 +1288,33 @@ impl VaultStore {
             }
         }
 
-        // Also scan attachment filenames (non-md, non-canvas) lightly so image embeds resolve
+        let mut bases: BTreeMap<String, BaseDocument> = BTreeMap::new();
+        let mut bstmt = self
+            .conn
+            .prepare("SELECT path, base_yaml FROM bases ORDER BY path ASC")
+            .map_err(|e| VaultError::Store(format!("prepare load bases failed: {e}")))?;
+        let brows = bstmt
+            .query_map([], |row| {
+                let p: String = row.get(0)?;
+                let y: String = row.get(1)?;
+                Ok((p, y))
+            })
+            .map_err(|e| VaultError::Store(format!("query bases failed: {e}")))?;
+        for row in brows {
+            let (p, y) = row.map_err(|e| VaultError::Store(format!("base row failed: {e}")))?;
+            attachments.insert(p.clone());
+            if let Ok(doc) = parse_base(&p, &y) {
+                bases.insert(doc.path.clone(), doc);
+            }
+        }
+
+        // Also scan attachment filenames (non-md, non-canvas, non-base) lightly so image embeds resolve
         collect_attachments_only(&self.vault_root, &self.vault_root, &mut attachments)?;
 
         Ok(build_vault_index_from_vec(
             parsed_notes,
             canvases,
+            bases,
             &attachments,
         ))
     }
@@ -1151,7 +1420,15 @@ fn init_schema(conn: &Connection) -> Result<(), VaultError> {
             canvas_json TEXT NOT NULL
         );
 
-        INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '2');",
+        CREATE TABLE IF NOT EXISTS bases (
+            path TEXT PRIMARY KEY,
+            mtime_ns INTEGER NOT NULL,
+            size_bytes INTEGER NOT NULL,
+            sha256 TEXT NOT NULL,
+            base_yaml TEXT NOT NULL
+        );
+
+        INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '3');",
     )
     .map_err(|e| VaultError::Store(format!("failed to initialize SQLite FTS5 schema: {e}")))?;
 
@@ -1239,6 +1516,36 @@ fn load_known_canvases(conn: &Connection) -> Result<HashMap<String, CachedFileMe
     Ok(map)
 }
 
+fn load_known_bases(conn: &Connection) -> Result<HashMap<String, CachedFileMeta>, VaultError> {
+    let mut stmt = conn
+        .prepare("SELECT path, mtime_ns, size_bytes, sha256 FROM bases")
+        .map_err(|e| VaultError::Store(format!("load known bases failed: {e}")))?;
+    let rows = stmt
+        .query_map([], |row| {
+            let path: String = row.get(0)?;
+            let mtime_ns: i64 = row.get(1)?;
+            let size_i64: i64 = row.get(2)?;
+            let sha256: String = row.get(3)?;
+            Ok((
+                path,
+                CachedFileMeta {
+                    mtime_ns,
+                    size_bytes: size_i64.max(0) as u64,
+                    sha256,
+                },
+            ))
+        })
+        .map_err(|e| VaultError::Store(format!("query known bases failed: {e}")))?;
+
+    let mut map = HashMap::new();
+    for item in rows {
+        let (path, meta) =
+            item.map_err(|e| VaultError::Store(format!("decode base meta failed: {e}")))?;
+        map.insert(path, meta);
+    }
+    Ok(map)
+}
+
 #[derive(Debug, Clone)]
 struct DiskFileEntry {
     abs_path: PathBuf,
@@ -1250,6 +1557,7 @@ struct DiskFileEntry {
 struct DiskScanResult {
     md_files: Vec<DiskFileEntry>,
     canvas_files: Vec<DiskFileEntry>,
+    base_files: Vec<DiskFileEntry>,
 }
 
 fn scan_vault_metadata_parallel(root: &Path) -> Result<DiskScanResult, VaultError> {
@@ -1261,6 +1569,7 @@ fn scan_vault_metadata_parallel(root: &Path) -> Result<DiskScanResult, VaultErro
     let mut top_dirs: Vec<PathBuf> = Vec::new();
     let mut md_files: Vec<DiskFileEntry> = Vec::new();
     let mut canvas_files: Vec<DiskFileEntry> = Vec::new();
+    let mut base_files: Vec<DiskFileEntry> = Vec::new();
 
     for entry_res in read_dir {
         let entry = entry_res.map_err(|source| VaultError::Io {
@@ -1303,13 +1612,30 @@ fn scan_vault_metadata_parallel(root: &Path) -> Result<DiskScanResult, VaultErro
                     mtime_ns: file_mtime_ns(&meta),
                     size_bytes: meta.len(),
                 });
+            } else if is_base_path(&rel_norm) {
+                let meta = entry.metadata().map_err(|source| VaultError::Io {
+                    path: path.clone(),
+                    source,
+                })?;
+                base_files.push(DiskFileEntry {
+                    abs_path: path,
+                    rel_path: rel_norm,
+                    mtime_ns: file_mtime_ns(&meta),
+                    size_bytes: meta.len(),
+                });
             }
         }
     }
 
     if top_dirs.len() <= 1 {
         for dir in top_dirs {
-            scan_dir_recursive(root, &dir, &mut md_files, &mut canvas_files)?;
+            scan_dir_recursive(
+                root,
+                &dir,
+                &mut md_files,
+                &mut canvas_files,
+                &mut base_files,
+            )?;
         }
     } else {
         let mut results: Vec<Result<DiskScanResult, VaultError>> =
@@ -1320,10 +1646,18 @@ fn scan_vault_metadata_parallel(root: &Path) -> Result<DiskScanResult, VaultErro
                 handles.push(scope.spawn(move || {
                     let mut local_md = Vec::new();
                     let mut local_canvas = Vec::new();
-                    scan_dir_recursive(root, &dir, &mut local_md, &mut local_canvas)?;
+                    let mut local_base = Vec::new();
+                    scan_dir_recursive(
+                        root,
+                        &dir,
+                        &mut local_md,
+                        &mut local_canvas,
+                        &mut local_base,
+                    )?;
                     Ok(DiskScanResult {
                         md_files: local_md,
                         canvas_files: local_canvas,
+                        base_files: local_base,
                     })
                 }));
             }
@@ -1341,12 +1675,14 @@ fn scan_vault_metadata_parallel(root: &Path) -> Result<DiskScanResult, VaultErro
             let part = res?;
             md_files.extend(part.md_files);
             canvas_files.extend(part.canvas_files);
+            base_files.extend(part.base_files);
         }
     }
 
     Ok(DiskScanResult {
         md_files,
         canvas_files,
+        base_files,
     })
 }
 
@@ -1355,6 +1691,7 @@ fn scan_dir_recursive(
     dir: &Path,
     md_files: &mut Vec<DiskFileEntry>,
     canvas_files: &mut Vec<DiskFileEntry>,
+    base_files: &mut Vec<DiskFileEntry>,
 ) -> Result<(), VaultError> {
     let read_dir = fs::read_dir(dir).map_err(|source| VaultError::Io {
         path: dir.to_path_buf(),
@@ -1402,11 +1739,22 @@ fn scan_dir_recursive(
                     mtime_ns: file_mtime_ns(&meta),
                     size_bytes: meta.len(),
                 });
+            } else if is_base_path(&rel_norm) {
+                let meta = entry.metadata().map_err(|source| VaultError::Io {
+                    path: path.clone(),
+                    source,
+                })?;
+                base_files.push(DiskFileEntry {
+                    abs_path: path,
+                    rel_path: rel_norm,
+                    mtime_ns: file_mtime_ns(&meta),
+                    size_bytes: meta.len(),
+                });
             }
         }
     }
     for sub in subdirs {
-        scan_dir_recursive(root, &sub, md_files, canvas_files)?;
+        scan_dir_recursive(root, &sub, md_files, canvas_files, base_files)?;
     }
     Ok(())
 }
@@ -1439,7 +1787,10 @@ fn collect_attachments_only(
         } else if file_type.is_file() {
             let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy();
             let rel_norm = normalize_vault_path(&rel);
-            if !is_markdown_path(&rel_norm) && !is_canvas_path(&rel_norm) {
+            if !is_markdown_path(&rel_norm)
+                && !is_canvas_path(&rel_norm)
+                && !is_base_path(&rel_norm)
+            {
                 attachments.insert(rel_norm);
             }
         }
@@ -1504,6 +1855,22 @@ enum PreparedCanvasUpdate {
         size_bytes: u64,
         sha256: String,
         canvas_json: String,
+    },
+}
+
+enum PreparedBaseUpdate {
+    TouchOnly {
+        path: String,
+        mtime_ns: i64,
+        size_bytes: u64,
+        sha256: String,
+    },
+    Full {
+        path: String,
+        mtime_ns: i64,
+        size_bytes: u64,
+        sha256: String,
+        base_yaml: String,
     },
 }
 
@@ -1651,6 +2018,40 @@ fn prepare_canvas_updates(
                 size_bytes: entry.size_bytes,
                 sha256,
                 canvas_json: content,
+            });
+        }
+    }
+    Ok(out)
+}
+
+fn prepare_base_updates(
+    entries: &[&DiskFileEntry],
+    known_bases: &HashMap<String, CachedFileMeta>,
+) -> Result<Vec<PreparedBaseUpdate>, VaultError> {
+    let mut out = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let content = fs::read_to_string(&entry.abs_path).map_err(|source| VaultError::Io {
+            path: entry.abs_path.clone(),
+            source,
+        })?;
+        let sha256 = sha256_hex(content.as_bytes());
+        if known_bases
+            .get(&entry.rel_path)
+            .is_some_and(|m| m.sha256 == sha256)
+        {
+            out.push(PreparedBaseUpdate::TouchOnly {
+                path: entry.rel_path.clone(),
+                mtime_ns: entry.mtime_ns,
+                size_bytes: entry.size_bytes,
+                sha256,
+            });
+        } else {
+            out.push(PreparedBaseUpdate::Full {
+                path: entry.rel_path.clone(),
+                mtime_ns: entry.mtime_ns,
+                size_bytes: entry.size_bytes,
+                sha256,
+                base_yaml: content,
             });
         }
     }

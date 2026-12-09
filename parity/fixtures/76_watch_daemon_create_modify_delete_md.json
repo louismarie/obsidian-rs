@@ -1,0 +1,50 @@
+{
+  "files": {
+    "Initial.md": "# Initial\nOriginal note.\n",
+    "ToRename.md": "# Before Rename\nOld content.\n"
+  },
+  "expected_notes": 2,
+  "watch_daemon_checks": {
+    "debounce_ms": 35,
+    "steps": [
+      {
+        "op": "write",
+        "path": "Notes/Created.md",
+        "content": "# Created\nNeedle watch_created_token_76.\n"
+      },
+      {
+        "op": "write",
+        "path": "Initial.md",
+        "content": "# Initial V2\nNeedle watch_modified_token_76.\n"
+      },
+      {
+        "op": "rename",
+        "from": "ToRename.md",
+        "to": "Renamed.md"
+      },
+      {
+        "op": "delete",
+        "path": "Notes/Created.md"
+      }
+    ],
+    "expected_events": [
+      { "event": "note_updated", "path": "Notes/Created.md" },
+      { "event": "note_updated", "path": "Initial.md" },
+      { "event": "note_deleted", "path": "ToRename.md" },
+      { "event": "note_updated", "path": "Renamed.md" },
+      { "event": "note_deleted", "path": "Notes/Created.md" }
+    ],
+    "expected_store_note_count": 2,
+    "post_fts_checks": [
+      {
+        "query": "watch_modified_token_76",
+        "expected_top_path": "Initial.md",
+        "expected_count": 1
+      },
+      {
+        "query": "watch_created_token_76",
+        "expected_count": 0
+      }
+    ]
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "files": {
+    "Overview.md": "# Overview\nTranscludes ![[DeepDive]].\n",
+    "DeepDive.md": "# DeepDive\nTarget referenced only by embed.\n",
+    "Board.canvas": "{\"nodes\":[{\"id\":\"n1\",\"type\":\"file\",\"file\":\"Overview.md\",\"x\":0,\"y\":0,\"width\":200,\"height\":100}],\"edges\":[]}"
+  },
+  "expected_notes": 2,
+  "expected_canvases": 1,
+  "graph_analytics_checks": {
+    "expected_cluster_count": 1,
+    "expected_largest_cluster_size": 3,
+    "expected_pagerank_sum_approx": 1.0,
+    "shortest_paths": [
+      {
+        "from": "Board.canvas",
+        "to": "DeepDive.md",
+        "undirected": false,
+        "expected_found": true,
+        "expected_hops": 2,
+        "expected_path": ["Board.canvas", "Overview.md", "DeepDive.md"]
+      }
+    ]
+  }
+}

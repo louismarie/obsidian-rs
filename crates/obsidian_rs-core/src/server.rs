@@ -1,3 +1,5 @@
+use crate::analytics::GraphAnalyticsConfig;
+use crate::bases::{is_base_path, parse_base, render_base_view_to_html};
 use crate::error::VaultError;
 use crate::parser::LinkKind;
 use crate::rename::rename_note_in_vault;
@@ -7,6 +9,7 @@ use crate::templates::{
     atomic_write_file, current_utc_ymdhms, ensure_markdown_ext, expand_template, parse_hm_time,
     parse_iso_date, resolve_confined_vault_path, validate_safe_vault_rel_path, TemplateContext,
 };
+use crate::watch::{classify_refresh_events, DebouncedPathWatcher};
 use crate::VaultIndex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,6 +37,11 @@ pub struct ServerConfig {
     pub port: u16,
     /// Interval in milliseconds for the live incremental filesystem watcher (`0` disables polling).
     pub watch_interval_ms: u64,
+    /// Enable live OS `notify` watcher daemon mode (`serve --watch`), emitting granular SSE events
+    /// (`note_updated`, `note_deleted`, `base_updated`, `base_deleted`, `canvas_updated`, `canvas_deleted`).
+    pub watch: bool,
+    /// Burst debounce window in milliseconds for the OS filesystem watcher (default: `60`).
+    pub debounce_ms: u64,
 }
 
 impl ServerConfig {
@@ -43,8 +51,17 @@ impl ServerConfig {
             host: "127.0.0.1".to_string(),
             port,
             watch_interval_ms: 500,
+            watch: false,
+            debounce_ms: 60,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SseChannelMode {
+    Legacy,
+    Granular,
+    All,
 }
 
 #[derive(Debug, Clone)]
@@ -56,7 +73,7 @@ struct SseEvent {
 
 struct EventHub {
     next_id: AtomicU64,
-    subscribers: Mutex<Vec<SyncSender<SseEvent>>>,
+    subscribers: Mutex<Vec<(SyncSender<SseEvent>, SseChannelMode)>>,
 }
 
 impl EventHub {
@@ -67,15 +84,15 @@ impl EventHub {
         }
     }
 
-    fn subscribe(&self) -> mpsc::Receiver<SseEvent> {
+    fn subscribe(&self, mode: SseChannelMode) -> mpsc::Receiver<SseEvent> {
         let (tx, rx) = mpsc::sync_channel(SSE_CHANNEL_CAPACITY);
         if let Ok(mut subs) = self.subscribers.lock() {
-            subs.push(tx);
+            subs.push((tx, mode));
         }
         rx
     }
 
-    fn publish(&self, event_name: &str, payload: &serde_json::Value) {
+    fn publish_with_kind(&self, event_name: &str, payload: &serde_json::Value, granular: bool) {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let ev = SseEvent {
             id,
@@ -83,11 +100,29 @@ impl EventHub {
             data: payload.to_string(),
         };
         if let Ok(mut subs) = self.subscribers.lock() {
-            subs.retain(|tx| match tx.try_send(ev.clone()) {
-                Ok(()) | Err(TrySendError::Full(_)) => true,
-                Err(TrySendError::Disconnected(_)) => false,
+            subs.retain(|(tx, mode)| {
+                let deliver = match mode {
+                    SseChannelMode::All => true,
+                    SseChannelMode::Granular => granular,
+                    SseChannelMode::Legacy => !granular,
+                };
+                if !deliver {
+                    return true;
+                }
+                match tx.try_send(ev.clone()) {
+                    Ok(()) | Err(TrySendError::Full(_)) => true,
+                    Err(TrySendError::Disconnected(_)) => false,
+                }
             });
         }
+    }
+
+    fn publish(&self, event_name: &str, payload: &serde_json::Value) {
+        self.publish_with_kind(event_name, payload, false);
+    }
+
+    fn publish_granular(&self, event_name: &str, payload: &serde_json::Value) {
+        self.publish_with_kind(event_name, payload, true);
     }
 
     fn clear(&self) {
@@ -103,6 +138,7 @@ struct SharedState {
     index: RwLock<VaultIndex>,
     write_lock: Mutex<()>,
     events: EventHub,
+    default_granular_sse: bool,
     stop: Arc<AtomicBool>,
 }
 
@@ -188,36 +224,48 @@ pub fn start_server(config: ServerConfig) -> Result<ServerHandle, VaultError> {
         index: RwLock::new(initial_index),
         write_lock: Mutex::new(()),
         events: EventHub::new(),
+        default_granular_sse: config.watch,
         stop: Arc::clone(&stop),
     });
 
-    // Background incremental watcher thread broadcasting SSE events on disk changes
-    let watcher_thread = if config.watch_interval_ms > 0 {
+    // Background incremental watcher thread using real OS `notify` + burst debouncer
+    // (with graceful fallback to polling if OS watcher initialization is unavailable).
+    let watcher_thread = if config.watch || config.watch_interval_ms > 0 {
         let watch_state = Arc::clone(&state);
         let watch_stop = Arc::clone(&stop);
-        let interval = Duration::from_millis(config.watch_interval_ms.max(50));
+        let debounce_ms = if config.watch {
+            config.debounce_ms.clamp(15, 2000)
+        } else {
+            config
+                .debounce_ms
+                .min(config.watch_interval_ms.max(25))
+                .clamp(15, 500)
+        };
+        let poll_interval = Duration::from_millis(config.watch_interval_ms.max(50));
+        let os_watcher = DebouncedPathWatcher::start(&config.vault_root, debounce_ms).ok();
         Some(thread::spawn(move || {
-            while !watch_stop.load(Ordering::SeqCst) {
-                thread::sleep(interval);
-                if watch_stop.load(Ordering::SeqCst) {
-                    break;
+            if let Some(watcher) = os_watcher {
+                while !watch_stop.load(Ordering::SeqCst) {
+                    match watcher.recv_timeout(Duration::from_millis(40)) {
+                        Ok(paths) if !paths.is_empty() => {
+                            if let Ok(stats) = refresh_paths_and_index(&watch_state, &paths) {
+                                publish_disk_sync_events(&watch_state, &stats);
+                            }
+                        }
+                        Ok(_) => {}
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    }
                 }
-                if let Ok(stats) = refresh_shared_state(&watch_state) {
-                    if stats.added_or_updated > 0
-                        || stats.deleted > 0
-                        || stats.canvases_updated > 0
-                        || stats.canvases_deleted > 0
-                    {
-                        watch_state.events.publish(
-                            "vault_change",
-                            &serde_json::json!({
-                                "action": "disk_sync",
-                                "changed_paths": stats.changed_paths,
-                                "deleted_paths": stats.deleted_paths,
-                                "total_notes": stats.total_notes,
-                                "timestamp_ms": now_epoch_ms(),
-                            }),
-                        );
+                watcher.shutdown();
+            } else {
+                while !watch_stop.load(Ordering::SeqCst) {
+                    thread::sleep(poll_interval);
+                    if watch_stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    if let Ok(stats) = refresh_shared_state(&watch_state) {
+                        publish_disk_sync_events(&watch_state, &stats);
                     }
                 }
             }
@@ -263,6 +311,45 @@ pub fn start_server(config: ServerConfig) -> Result<ServerHandle, VaultError> {
     })
 }
 
+fn publish_disk_sync_events(state: &SharedState, stats: &crate::store::RefreshStats) {
+    if stats.added_or_updated == 0
+        && stats.deleted == 0
+        && stats.canvases_updated == 0
+        && stats.canvases_deleted == 0
+        && stats.bases_updated == 0
+        && stats.bases_deleted == 0
+    {
+        return;
+    }
+
+    let ts = now_epoch_ms();
+    let granular_events = classify_refresh_events(stats, ts);
+    for ev in &granular_events {
+        state.events.publish_granular(
+            ev.event.as_str(),
+            &serde_json::json!({
+                "event": ev.event.as_str(),
+                "path": ev.path,
+                "total_notes": stats.total_notes,
+                "total_bases": stats.total_bases,
+                "timestamp_ms": ts,
+            }),
+        );
+    }
+
+    state.events.publish(
+        "vault_change",
+        &serde_json::json!({
+            "action": "disk_sync",
+            "changed_paths": stats.changed_paths,
+            "deleted_paths": stats.deleted_paths,
+            "total_notes": stats.total_notes,
+            "total_bases": stats.total_bases,
+            "timestamp_ms": ts,
+        }),
+    );
+}
+
 fn refresh_shared_state(state: &SharedState) -> Result<crate::store::RefreshStats, VaultError> {
     let mut store = state
         .store
@@ -273,6 +360,8 @@ fn refresh_shared_state(state: &SharedState) -> Result<crate::store::RefreshStat
         || stats.deleted > 0
         || stats.canvases_updated > 0
         || stats.canvases_deleted > 0
+        || stats.bases_updated > 0
+        || stats.bases_deleted > 0
     {
         let fresh_index = store.load_vault_index()?;
         let mut idx_guard = state
@@ -293,12 +382,20 @@ fn refresh_paths_and_index(
         .lock()
         .map_err(|_| VaultError::Server("store mutex poisoned".into()))?;
     let stats = store.refresh_paths(rel_paths)?;
-    let fresh_index = store.load_vault_index()?;
-    let mut idx_guard = state
-        .index
-        .write()
-        .map_err(|_| VaultError::Server("index rwlock poisoned".into()))?;
-    *idx_guard = fresh_index;
+    if stats.added_or_updated > 0
+        || stats.deleted > 0
+        || stats.canvases_updated > 0
+        || stats.canvases_deleted > 0
+        || stats.bases_updated > 0
+        || stats.bases_deleted > 0
+    {
+        let fresh_index = store.load_vault_index()?;
+        let mut idx_guard = state
+            .index
+            .write()
+            .map_err(|_| VaultError::Server("index rwlock poisoned".into()))?;
+        *idx_guard = fresh_index;
+    }
     Ok(stats)
 }
 
@@ -425,7 +522,14 @@ X-Accel-Buffering: no\r\n\r\n";
     stream.write_all(headers.as_bytes())?;
 
     let note_count = state.index.read().map(|i| i.note_count).unwrap_or(0);
-    let rx = state.events.subscribe();
+    let sse_mode = match req.query.get("events").map(String::as_str) {
+        Some("granular") => SseChannelMode::Granular,
+        Some("legacy") => SseChannelMode::Legacy,
+        Some("all") => SseChannelMode::All,
+        _ if state.default_granular_sse => SseChannelMode::Granular,
+        _ => SseChannelMode::Legacy,
+    };
+    let rx = state.events.subscribe(sse_mode);
 
     let init_payload = serde_json::json!({
         "status": "connected",
@@ -622,6 +726,14 @@ fn route_request(req: &HttpRequest, state: &SharedState) -> HttpResponse {
         }
         ("GET", "/api/search") => handle_search(req, state),
         ("GET", "/api/graph") => handle_graph(state),
+        ("GET", "/api/graph/analytics") => handle_graph_analytics(req, state),
+        ("GET", "/api/graph/path") => handle_graph_path(req, state),
+        ("GET", "/api/bases") => handle_list_bases(state),
+        ("POST", "/api/bases/eval") => handle_eval_base(req, state),
+        ("GET", p) if p.starts_with("/api/bases/") => {
+            let base_path = p.strip_prefix("/api/bases/").unwrap_or("");
+            handle_get_base(base_path, req, state)
+        }
         ("GET", "/api/dataview") | ("POST", "/api/dataview") => handle_dataview(req, state),
         ("POST", "/api/rename") => handle_rename(req, state),
         ("POST", "/api/refresh") => handle_refresh(state),
@@ -646,6 +758,7 @@ fn handle_health(state: &SharedState) -> HttpResponse {
             "status": "ok",
             "note_count": idx.note_count,
             "canvas_count": idx.canvases.len(),
+            "base_count": idx.bases.len(),
             "tag_count": idx.tags.len(),
             "resolved_links": idx.resolved_links,
             "unresolved_links": idx.unresolved_links.len(),
@@ -935,13 +1048,24 @@ fn handle_put_note(raw_path: &str, req: &HttpRequest, state: &SharedState) -> Ht
 
     let new_etag = sha256_hex(new_content.as_bytes());
     let action = if existed { "updated" } else { "created" };
+    let ts = now_epoch_ms();
+    state.events.publish_granular(
+        "note_updated",
+        &serde_json::json!({
+            "event": "note_updated",
+            "action": action,
+            "path": safe_rel,
+            "etag": new_etag,
+            "timestamp_ms": ts,
+        }),
+    );
     state.events.publish(
         "vault_change",
         &serde_json::json!({
             "action": action,
             "path": safe_rel,
             "etag": new_etag,
-            "timestamp_ms": now_epoch_ms(),
+            "timestamp_ms": ts,
         }),
     );
 
@@ -1093,13 +1217,24 @@ fn handle_create_note(req: &HttpRequest, state: &SharedState) -> HttpResponse {
     }
 
     let etag = sha256_hex(final_content.as_bytes());
+    let ts = now_epoch_ms();
+    state.events.publish_granular(
+        "note_updated",
+        &serde_json::json!({
+            "event": "note_updated",
+            "action": "created",
+            "path": safe_rel,
+            "etag": etag,
+            "timestamp_ms": ts,
+        }),
+    );
     state.events.publish(
         "vault_change",
         &serde_json::json!({
             "action": "created",
             "path": safe_rel,
             "etag": etag,
-            "timestamp_ms": now_epoch_ms(),
+            "timestamp_ms": ts,
         }),
     );
 
@@ -1255,6 +1390,17 @@ fn handle_delete_note(raw_path: &str, req: &HttpRequest, state: &SharedState) ->
         return HttpResponse::error_json(500, &err.to_string());
     }
 
+    let ts = now_epoch_ms();
+    state.events.publish_granular(
+        "note_deleted",
+        &serde_json::json!({
+            "event": "note_deleted",
+            "path": safe_rel,
+            "broken_link_count": broken_links.len(),
+            "affected_files": affected_files,
+            "timestamp_ms": ts,
+        }),
+    );
     state.events.publish(
         "vault_change",
         &serde_json::json!({
@@ -1262,7 +1408,7 @@ fn handle_delete_note(raw_path: &str, req: &HttpRequest, state: &SharedState) ->
             "path": safe_rel,
             "broken_link_count": broken_links.len(),
             "affected_files": affected_files,
-            "timestamp_ms": now_epoch_ms(),
+            "timestamp_ms": ts,
         }),
     );
 
@@ -1446,6 +1592,206 @@ fn handle_graph(state: &SharedState) -> HttpResponse {
             "cycles": idx.graph.cycles,
         }),
     )
+}
+
+fn handle_graph_analytics(req: &HttpRequest, state: &SharedState) -> HttpResponse {
+    let Ok(idx) = state.index.read() else {
+        return HttpResponse::error_json(500, "index lock error");
+    };
+    let mut cfg = GraphAnalyticsConfig::default();
+    if let Some(top) = req.query.get("top").and_then(|s| s.parse::<usize>().ok()) {
+        cfg.top_n = top.clamp(1, 500);
+    }
+    if let Some(d) = req.query.get("damping").and_then(|s| s.parse::<f64>().ok()) {
+        cfg.damping = d;
+    }
+    if let Some(it) = req
+        .query
+        .get("iterations")
+        .and_then(|s| s.parse::<usize>().ok())
+    {
+        cfg.max_iterations = it;
+    }
+    if let Some(inc) = req.query.get("include_nodes") {
+        cfg.include_cluster_nodes = !inc.eq_ignore_ascii_case("false") && inc != "0";
+    }
+    let report = idx.graph_analytics(&cfg);
+    let markdown = report.render_markdown();
+    HttpResponse::json(
+        200,
+        &serde_json::json!({
+            "analytics": report,
+            "markdown": markdown,
+        }),
+    )
+}
+
+fn handle_graph_path(req: &HttpRequest, state: &SharedState) -> HttpResponse {
+    let from = req.query.get("from").map(|s| s.trim()).unwrap_or("");
+    let to = req.query.get("to").map(|s| s.trim()).unwrap_or("");
+    if from.is_empty() || to.is_empty() {
+        return HttpResponse::error_json(
+            400,
+            "GET /api/graph/path requires 'from' and 'to' query parameters",
+        );
+    }
+    let undirected = req
+        .query
+        .get("undirected")
+        .is_some_and(|v| v.eq_ignore_ascii_case("true") || v == "1");
+    let Ok(idx) = state.index.read() else {
+        return HttpResponse::error_json(500, "index lock error");
+    };
+    let res = idx.shortest_path(from, to, undirected);
+    HttpResponse::json(200, &res)
+}
+
+fn handle_list_bases(state: &SharedState) -> HttpResponse {
+    let Ok(idx) = state.index.read() else {
+        return HttpResponse::error_json(500, "index lock error");
+    };
+    let bases: Vec<serde_json::Value> = idx
+        .bases
+        .values()
+        .map(|b| {
+            let views: Vec<serde_json::Value> = b
+                .views
+                .iter()
+                .map(|v| {
+                    serde_json::json!({
+                        "name": v.name,
+                        "type": v.view_type.as_str(),
+                        "limit": v.limit,
+                    })
+                })
+                .collect();
+            serde_json::json!({
+                "path": b.path,
+                "formula_count": b.formulas.len(),
+                "views": views,
+            })
+        })
+        .collect();
+    HttpResponse::json(
+        200,
+        &serde_json::json!({
+            "count": bases.len(),
+            "bases": bases,
+        }),
+    )
+}
+
+fn handle_get_base(raw_path: &str, req: &HttpRequest, state: &SharedState) -> HttpResponse {
+    let (norm, abs_path) = match resolve_confined_vault_path(&state.vault_root, raw_path) {
+        Ok(v) => v,
+        Err(err) => return HttpResponse::error_json(403, &err.to_string()),
+    };
+    if !is_base_path(&norm) {
+        let with_ext = format!("{norm}.base");
+        if let Err(err) = resolve_confined_vault_path(&state.vault_root, &with_ext) {
+            return HttpResponse::error_json(403, &err.to_string());
+        }
+    }
+
+    let view_name = req
+        .query
+        .get("view")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty());
+
+    let Ok(idx) = state.index.read() else {
+        return HttpResponse::error_json(500, "index lock error");
+    };
+
+    let result = if idx.bases.contains_key(&norm) || idx.bases.contains_key(&format!("{norm}.base"))
+    {
+        idx.evaluate_base(&norm, view_name)
+    } else if abs_path.is_file() {
+        match fs::read_to_string(&abs_path) {
+            Ok(yaml) => match parse_base(&norm, &yaml) {
+                Ok(doc) => {
+                    crate::bases::evaluate_base_view(&doc, view_name, &idx.notes, &idx.graph)
+                }
+                Err(err) => Err(err),
+            },
+            Err(e) => return HttpResponse::error_json(500, &format!("failed to read base: {e}")),
+        }
+    } else {
+        return HttpResponse::error_json(404, &format!("base not found: {norm}"));
+    };
+
+    match result {
+        Ok(res) => {
+            let markdown = res.render_markdown();
+            let html = render_base_view_to_html(&res, &RenderOptions::default());
+            HttpResponse::json(
+                200,
+                &serde_json::json!({
+                    "base_path": res.base_path,
+                    "view_name": res.view_name,
+                    "view_type": res.view_type.as_str(),
+                    "result": res,
+                    "markdown": markdown,
+                    "html": html,
+                }),
+            )
+        }
+        Err(err) => HttpResponse::error_json(400, &err.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct BaseEvalReqBody {
+    yaml: String,
+    #[serde(default)]
+    view: Option<String>,
+    #[serde(default)]
+    path: Option<String>,
+}
+
+fn handle_eval_base(req: &HttpRequest, state: &SharedState) -> HttpResponse {
+    let body_str = String::from_utf8_lossy(&req.body);
+    let (base_path, yaml, view_name) =
+        if let Ok(parsed) = serde_json::from_str::<BaseEvalReqBody>(&body_str) {
+            (
+                parsed.path.unwrap_or_else(|| "inline.base".to_string()),
+                parsed.yaml,
+                parsed.view,
+            )
+        } else {
+            (
+                "inline.base".to_string(),
+                body_str.into_owned(),
+                req.query.get("view").cloned(),
+            )
+        };
+
+    if yaml.trim().is_empty() {
+        return HttpResponse::error_json(400, "empty .base YAML specification");
+    }
+
+    let Ok(idx) = state.index.read() else {
+        return HttpResponse::error_json(500, "index lock error");
+    };
+
+    match idx.evaluate_base_yaml(&base_path, &yaml, view_name.as_deref()) {
+        Ok(res) => {
+            let markdown = res.render_markdown();
+            let html = render_base_view_to_html(&res, &RenderOptions::default());
+            HttpResponse::json(
+                200,
+                &serde_json::json!({
+                    "base_path": res.base_path,
+                    "view_name": res.view_name,
+                    "view_type": res.view_type.as_str(),
+                    "result": res,
+                    "markdown": markdown,
+                    "html": html,
+                }),
+            )
+        }
+        Err(err) => HttpResponse::error_json(400, &err.to_string()),
+    }
 }
 
 #[derive(Deserialize)]

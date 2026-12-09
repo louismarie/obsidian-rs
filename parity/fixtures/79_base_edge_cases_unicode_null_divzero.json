@@ -1,0 +1,19 @@
+{
+  "files": {
+    "Café/Résumé.md": "---\nprix: 100\nquantité: 0\ntags: [français/recette]\n---\n# Résumé\n",
+    "Café/Bistro.md": "---\nprix: 50\nquantité: 2\ntags: [français]\n---\n# Bistro\n"
+  },
+  "expected_notes": 2,
+  "base_checks": [
+    {
+      "base_path": "Unicode.base",
+      "yaml": "filters:\n  and:\n    - file.hasTag(\"français\")\nformulas:\n  ratio: prix / quantité\n  safe_ratio: default(formula.ratio, -1)\n  missing_check: default(nonexistent_prop, \"fallback\")\nviews:\n  - type: table\n    name: Unicode Safe\n    order: [file.name, formula.safe_ratio, formula.missing_check]\n    sort:\n      - property: file.name\n        direction: ASC\n",
+      "expected_count": 2,
+      "expected_files": ["Café/Bistro.md", "Café/Résumé.md"],
+      "expected_rows": [
+        ["Bistro", 25, "fallback"],
+        ["Résumé", -1, "fallback"]
+      ]
+    }
+  ]
+}

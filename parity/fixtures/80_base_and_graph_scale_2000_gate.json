@@ -1,0 +1,31 @@
+{
+  "synthetic": {
+    "note_count": 2000
+  },
+  "expected_notes": 2000,
+  "expected_resolved_links": 4000,
+  "base_checks": [
+    {
+      "base_path": "Scale.base",
+      "yaml": "filters:\n  and:\n    - file.inFolder(\"Projects\")\n    - or:\n        - status == \"active\"\n        - priority <= 2\n    - not:\n        - status == \"archived\"\nformulas:\n  weight: priority * 10 + file.links.length\nviews:\n  - type: table\n    name: Scale Top\n    order: [file.name, status, priority, formula.weight]\n    sort:\n      - property: formula.weight\n        direction: DESC\n      - property: file.name\n        direction: ASC\n    limit: 25\n",
+      "expected_count": 25
+    }
+  ],
+  "graph_analytics_checks": {
+    "top_n": 10,
+    "expected_pagerank_sum_approx": 1.0,
+    "expected_cluster_count": 1,
+    "expected_largest_cluster_size": 2000,
+    "max_analytics_ms": 150.0,
+    "shortest_paths": [
+      {
+        "from": "Note_00000",
+        "to": "Note_00014",
+        "undirected": false,
+        "expected_found": true,
+        "expected_hops": 2,
+        "expected_path": ["Projects/Note_00000.md", "Resources/Note_00007.md", "People/Note_00014.md"]
+      }
+    ]
+  }
+}

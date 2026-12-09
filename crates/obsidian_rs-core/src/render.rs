@@ -1,3 +1,4 @@
+use crate::bases::render_base_view_to_html;
 use crate::dataview::DataviewResult;
 use crate::graph::LinkResolver;
 use crate::parser::{heading_slug, Note, TaskStatus};
@@ -80,6 +81,9 @@ pub fn render_note_to_html(
         let mut attachments: BTreeSet<String> = BTreeSet::new();
         for c in v.canvases.keys() {
             attachments.insert(c.clone());
+        }
+        for b in v.bases.keys() {
+            attachments.insert(b.clone());
         }
         LinkResolver::new(&v.notes, &attachments)
     });
@@ -327,6 +331,25 @@ fn render_blocks(
                         Err(err) => {
                             out.push_str(&format!(
                                 "<div class=\"dataview-error\">Dataview error: {}</div>",
+                                escape_html(&err.to_string())
+                            ));
+                        }
+                    }
+                    out.push_str("</div>\n");
+                    continue;
+                }
+            }
+
+            if lang.eq_ignore_ascii_case("base") && opts.eval_dataview {
+                if let Some(v) = vault {
+                    out.push_str("<div class=\"base-block\">");
+                    match v.evaluate_base_yaml(&note.path, &code_body, None) {
+                        Ok(res) => {
+                            out.push_str(&render_base_view_to_html(&res, opts));
+                        }
+                        Err(err) => {
+                            out.push_str(&format!(
+                                "<div class=\"base-error\">Base error: {}</div>",
                                 escape_html(&err.to_string())
                             ));
                         }
@@ -1123,6 +1146,30 @@ fn render_embed_html(
                 escape_html(&data_target),
                 escape_html(&chain_display)
             );
+        }
+
+        if let Some(base_doc) = v.bases.get(res_path) {
+            let requested_view = match anchor {
+                EmbedAnchor::Heading(h) => Some(h),
+                _ => None,
+            };
+            return match crate::bases::evaluate_base_view(
+                base_doc,
+                requested_view,
+                &v.notes,
+                &v.graph,
+            ) {
+                Ok(res) => format!(
+                    "<div class=\"internal-embed base-embed\" data-target=\"{}\">{}</div>",
+                    escape_html(&data_target),
+                    render_base_view_to_html(&res, opts)
+                ),
+                Err(err) => format!(
+                    "<div class=\"internal-embed base-embed base-error\" data-target=\"{}\">Base error: {}</div>",
+                    escape_html(&data_target),
+                    escape_html(&err.to_string())
+                ),
+            };
         }
 
         if depth < opts.max_embed_depth {

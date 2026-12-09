@@ -45,4 +45,16 @@ pub enum VaultError {
 
     #[error("invalid path: {0}")]
     InvalidPath(String),
+
+    #[error("base specification parse error: {0}")]
+    BaseParse(String),
+
+    #[error("base evaluation error: {0}")]
+    BaseEval(String),
+
+    #[error("cyclic formula reference in .base specification: {}", .0.join(" -> "))]
+    BaseFormulaCycle(Vec<String>),
+
+    #[error("filesystem watcher error: {0}")]
+    Watch(String),
 }

@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+pub mod analytics;
+pub mod bases;
 pub mod canvas;
 pub mod dataview;
 pub mod doctor;
@@ -14,8 +16,19 @@ pub mod search;
 pub mod server;
 pub mod store;
 pub mod templates;
+pub mod watch;
 pub mod yaml;
 
+pub use analytics::{
+    compute_graph_analytics, compute_pagerank_scores, find_shortest_path, BridgeEdge,
+    GraphAnalyticsConfig, GraphAnalyticsReport, HubNode, PageRankEntry, ShortestPathResult,
+    TagFrequency, TopicCluster, UnresolvedLinkReport,
+};
+pub use bases::{
+    evaluate_base_view, evaluate_base_yaml, is_base_path, parse_base, render_base_view_to_html,
+    BaseDocument, BaseFilter, BaseGroup, BaseGroupBySpec, BasePropertyMeta, BaseRow, BaseSortSpec,
+    BaseViewResult, BaseViewSpec, BaseViewType,
+};
 pub use canvas::{
     extract_canvas_file_refs, is_canvas_path, parse_canvas, validate_canvas, CanvasBackgroundStyle,
     CanvasDocument, CanvasEdge, CanvasEnd, CanvasFileRef, CanvasNode, CanvasNodeKind, CanvasSide,
@@ -61,6 +74,10 @@ pub use templates::{
     parse_hm_time, parse_iso_date, resolve_confined_vault_path, validate_safe_vault_rel_path,
     DailyNoteConfig, DailyNoteResult, TemplateContext, DEFAULT_DAILY_TEMPLATE,
 };
+pub use watch::{
+    classify_refresh_events, is_watched_vault_file, start_vault_watch, DebouncedPathWatcher,
+    VaultWatchDaemon, WatchBatch, WatchConfig, WatchEventKind, WatchFileEvent,
+};
 pub use yaml::{parse_frontmatter, parse_yaml_document, YamlValue};
 
 use serde::{Deserialize, Serialize};
@@ -83,6 +100,8 @@ pub struct VaultIndex {
     pub notes: BTreeMap<String, Note>,
     #[serde(default)]
     pub canvases: BTreeMap<String, CanvasDocument>,
+    #[serde(default)]
+    pub bases: BTreeMap<String, BaseDocument>,
     pub graph: VaultGraph,
 }
 
@@ -95,6 +114,44 @@ impl VaultIndex {
     /// Run a Dataview query (`TABLE`, `LIST`, or `TASK`, including `GROUP BY` and `FLATTEN`).
     pub fn query_dataview(&self, query: &str) -> Result<DataviewResult, VaultError> {
         execute_dataview(&self.notes, &self.graph, query)
+    }
+
+    /// Evaluate a `.base` database view indexed in this vault.
+    pub fn evaluate_base(
+        &self,
+        base_path: &str,
+        view_name: Option<&str>,
+    ) -> Result<BaseViewResult, VaultError> {
+        let norm = normalize_vault_path(base_path);
+        let doc = self
+            .bases
+            .get(&norm)
+            .or_else(|| {
+                let with_ext = format!("{norm}.base");
+                self.bases.get(&with_ext)
+            })
+            .ok_or_else(|| VaultError::BaseEval(format!("base file not found: {norm}")))?;
+        evaluate_base_view(doc, view_name, &self.notes, &self.graph)
+    }
+
+    /// Parse and evaluate an ad-hoc `.base` YAML specification against this vault.
+    pub fn evaluate_base_yaml(
+        &self,
+        base_path: &str,
+        yaml: &str,
+        view_name: Option<&str>,
+    ) -> Result<BaseViewResult, VaultError> {
+        evaluate_base_yaml(base_path, yaml, view_name, &self.notes, &self.graph)
+    }
+
+    /// Compute Knowledge Graph analytics (PageRank, topic clusters, hubs, bridges, orphans, unresolved links).
+    pub fn graph_analytics(&self, config: &GraphAnalyticsConfig) -> GraphAnalyticsReport {
+        compute_graph_analytics(self, config)
+    }
+
+    /// Find the deterministic shortest path between two notes in the knowledge graph.
+    pub fn shortest_path(&self, from: &str, to: &str, undirected: bool) -> ShortestPathResult {
+        find_shortest_path(self, from, to, undirected)
     }
 
     /// Render a note in this vault to HTML (including live Dataview blocks and wikilinks).
@@ -116,6 +173,7 @@ impl VaultIndex {
 pub fn index_vault(files: &BTreeMap<String, String>) -> VaultIndex {
     let mut md_pairs: Vec<(&String, &String)> = Vec::new();
     let mut canvases: BTreeMap<String, CanvasDocument> = BTreeMap::new();
+    let mut bases: BTreeMap<String, BaseDocument> = BTreeMap::new();
     let mut attachments: BTreeSet<String> = BTreeSet::new();
 
     for (path, content) in files {
@@ -124,6 +182,11 @@ pub fn index_vault(files: &BTreeMap<String, String>) -> VaultIndex {
             attachments.insert(norm.clone());
             if let Ok(doc) = parse_canvas(&norm, content) {
                 canvases.insert(doc.path.clone(), doc);
+            }
+        } else if is_base_path(&norm) {
+            attachments.insert(norm.clone());
+            if let Ok(doc) = parse_base(&norm, content) {
+                bases.insert(doc.path.clone(), doc);
             }
         } else if is_attachment_path(&norm) {
             attachments.insert(norm);
@@ -158,12 +221,13 @@ pub fn index_vault(files: &BTreeMap<String, String>) -> VaultIndex {
         all
     };
 
-    build_vault_index_from_vec(parsed, canvases, &attachments)
+    build_vault_index_from_vec(parsed, canvases, bases, &attachments)
 }
 
 pub(crate) fn build_vault_index_from_vec(
     mut parsed_notes: Vec<Note>,
     mut canvases: BTreeMap<String, CanvasDocument>,
+    bases: BTreeMap<String, BaseDocument>,
     attachments: &BTreeSet<String>,
 ) -> VaultIndex {
     parsed_notes.sort_by(|a, b| a.path.cmp(&b.path));
@@ -223,6 +287,7 @@ pub(crate) fn build_vault_index_from_vec(
         total_tasks,
         notes,
         canvases,
+        bases,
         graph,
     }
 }
@@ -250,6 +315,7 @@ fn is_attachment_path(path: &str) -> bool {
                 | "mp4"
                 | "webm"
                 | "canvas"
+                | "base"
                 | "csv"
                 | "json"
         )

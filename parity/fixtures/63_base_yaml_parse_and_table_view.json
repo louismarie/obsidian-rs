@@ -1,0 +1,29 @@
+{
+  "files": {
+    "Projects/Alpha.md": "---\nstatus: active\npriority: 2\nbudget: 4000\n---\n# Alpha\n",
+    "Projects/Beta.md": "---\nstatus: active\npriority: 1\nbudget: 9000\n---\n# Beta\n",
+    "Projects/Gamma.md": "---\nstatus: active\npriority: 1\nbudget: 2000\n---\n# Gamma\n",
+    "Projects/Delta.md": "---\nstatus: paused\npriority: 1\nbudget: 5000\n---\n# Delta\n",
+    "Projects.base": "filters:\n  and:\n    - file.inFolder(\"Projects\")\n    - status == \"active\"\nproperties:\n  file.name:\n    displayName: Project\n  budget:\n    displayName: Budget USD\nviews:\n  - type: table\n    name: Top Active\n    order:\n      - file.name\n      - priority\n      - budget\n    sort:\n      - property: priority\n        direction: ASC\n      - property: budget\n        direction: DESC\n    limit: 2\n"
+  },
+  "expected_notes": 4,
+  "base_checks": [
+    {
+      "base_path": "Projects.base",
+      "view": "Top Active",
+      "expected_view_type": "table",
+      "expected_view_name": "Top Active",
+      "expected_columns": ["file.name", "priority", "budget"],
+      "expected_column_labels": ["Project", "priority", "Budget USD"],
+      "expected_total_matched": 3,
+      "expected_count": 2,
+      "expected_files": ["Projects/Beta.md", "Projects/Gamma.md"],
+      "expected_rows": [
+        ["Beta", 1, 9000],
+        ["Gamma", 1, 2000]
+      ],
+      "expected_markdown_contains": ["| Project | priority | Budget USD |", "| Beta | 1 | 9000 |"],
+      "expected_html_contains": ["<table class=\"base-table\">", "Budget USD", "Beta"]
+    }
+  ]
+}

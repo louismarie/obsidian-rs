@@ -1,3 +1,4 @@
+use crate::bases::{evaluate_base_view, is_base_path, render_base_view_to_html};
 use crate::error::VaultError;
 use crate::fs::index_directory;
 use crate::index_vault;
@@ -169,7 +170,10 @@ pub fn publish_vault_in_memory(
     let mut attachments = BTreeSet::new();
     for path in files.keys() {
         let norm = crate::parser::normalize_vault_path(path);
-        if !norm.to_lowercase().ends_with(".md") && !crate::canvas::is_canvas_path(&norm) {
+        if !norm.to_lowercase().ends_with(".md")
+            && !crate::canvas::is_canvas_path(&norm)
+            && !is_base_path(&norm)
+        {
             attachments.insert(norm);
         }
     }
@@ -256,7 +260,16 @@ fn filter_published_vault(
         }
     }
 
-    let filtered = build_vault_index_from_vec(kept_notes, BTreeMap::new(), attachments);
+    let mut pub_attachments = attachments.clone();
+    for bpath in raw_idx.bases.keys() {
+        pub_attachments.insert(bpath.clone());
+    }
+    let filtered = build_vault_index_from_vec(
+        kept_notes,
+        BTreeMap::new(),
+        raw_idx.bases.clone(),
+        &pub_attachments,
+    );
     (filtered, skipped_drafts, skipped_unpublished)
 }
 
@@ -456,6 +469,51 @@ fn build_static_site_files(
     );
     out.insert("tags/index.html".to_string(), tags_index_html);
     sitemap_urls.insert("tags/index.html".to_string());
+
+    // 3b. Render dedicated static pages for `.base` database views
+    for (base_path, base_doc) in &idx.bases {
+        let base_html_rel = format!("{base_path}.html");
+        let rel_root = relative_root_prefix(&base_html_rel);
+        let render_opts = RenderOptions {
+            include_frontmatter: config.include_frontmatter,
+            eval_dataview: true,
+            note_link_prefix: rel_root.clone(),
+            note_link_suffix: ".html".to_string(),
+            strip_md_extension: true,
+            tag_link_prefix: format!("{rel_root}tags/"),
+            tag_link_suffix: ".html".to_string(),
+            asset_link_prefix: format!("{rel_root}assets/"),
+            max_embed_depth: config.max_embed_depth,
+        };
+        let mut sections = format!(
+            "<article class=\"note-article base-page\"><h1>{}</h1>",
+            escape_html(base_path)
+        );
+        for view in &base_doc.views {
+            match evaluate_base_view(base_doc, Some(&view.name), &idx.notes, &idx.graph) {
+                Ok(res) => {
+                    sections.push_str(&render_base_view_to_html(&res, &render_opts));
+                }
+                Err(err) => {
+                    sections.push_str(&format!(
+                        "<div class=\"base-error\">{}</div>",
+                        escape_html(&err.to_string())
+                    ));
+                }
+            }
+        }
+        sections.push_str("</article>");
+        let page_html = wrap_html_shell(
+            base_path,
+            &config.site_title,
+            &rel_root,
+            &nav_entries,
+            None,
+            &sections,
+        );
+        out.insert(base_html_rel.clone(), page_html);
+        sitemap_urls.insert(base_html_rel);
+    }
 
     // 4. Write `search-index.json`
     let search_json =
@@ -796,7 +854,10 @@ fn collect_vault_attachments(
         } else if ftype.is_file() {
             let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy();
             let norm = crate::parser::normalize_vault_path(&rel);
-            if !norm.to_lowercase().ends_with(".md") && !crate::canvas::is_canvas_path(&norm) {
+            if !norm.to_lowercase().ends_with(".md")
+                && !crate::canvas::is_canvas_path(&norm)
+                && !is_base_path(&norm)
+            {
                 attachments.insert(norm);
             }
         }
@@ -858,6 +919,17 @@ th { background: var(--elevated); }
 .prop-key { color: var(--muted); min-width: 110px; font-weight: 600; }
 .internal-embed.note-embed { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 10px 14px; margin: 12px 0; }
 .internal-embed.embed-cycle { border: 1px solid var(--red); border-left: 3px solid var(--red); border-radius: 6px; padding: 8px 12px; margin: 10px 0; color: var(--red); font-size: 13px; }
+.base-view { margin: 16px 0; }
+.base-view-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; font-weight: 600; }
+.base-table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.base-table th, .base-table td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; }
+.base-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.base-card { border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: var(--elevated); }
+.base-card-image img { width: 100%; border-radius: 6px; margin-bottom: 8px; }
+.base-card-props { display: grid; gap: 4px; margin: 8px 0 0; font-size: 13px; }
+.base-card-prop { display: flex; justify-content: space-between; gap: 8px; }
+.base-card-prop dt { color: var(--muted); }
+.base-card-prop dd { margin: 0; font-weight: 500; }
 .backlinks-footer { margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--border); }
 @media (max-width: 820px) { .layout { grid-template-columns: 1fr; } .sidebar { display: none; } .content { padding: 18px; } }
 "#;
