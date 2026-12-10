@@ -3,41 +3,45 @@
 use clap::{Parser, Subcommand};
 use obsidian_rs_core::{
     apply_fix_links_in_memory, apply_link_suggestions_in_memory, apply_refactor_prop_in_memory,
-    apply_refactor_tag_in_memory, apply_rename_in_memory, apply_text_change, auto_layout_canvas,
-    auto_layout_canvas_in_vault, byte_offset_to_utf16_col, canvas_group_contains_node,
-    clip_html_file, clip_html_to_ofm, compute_vault_stats, compute_vault_stats_from_directory,
-    crdt_merge_notes, create_backup, create_backup_from_memory, create_encrypted_snapshot,
-    create_encrypted_snapshot_bytes, create_note_from_template, create_or_open_daily_note,
-    create_unvalidated_zip_for_test, create_zip_bytes, decode_lsp_frames, decrypt_snapshot_bytes,
-    detect_dangling_canvas_refs, diagnose_footnotes, diff_backup_snapshots, dispatch_obsidian_uri,
-    dispatch_obsidian_uri_multi_vault, doctor_vault, encode_lsp_frame, encrypt_raw_archive_payload,
-    expand_template_with_metadata, export_book_in_memory, export_book_to_file,
-    export_hugo_in_memory, export_json_graph, extract_vault_flashcards, find_related_notes,
-    find_similar_notes, fix_links_in_vault, generate_synthetic_vault,
-    generate_synthetic_vault_in_memory, git_merge_driver_config_snippet, hybrid_search,
-    hybrid_search_with_store, hybrid_semantic_search, hybrid_semantic_search_with_store,
-    import_logseq_in_memory, import_notion_zip_bytes, import_roam_json_in_memory, index_directory,
-    index_vault, inspect_canvas_graph_sync, lint_directory, lint_index, lint_vault,
-    list_backup_snapshots, merge_markdown_three_way, pack_unvalidated_archive_for_test, parse_base,
-    parse_canvas, parse_lint_schema, parse_note, parse_obsidian_uri, plan_fix_links_in_memory,
-    publish_vault, publish_vault_in_memory, quick_switch, refactor_prop_in_vault,
-    refactor_tag_in_vault, rename_note_in_vault, render_base_view_to_html, render_canvas_to_svg,
-    render_note_to_html, render_synthetic_note, restore_backup, restore_backup_to_memory,
-    restore_encrypted_snapshot, run_git_merge_driver_files, run_git_merge_driver_in_memory,
-    sanitize_html, start_server, start_vault_api, start_vault_api_in_memory, start_vault_watch,
-    strip_obsidian_comments, suggest_links_in_vault, uri_to_vault_path,
-    validate_safe_vault_rel_path, verify_backup, verify_encrypted_snapshot, BackupOptions,
-    BackupRestoreOptions, BookExportConfig, CanvasLayoutAlgorithm, CanvasLayoutConfig,
-    CanvasLayoutDirection, CanvasNodeKind, ClipOptions, CrdtNoteDoc, DailyNoteConfig,
-    DataviewResult, FederatedSearchConfig, FederatedSearchMode, FederatedVaults, FoldState,
-    GitMergeDriverOptions, GitMergeStrategy, GraphAnalyticsConfig, HugoExportConfig,
-    HybridSearchConfig, LinkSuggestionKind, LogseqImportOptions, LspConfig, LspPosition, LspServer,
-    LspTextEdit, MergeOptions, NewNoteConfig, NotionImportOptions, PublishConfig,
-    RelatedNotesConfig, RenderOptions, RoamImportOptions, SemanticIndex, SemanticSearchConfig,
-    ServerConfig, SimilarNotesConfig, SnapshotCreateOptions, SnapshotRestoreOptions,
-    SuggestLinksConfig, TableAlign, TableSortType, TemplateContext, UriDispatchOptions,
-    UriDispatchResult, VaultApiConfig, VaultIndex, VaultLintSchema, VaultStore, WatchConfig,
-    YamlValue,
+    apply_refactor_tag_in_memory, apply_rename_in_memory, apply_sync_pack,
+    apply_sync_pack_in_memory, apply_text_change, audit_directory, audit_vault, auto_layout_canvas,
+    auto_layout_canvas_in_vault, build_merkle_manifest, build_merkle_manifest_from_memory,
+    byte_offset_to_utf16_col, canvas_group_contains_node, clip_html_file, clip_html_to_ofm,
+    compute_vault_stats, compute_vault_stats_from_directory, crdt_merge_notes, create_backup,
+    create_backup_from_memory, create_encrypted_snapshot, create_encrypted_snapshot_bytes,
+    create_note_from_template, create_or_open_daily_note, create_sync_pack,
+    create_sync_pack_against_manifest_in_memory, create_sync_pack_from_memory,
+    create_unvalidated_zip_for_test, create_zip_bytes, decode_and_verify_sync_pack,
+    decode_lsp_frames, decrypt_snapshot_bytes, detect_dangling_canvas_refs, diagnose_footnotes,
+    diff_backup_snapshots, dispatch_obsidian_uri, dispatch_obsidian_uri_multi_vault, doctor_vault,
+    encode_lsp_frame, encrypt_raw_archive_payload, expand_template_with_metadata,
+    export_book_in_memory, export_book_to_file, export_hugo_in_memory, export_json_graph,
+    extract_vault_flashcards, find_related_notes, find_similar_notes, fix_links_in_vault,
+    generate_synthetic_vault, generate_synthetic_vault_in_memory, git_merge_driver_config_snippet,
+    hybrid_search, hybrid_search_with_store, hybrid_semantic_search,
+    hybrid_semantic_search_with_store, import_logseq_in_memory, import_notion_zip_bytes,
+    import_roam_json_in_memory, index_directory, index_vault, inspect_canvas_graph_sync,
+    lint_directory, lint_index, lint_vault, list_backup_snapshots, merge_markdown_three_way,
+    pack_unvalidated_archive_for_test, parse_base, parse_canvas, parse_lint_schema, parse_note,
+    parse_obsidian_uri, plan_fix_links_in_memory, publish_vault, publish_vault_in_memory,
+    quick_switch, refactor_prop_in_vault, refactor_tag_in_vault, rename_note_in_vault,
+    render_base_view_to_html, render_canvas_to_svg, render_note_to_html, render_synthetic_note,
+    restore_backup, restore_backup_to_memory, restore_encrypted_snapshot,
+    run_git_merge_driver_files, run_git_merge_driver_in_memory, sanitize_html, start_server,
+    start_vault_api, start_vault_api_in_memory, start_vault_watch, strip_obsidian_comments,
+    suggest_links_in_vault, uri_to_vault_path, validate_safe_vault_rel_path, verify_backup,
+    verify_encrypted_snapshot, AuditConfig, BackupOptions, BackupRestoreOptions, BookExportConfig,
+    CanvasLayoutAlgorithm, CanvasLayoutConfig, CanvasLayoutDirection, CanvasNodeKind, ClipOptions,
+    CrdtNoteDoc, DailyNoteConfig, DataviewResult, FederatedSearchConfig, FederatedSearchMode,
+    FederatedVaults, FoldState, GitMergeDriverOptions, GitMergeStrategy, GraphAnalyticsConfig,
+    HugoExportConfig, HybridSearchConfig, LinkSuggestionKind, LogseqImportOptions, LspConfig,
+    LspPosition, LspServer, LspTextEdit, MergeOptions, NewNoteConfig, NotionImportOptions,
+    PublishConfig, RelatedNotesConfig, RenderOptions, RoamImportOptions, SemanticIndex,
+    SemanticSearchConfig, ServerConfig, SimilarNotesConfig, SnapshotCreateOptions,
+    SnapshotRestoreOptions, SuggestLinksConfig, SyncApplyOptions, SyncPackOptions, TableAlign,
+    TableSortType, TemplateContext, UriDispatchOptions, UriDispatchResult, VaultApiConfig,
+    VaultIndex, VaultLintSchema, VaultMerkleManifest, VaultStore, WatchConfig, YamlValue,
+    RULE_SECRET_EXPOSURE, SARIF_SCHEMA_URI, SARIF_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -470,6 +474,9 @@ fn eval_fixture(
     check_clip_cases(fixture, &mut checks_run, &mut failures)?;
     check_serve_api_cases(&files, fixture, &mut checks_run, &mut failures)?;
     check_pass11_e2e_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_sync_pack_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_audit_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_pass12_e2e_cases(&files, fixture, &mut checks_run, &mut failures)?;
 
     // Optional latency gate (debug builds get 5x headroom vs release threshold)
     if let Some(max_ms) = fixture
@@ -2208,8 +2215,74 @@ fn check_publish_cases(
         {
             cfg.only_publish_true = only;
         }
+        if let Some(arr) = check
+            .get("include_tags")
+            .and_then(serde_json::Value::as_array)
+        {
+            cfg.include_tags = arr
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .map(ToString::to_string)
+                .collect();
+        }
+        if let Some(desc) = check
+            .get("site_description")
+            .and_then(serde_json::Value::as_str)
+        {
+            cfg.site_description = desc.to_string();
+        }
+        if let Some(mx) = check
+            .get("rss_max_items")
+            .and_then(serde_json::Value::as_u64)
+        {
+            cfg.rss_max_items = mx as usize;
+        }
+        if let Some(lg) = check
+            .get("include_local_graph")
+            .and_then(serde_json::Value::as_bool)
+        {
+            cfg.include_local_graph = lg;
+        }
+
+        // Optional synthetic scale vault generation for publish scale gates
+        if let Some(scale_n) = check.get("scale_notes").and_then(serde_json::Value::as_u64) {
+            let n = scale_n as usize;
+            for i in 0..n {
+                let is_pub = i % 2 == 0;
+                let fname = format!("Scale/Note_{i:04}.md");
+                let content = if is_pub {
+                    let next_pub = if i + 2 < n { i + 2 } else { 0 };
+                    format!(
+                        "---\ntitle: Public Note {i:04}\npublish: true\ndate: 2026-12-{:02}\ntags: [public, topic/g{}]\n---\n# Public Note {i:04}\nLinks [[Scale/Note_{next_pub:04}]].\n",
+                        (i % 28) + 1,
+                        i % 5
+                    )
+                } else {
+                    format!(
+                        "---\ntitle: Secret Note {i:04}\npublish: false\ntags: [public, secret]\n---\n# Secret {i:04}\nLinks [[Scale/Note_0000]]. SCALE_PRIVATE_LEAK_{i:04}\n"
+                    )
+                };
+                let p = vault_dir.join(&fname);
+                if let Some(parent) = p.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(p, content)?;
+            }
+        }
 
         let report = publish_vault(&vault_dir, &out_dir, &cfg)?;
+
+        if let Some(exp) = check
+            .get("expected_rss_items")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.rss_items != exp as usize {
+                failures.push(format!(
+                    "publish rss_items: got {}, expected {exp}",
+                    report.rss_items
+                ));
+            }
+        }
 
         if let Some(exp) = check
             .get("expected_published_notes")
@@ -2310,6 +2383,97 @@ fn check_publish_cases(
                         }
                     }
                 }
+            }
+        }
+
+        if let Some(arr) = check
+            .get("expected_no_file_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            for rel in &report.output_files {
+                let Ok(content) = fs::read_to_string(out_dir.join(rel)) else {
+                    continue;
+                };
+                for sub in arr.iter().filter_map(serde_json::Value::as_str) {
+                    if content.contains(sub) {
+                        failures.push(format!(
+                            "publish global leak check failed: '{rel}' contained '{sub}'"
+                        ));
+                    }
+                }
+            }
+        }
+        if check
+            .get("expected_rss_valid_xml")
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
+        {
+            let feed = fs::read_to_string(out_dir.join("feed.xml")).unwrap_or_default();
+            if !feed.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
+                || !feed.contains("<rss version=\"2.0\"")
+                || !feed.contains("<channel>")
+                || !feed.contains("</channel>")
+                || !feed.trim_end().ends_with("</rss>")
+            {
+                failures.push("publish feed.xml is not valid RSS 2.0 XML".to_string());
+            }
+            if feed.matches("<item>").count() != feed.matches("</item>").count() {
+                failures.push("publish feed.xml has unbalanced <item> tags".to_string());
+            }
+        }
+        if let Some(order) = check
+            .get("expected_rss_order")
+            .and_then(serde_json::Value::as_array)
+        {
+            let feed = fs::read_to_string(out_dir.join("feed.xml")).unwrap_or_default();
+            let mut prev = 0usize;
+            for needle in order.iter().filter_map(serde_json::Value::as_str) {
+                match feed.find(needle) {
+                    Some(pos) if pos >= prev => prev = pos,
+                    Some(pos) => failures.push(format!(
+                        "publish feed.xml ordering violation for '{needle}': pos {pos} < prev {prev}"
+                    )),
+                    None => failures.push(format!("publish feed.xml missing '{needle}'")),
+                }
+            }
+        }
+        if check
+            .get("expected_sitemap_valid_xml")
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
+        {
+            let sm = fs::read_to_string(out_dir.join("sitemap.xml")).unwrap_or_default();
+            if !sm.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
+                || !sm.contains("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">")
+                || !sm.trim_end().ends_with("</urlset>")
+            {
+                failures.push("publish sitemap.xml is not valid Sitemap 0.9 XML".to_string());
+            }
+        }
+        if let Some(exp) = check
+            .get("expected_search_index_count")
+            .and_then(serde_json::Value::as_u64)
+        {
+            let raw = fs::read_to_string(out_dir.join("search-index.json")).unwrap_or_default();
+            let v: serde_json::Value = serde_json::from_str(&raw)?;
+            let got = v.as_array().map(Vec::len).unwrap_or(0);
+            if got != exp as usize {
+                failures.push(format!(
+                    "publish search-index.json count: got {got}, expected {exp}"
+                ));
+            }
+        }
+        if let Some(exp) = check
+            .get("expected_graph_nodes_count")
+            .and_then(serde_json::Value::as_u64)
+        {
+            let raw = fs::read_to_string(out_dir.join("graph.json")).unwrap_or_default();
+            let v: serde_json::Value = serde_json::from_str(&raw)?;
+            let got = v["nodes"].as_array().map(Vec::len).unwrap_or(0);
+            if got != exp as usize {
+                failures.push(format!(
+                    "publish graph.json nodes: got {got}, expected {exp}"
+                ));
             }
         }
 
@@ -9768,6 +9932,891 @@ fn check_pass11_e2e_cases(
     }
 
     api.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+fn check_sync_pack_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("sync_pack_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+
+    for check in checks {
+        *checks_run += 1;
+        let mode = check
+            .get("mode")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("two_vaults");
+
+        if mode == "malformed_and_traversal" {
+            let bad_inputs: &[&[u8]] = &[
+                b"",
+                b"BADMAGIC1234567890",
+                b"OBRSYNC1\x00\x01\x01\x00short",
+                b"OBRSYNC1\x00\x99\x01\x0001234567890123456789012345678901payload",
+            ];
+            for bad in bad_inputs {
+                if decode_and_verify_sync_pack(bad, &SyncApplyOptions::default()).is_ok() {
+                    failures.push("sync_pack failed to reject malformed bundle".to_string());
+                }
+            }
+            let mut bad_files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+            bad_files.insert("../escape.md".to_string(), b"evil".to_vec());
+            if create_sync_pack_from_memory(
+                &BTreeMap::new(),
+                &bad_files,
+                &SyncPackOptions::default(),
+            )
+            .is_ok()
+            {
+                failures.push("sync_pack failed to reject ../escape.md traversal".to_string());
+            }
+            continue;
+        }
+
+        if mode == "scale_delta_ratio" {
+            let note_count = check
+                .get("note_count")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(100) as usize;
+            let mut base_map = BTreeMap::new();
+            for i in 0..note_count {
+                let p = format!("Folder_{:02}/Note_{i:03}.md", i / 10);
+                let c = format!(
+                    "---\ntags: [g{}]\n---\n# Note {i:03}\nDeterministic body content for vault note {i} used in delta ratio benchmark verification.\n",
+                    i / 10
+                );
+                base_map.insert(p, c.into_bytes());
+            }
+            let mut cur_map = base_map.clone();
+            cur_map.insert(
+                "Folder_00/Note_001.md".to_string(),
+                b"---\ntags: [g0, edited]\n---\n# Note 001\nEdited content!\n".to_vec(),
+            );
+            cur_map.insert(
+                "Folder_01/Note_015.md".to_string(),
+                b"---\ntags: [g1, edited]\n---\n# Note 015\nEdited content 2!\n".to_vec(),
+            );
+            cur_map.insert(
+                "Folder_09/Added.md".to_string(),
+                b"# Added\nNew note.\n".to_vec(),
+            );
+            cur_map.remove("Folder_02/Note_020.md");
+
+            let (pack, rep) =
+                create_sync_pack_from_memory(&base_map, &cur_map, &SyncPackOptions::default())?;
+            if let Some(max_ratio) = check
+                .get("expected_max_delta_ratio")
+                .and_then(serde_json::Value::as_f64)
+            {
+                if rep.delta_ratio > max_ratio {
+                    failures.push(format!(
+                        "sync_pack delta_ratio {:.4} exceeded max {max_ratio:.4}",
+                        rep.delta_ratio
+                    ));
+                }
+            }
+            if let Some(exp_u) = check
+                .get("expected_unchanged")
+                .and_then(serde_json::Value::as_u64)
+            {
+                if rep.unchanged_files != exp_u as usize {
+                    failures.push(format!(
+                        "sync_pack scale unchanged: got {}, expected {exp_u}",
+                        rep.unchanged_files
+                    ));
+                }
+            }
+            if let Some(min_p) = check
+                .get("expected_min_pruned_subtrees")
+                .and_then(serde_json::Value::as_u64)
+            {
+                if rep.pruned_subtrees < min_p as usize {
+                    failures.push(format!(
+                        "sync_pack pruned_subtrees: got {}, expected >= {min_p}",
+                        rep.pruned_subtrees
+                    ));
+                }
+            }
+            let (applied, apply_rep) =
+                apply_sync_pack_in_memory(&base_map, &pack, &SyncApplyOptions::default())?;
+            if applied != cur_map
+                || apply_rep.resulting_merkle_root != apply_rep.expected_target_merkle_root
+            {
+                failures.push("sync_pack scale apply failed exact convergence".to_string());
+            }
+            continue;
+        }
+
+        // Convert base, current, and optional target file maps
+        let base_map: BTreeMap<String, Vec<u8>> = if let Some(obj) = check
+            .get("base_files")
+            .and_then(serde_json::Value::as_object)
+        {
+            obj.iter()
+                .map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").as_bytes().to_vec()))
+                .collect()
+        } else {
+            files
+                .iter()
+                .map(|(k, v)| (k.clone(), v.as_bytes().to_vec()))
+                .collect()
+        };
+
+        let cur_map: BTreeMap<String, Vec<u8>> = if let Some(obj) = check
+            .get("current_files")
+            .and_then(serde_json::Value::as_object)
+        {
+            obj.iter()
+                .map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").as_bytes().to_vec()))
+                .collect()
+        } else {
+            base_map.clone()
+        };
+
+        let target_map: BTreeMap<String, Vec<u8>> = if let Some(obj) = check
+            .get("target_files")
+            .and_then(serde_json::Value::as_object)
+        {
+            obj.iter()
+                .map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").as_bytes().to_vec()))
+                .collect()
+        } else {
+            base_map.clone()
+        };
+
+        let pass = check
+            .get("passphrase")
+            .and_then(serde_json::Value::as_str)
+            .map(ToString::to_string);
+        let kdf_iter = check
+            .get("kdf_iterations")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(2_000) as u32;
+        let strategy_str = check
+            .get("strategy")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("hybrid");
+        let strategy = GitMergeStrategy::parse_str(strategy_str)?;
+        let dry_run = check
+            .get("dry_run")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let force_delete = check
+            .get("force_delete")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+
+        let pack_opts = SyncPackOptions {
+            passphrase: pass.clone(),
+            kdf_iterations: kdf_iter,
+            timestamp: Some("2026-12-10T10:00:00Z".to_string()),
+            ..SyncPackOptions::default()
+        };
+        let apply_opts = SyncApplyOptions {
+            passphrase: pass.clone(),
+            merge_strategy: strategy,
+            dry_run,
+            force_delete,
+            ..SyncApplyOptions::default()
+        };
+
+        if mode == "disk_roundtrip" {
+            let dir = make_temp_dir("sync_disk")?;
+            let bdir = dir.join("base");
+            let cdir = dir.join("cur");
+            let tdir = dir.join("target");
+            fs::create_dir_all(&bdir)?;
+            fs::create_dir_all(&cdir)?;
+            fs::create_dir_all(&tdir)?;
+            for (rel, b) in &base_map {
+                let p = bdir.join(rel);
+                if let Some(parent) = p.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(p, b)?;
+            }
+            for (rel, b) in &cur_map {
+                let p = cdir.join(rel);
+                if let Some(parent) = p.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(p, b)?;
+            }
+            for (rel, b) in &target_map {
+                let p = tdir.join(rel);
+                if let Some(parent) = p.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(p, b)?;
+            }
+            let pack_path = dir.join("delta.obrpack");
+            let rep = create_sync_pack(&bdir, &cdir, &pack_path, &pack_opts)?;
+            if rep.added_files
+                != check
+                    .get("expected_added")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(rep.added_files as u64) as usize
+            {
+                failures.push(format!("sync_disk added mismatch: {}", rep.added_files));
+            }
+            // Dry run first
+            let dry_rep = apply_sync_pack(
+                &tdir,
+                &pack_path,
+                &SyncApplyOptions {
+                    dry_run: true,
+                    ..apply_opts.clone()
+                },
+            )?;
+            if !dry_rep.dry_run {
+                failures.push("sync_disk dry_run flag false".to_string());
+            }
+            // Real apply
+            let real_rep = apply_sync_pack(&tdir, &pack_path, &apply_opts)?;
+            if check
+                .get("expected_exact_root_match")
+                .and_then(serde_json::Value::as_bool)
+                == Some(true)
+            {
+                let target_manifest = build_merkle_manifest(&tdir, None)?;
+                if target_manifest.merkle_root != real_rep.expected_target_merkle_root {
+                    failures.push("sync_disk resulting root != expected target root".to_string());
+                }
+            }
+            let _ = fs::remove_dir_all(&dir);
+            continue;
+        }
+
+        let (pack_bytes, pack_rep) = if mode == "peer_manifest" {
+            let pm = build_merkle_manifest_from_memory(&base_map, Some("2026-12-10T09:00:00Z"))?;
+            let pm_json = serde_json::to_string(&pm)?;
+            let pm_parsed: VaultMerkleManifest = serde_json::from_str(&pm_json)?;
+            create_sync_pack_against_manifest_in_memory(&pm_parsed, &cur_map, &pack_opts)?
+        } else {
+            create_sync_pack_from_memory(&base_map, &cur_map, &pack_opts)?
+        };
+
+        if mode == "tamper_and_aead" {
+            if pass.is_some() {
+                let wrong_opts = SyncApplyOptions {
+                    passphrase: Some("wrong-passphrase-123".to_string()),
+                    ..apply_opts.clone()
+                };
+                if apply_sync_pack_in_memory(&target_map, &pack_bytes, &wrong_opts).is_ok() {
+                    failures.push("sync_pack accepted wrong passphrase".to_string());
+                }
+                let mut flipped_hdr = pack_bytes.clone();
+                if let Some(b) = flipped_hdr.get_mut(16) {
+                    *b ^= 0x01;
+                }
+                if apply_sync_pack_in_memory(&target_map, &flipped_hdr, &apply_opts).is_ok() {
+                    failures.push("sync_pack accepted AAD header tamper".to_string());
+                }
+            }
+            let mut flipped_body = pack_bytes.clone();
+            if let Some(last) = flipped_body.last_mut() {
+                *last ^= 0x01;
+            }
+            if apply_sync_pack_in_memory(&target_map, &flipped_body, &apply_opts).is_ok() {
+                failures.push("sync_pack accepted body bit-flip tamper".to_string());
+            }
+        }
+
+        // Verify pack report counts
+        for (key, got) in [
+            ("expected_unchanged", pack_rep.unchanged_files),
+            ("expected_added", pack_rep.added_files),
+            ("expected_modified", pack_rep.modified_files),
+            ("expected_deleted", pack_rep.deleted_tombstones),
+        ] {
+            if let Some(exp) = check.get(key).and_then(serde_json::Value::as_u64) {
+                if got != exp as usize {
+                    failures.push(format!("sync_pack {key}: got {got}, expected {exp}"));
+                }
+            }
+        }
+        if let Some(min_p) = check
+            .get("expected_min_pruned_subtrees")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if pack_rep.pruned_subtrees < min_p as usize {
+                failures.push(format!(
+                    "sync_pack pruned_subtrees: got {}, expected >= {min_p}",
+                    pack_rep.pruned_subtrees
+                ));
+            }
+        }
+
+        let (result_map, apply_rep) =
+            apply_sync_pack_in_memory(&target_map, &pack_bytes, &apply_opts)?;
+
+        for (key, got) in [
+            ("expected_apply_added", apply_rep.added),
+            ("expected_apply_updated", apply_rep.updated),
+            ("expected_apply_merged", apply_rep.merged),
+            ("expected_apply_deleted", apply_rep.deleted),
+            (
+                "expected_apply_delete_skipped",
+                apply_rep.delete_skipped_modified,
+            ),
+            ("expected_apply_unchanged", apply_rep.unchanged),
+            ("expected_apply_conflicts", apply_rep.conflict_files.len()),
+        ] {
+            if let Some(exp) = check.get(key).and_then(serde_json::Value::as_u64) {
+                if got != exp as usize {
+                    failures.push(format!("sync_apply {key}: got {got}, expected {exp}"));
+                }
+            }
+        }
+
+        if check
+            .get("expected_exact_root_match")
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
+            && apply_rep.resulting_merkle_root != apply_rep.expected_target_merkle_root
+        {
+            failures.push("sync_apply resulting_merkle_root != expected_target_merkle_root".into());
+        }
+
+        if let Some(map) = check
+            .get("expected_target_contains")
+            .and_then(serde_json::Value::as_object)
+        {
+            for (path, needles) in map {
+                let text = result_map
+                    .get(path)
+                    .map(|b| String::from_utf8_lossy(b).into_owned())
+                    .unwrap_or_default();
+                if let Some(arr) = needles.as_array() {
+                    for sub in arr.iter().filter_map(serde_json::Value::as_str) {
+                        if !text.contains(sub) {
+                            failures.push(format!("sync_apply[{path}] missing '{sub}'"));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(map) = check
+            .get("expected_target_not_contains")
+            .and_then(serde_json::Value::as_object)
+        {
+            for (path, needles) in map {
+                let text = result_map
+                    .get(path)
+                    .map(|b| String::from_utf8_lossy(b).into_owned())
+                    .unwrap_or_default();
+                if let Some(arr) = needles.as_array() {
+                    for sub in arr.iter().filter_map(serde_json::Value::as_str) {
+                        if text.contains(sub) {
+                            failures
+                                .push(format!("sync_apply[{path}] unexpectedly contained '{sub}'"));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(arr) = check
+            .get("expected_target_files_absent")
+            .and_then(serde_json::Value::as_array)
+        {
+            for p in arr.iter().filter_map(serde_json::Value::as_str) {
+                if result_map.contains_key(p) {
+                    failures.push(format!("sync_apply file should be absent: {p}"));
+                }
+            }
+        }
+        if let Some(arr) = check
+            .get("expected_target_files_exist")
+            .and_then(serde_json::Value::as_array)
+        {
+            for p in arr.iter().filter_map(serde_json::Value::as_str) {
+                if !result_map.contains_key(p) {
+                    failures.push(format!("sync_apply expected file missing: {p}"));
+                }
+            }
+        }
+        if check
+            .get("verify_idempotency")
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
+        {
+            let (res2, rep2) = apply_sync_pack_in_memory(&result_map, &pack_bytes, &apply_opts)?;
+            if res2 != result_map || rep2.added != 0 || rep2.updated != 0 || rep2.deleted != 0 {
+                failures.push("sync_apply was not idempotent on second apply".to_string());
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn build_dynamic_secret_test_samples(kinds: &[&str]) -> (String, Vec<String>) {
+    let mut lines = vec!["# Dynamic Security Samples".to_string()];
+    let mut raw_secrets = Vec::new();
+    for &k in kinds {
+        match k {
+            "pem" => {
+                let s = ["-----BEGIN ", "EC PRIVATE KEY-----"].concat();
+                lines.push(s.clone());
+                raw_secrets.push(s);
+            }
+            "aws" => {
+                let s = ["AK", "IA", "EXAMPLE123456789"].concat();
+                lines.push(format!("cloud_key = {s}"));
+                raw_secrets.push(s);
+            }
+            "pat" => {
+                let s = ["gh", "p_", "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv"].concat();
+                lines.push(format!("pat = {s}"));
+                raw_secrets.push(s);
+            }
+            "stripe" => {
+                let s = ["sk", "_live_", "1a2B3c4D5e6F7g8H9i0J1k2L"].concat();
+                lines.push(format!("pay = {s}"));
+                raw_secrets.push(s);
+            }
+            "webhook" => {
+                let s = [
+                    "https://hooks.",
+                    "slack.",
+                    "com/ser",
+                    "vices/T11111111/B22222222/XyZaBcDeFgHiJkLmNoPqRsTu",
+                ]
+                .concat();
+                lines.push(format!("hook = {s}"));
+                raw_secrets.push(s);
+            }
+            "bot" => {
+                let s = ["xox", "b-", "1111111111-2222222222222-AbCdEfGhIjKlMnOp"].concat();
+                lines.push(format!("bot = {s}"));
+                raw_secrets.push(s);
+            }
+            "jwt" => {
+                let s = [
+                    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.",
+                    "eyJzdWIiOiI5ODc2NTQzMjEwIiwibmFtZSI6IkJvYiJ9.",
+                    "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+                ]
+                .concat();
+                lines.push(format!("bearer = {s}"));
+                raw_secrets.push(s);
+            }
+            "generic" => {
+                let s = "p8Q3vW9xZ2mN7kR4jL6bT1cF5hY0dS".to_string();
+                lines.push(format!("api_secret = \"{s}\""));
+                raw_secrets.push(s);
+            }
+            _ => {}
+        }
+    }
+    (lines.join("\n") + "\n", raw_secrets)
+}
+
+fn check_audit_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("audit_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+
+    for check in checks {
+        *checks_run += 1;
+        let mut vault_files = files.clone();
+        let mut injected_secrets: Vec<String> = Vec::new();
+
+        if let Some(scale_n) = check.get("scale_notes").and_then(serde_json::Value::as_u64) {
+            let synth = generate_synthetic_vault_in_memory(scale_n as usize);
+            vault_files.extend(synth);
+        }
+
+        if let Some(arr) = check
+            .get("inject_dynamic_secrets")
+            .and_then(serde_json::Value::as_array)
+        {
+            let kinds: Vec<&str> = arr.iter().filter_map(serde_json::Value::as_str).collect();
+            let (content, secrets) = build_dynamic_secret_test_samples(&kinds);
+            vault_files.insert("DynamicSecrets.md".to_string(), content);
+            injected_secrets = secrets;
+        }
+
+        let mut cfg = AuditConfig::default();
+        if let Some(cs) = check
+            .get("check_secrets")
+            .and_then(serde_json::Value::as_bool)
+        {
+            cfg.check_secrets = cs;
+        }
+        if let Some(ca) = check
+            .get("check_anchors")
+            .and_then(serde_json::Value::as_bool)
+        {
+            cfg.check_anchors = ca;
+        }
+        if let Some(me) = check
+            .get("min_secret_entropy")
+            .and_then(serde_json::Value::as_f64)
+        {
+            cfg.min_secret_entropy = me;
+        }
+        if let Some(s_val) = check.get("schema_json") {
+            let s_str = serde_json::to_string(s_val)?;
+            cfg.schema = Some(parse_lint_schema(&s_str)?);
+        } else if let Some(s_yaml) = check.get("schema_yaml").and_then(serde_json::Value::as_str) {
+            cfg.schema = Some(parse_lint_schema(s_yaml)?);
+        }
+
+        let report = if check
+            .get("disk_auto_schema")
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
+        {
+            let dir = make_temp_dir("audit_disk")?;
+            write_vault_files(&dir, &vault_files)?;
+            let r = audit_directory(&dir, None, &cfg)?;
+            let _ = fs::remove_dir_all(&dir);
+            r
+        } else {
+            audit_vault(&vault_files, &cfg)?
+        };
+
+        let sarif_json = report.to_sarif_json()?;
+        let sarif_val: serde_json::Value = serde_json::from_str(&sarif_json)?;
+
+        if let Some(exp_h) = check
+            .get("expected_healthy")
+            .and_then(serde_json::Value::as_bool)
+        {
+            if report.healthy != exp_h {
+                failures.push(format!(
+                    "audit healthy: got {}, expected {exp_h} (findings={:?})",
+                    report.healthy, report.findings
+                ));
+            }
+        }
+        if let Some(exp_tot) = check
+            .get("expected_total_findings")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.total_findings != exp_tot as usize {
+                failures.push(format!(
+                    "audit total_findings: got {}, expected {exp_tot} ({:?})",
+                    report.total_findings, report.counts_by_rule
+                ));
+            }
+        }
+        if let Some(map) = check
+            .get("expected_counts_by_rule")
+            .and_then(serde_json::Value::as_object)
+        {
+            for (rule, exp_v) in map {
+                let exp = exp_v.as_u64().unwrap_or(0) as usize;
+                let got = report.counts_by_rule.get(rule).copied().unwrap_or(0);
+                if got != exp {
+                    failures.push(format!("audit rule[{rule}]: got {got}, expected {exp}"));
+                }
+            }
+        }
+
+        // Standard SARIF 2.1.0 schema checks
+        if check
+            .get("expected_sarif_valid")
+            .and_then(serde_json::Value::as_bool)
+            != Some(false)
+        {
+            if sarif_val["version"] != SARIF_VERSION || sarif_val["$schema"] != SARIF_SCHEMA_URI {
+                failures.push("audit SARIF header version/$schema mismatch".to_string());
+            }
+            let runs = sarif_val["runs"].as_array();
+            if runs.is_none_or(|r| r.len() != 1) {
+                failures.push("audit SARIF must contain exactly 1 run".to_string());
+            } else if let Some(run) = runs.and_then(|r| r.first()) {
+                let rules = run["tool"]["driver"]["rules"].as_array();
+                let results = run["results"].as_array();
+                if run["columnKind"] != "utf16CodeUnits"
+                    || run["invocations"][0]["executionSuccessful"] != true
+                {
+                    failures.push("audit SARIF missing columnKind/executionSuccessful".to_string());
+                }
+                let rule_len = rules.map(Vec::len).unwrap_or(0);
+                if let Some(exp_rc) = check
+                    .get("expected_sarif_rule_count")
+                    .and_then(serde_json::Value::as_u64)
+                {
+                    if rule_len != exp_rc as usize {
+                        failures.push(format!(
+                            "audit SARIF rules len: got {rule_len}, expected {exp_rc}"
+                        ));
+                    }
+                }
+                if let Some(res_arr) = results {
+                    if res_arr.len() != report.total_findings {
+                        failures.push(format!(
+                            "audit SARIF results count {} != report.total_findings {}",
+                            res_arr.len(),
+                            report.total_findings
+                        ));
+                    }
+                    for r in res_arr {
+                        let ridx = r["ruleIndex"].as_u64().unwrap_or(999) as usize;
+                        if ridx >= rule_len {
+                            failures.push(format!("audit SARIF ruleIndex {ridx} out of bounds"));
+                        }
+                        let reg = &r["locations"][0]["physicalLocation"]["region"];
+                        let sl = reg["startLine"].as_u64().unwrap_or(0);
+                        let sc = reg["startColumn"].as_u64().unwrap_or(0);
+                        let el = reg["endLine"].as_u64().unwrap_or(0);
+                        let ec = reg["endColumn"].as_u64().unwrap_or(0);
+                        if sl < 1 || sc < 1 || el < sl || ec < sc {
+                            failures.push(format!("audit SARIF invalid region: {reg}"));
+                        }
+                        if r["partialFingerprints"]["primaryLocationLineHash"]
+                            .as_str()
+                            .is_none_or(str::is_empty)
+                        {
+                            failures.push("audit SARIF missing primaryLocationLineHash".into());
+                        }
+                    }
+                }
+            }
+        }
+
+        // Strict secret redaction check for all dynamically injected secrets
+        for raw_sec in &injected_secrets {
+            if sarif_json.contains(raw_sec) {
+                failures.push("audit SARIF leaked raw secret value!".to_string());
+            }
+        }
+
+        if let Some(arr) = check
+            .get("expected_sarif_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            for needle in arr.iter().filter_map(serde_json::Value::as_str) {
+                if !sarif_json.contains(needle) {
+                    failures.push(format!("audit SARIF missing '{needle}'"));
+                }
+            }
+        }
+        if let Some(arr) = check
+            .get("expected_sarif_not_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            for needle in arr.iter().filter_map(serde_json::Value::as_str) {
+                if sarif_json.contains(needle) {
+                    failures.push(format!("audit SARIF unexpectedly contained '{needle}'"));
+                }
+            }
+        }
+        if let Some(rule_id) = check
+            .get("expected_related_locations_for_rule")
+            .and_then(serde_json::Value::as_str)
+        {
+            let found = sarif_val["runs"][0]["results"]
+                .as_array()
+                .is_some_and(|arr| {
+                    arr.iter().any(|r| {
+                        r["ruleId"] == rule_id
+                            && r["relatedLocations"]
+                                .as_array()
+                                .is_some_and(|rl| !rl.is_empty())
+                    })
+                });
+            if !found {
+                failures.push(format!(
+                    "audit SARIF missing relatedLocations for rule {rule_id}"
+                ));
+            }
+        }
+        if let Some(regions) = check
+            .get("expected_finding_regions")
+            .and_then(serde_json::Value::as_array)
+        {
+            for exp_r in regions {
+                let want_rule = exp_r["rule_id"].as_str().unwrap_or("");
+                let want_file = exp_r["file"].as_str().unwrap_or("");
+                let want_line = exp_r["line"].as_u64().unwrap_or(0) as usize;
+                let want_min_col = exp_r["min_start_column"].as_u64().unwrap_or(1) as usize;
+                let matched = report.findings.iter().any(|f| {
+                    f.rule_id == want_rule
+                        && f.file == want_file
+                        && f.line == want_line
+                        && f.start_column >= want_min_col
+                });
+                if !matched {
+                    failures.push(format!(
+                        "audit missing expected finding region ({want_rule} {want_file}:{want_line} col>={want_min_col})"
+                    ));
+                }
+            }
+        }
+        if check
+            .get("expected_deterministic")
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
+        {
+            let rep2 = audit_vault(&vault_files, &cfg)?;
+            if rep2.to_sarif_json()? != sarif_json {
+                failures.push("audit SARIF output was non-deterministic".to_string());
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn check_pass12_e2e_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(e2e) = fixture.get("pass12_e2e_check") else {
+        return Ok(());
+    };
+    *checks_run += 1;
+
+    let dir = make_temp_dir("pass12_e2e")?;
+    let base_dir = dir.join("base");
+    let peer_a = dir.join("peer_a");
+    let peer_b = dir.join("peer_b");
+    let pub_out = dir.join("dist");
+    fs::create_dir_all(&base_dir)?;
+    fs::create_dir_all(&peer_a)?;
+    fs::create_dir_all(&peer_b)?;
+
+    write_vault_files(&base_dir, files)?;
+    write_vault_files(&peer_a, files)?;
+    write_vault_files(&peer_b, files)?;
+
+    // Peer A updates Roadmap.md (section B + tag peer-a) and adds PublishedNote.md + deletes OldDraft.md
+    if let Some(a_edits) = e2e
+        .get("peer_a_writes")
+        .and_then(serde_json::Value::as_object)
+    {
+        for (rel, val) in a_edits {
+            let p = peer_a.join(rel);
+            if let Some(parent) = p.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(p, val.as_str().unwrap_or(""))?;
+        }
+    }
+    if let Some(a_dels) = e2e
+        .get("peer_a_deletes")
+        .and_then(serde_json::Value::as_array)
+    {
+        for rel in a_dels.iter().filter_map(serde_json::Value::as_str) {
+            let _ = fs::remove_file(peer_a.join(rel));
+        }
+    }
+    // Peer B concurrently edits Roadmap.md (section A + tag peer-b)
+    if let Some(b_edits) = e2e
+        .get("peer_b_writes")
+        .and_then(serde_json::Value::as_object)
+    {
+        for (rel, val) in b_edits {
+            let p = peer_b.join(rel);
+            if let Some(parent) = p.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(p, val.as_str().unwrap_or(""))?;
+        }
+    }
+
+    // 1. Create AEAD-encrypted Merkle delta sync pack (base -> peer_a) and apply onto peer_b
+    let pack_path = dir.join("delta.obrpack");
+    let pass = "e2e-pass12-sync-key".to_string();
+    let pack_rep = create_sync_pack(
+        &base_dir,
+        &peer_a,
+        &pack_path,
+        &SyncPackOptions {
+            passphrase: Some(pass.clone()),
+            kdf_iterations: 2_000,
+            ..SyncPackOptions::default()
+        },
+    )?;
+    if !pack_rep.encrypted || pack_rep.added_files == 0 || pack_rep.deleted_tombstones == 0 {
+        failures.push(format!("pass12_e2e unexpected pack report: {pack_rep:?}"));
+    }
+
+    let apply_rep = apply_sync_pack(
+        &peer_b,
+        &pack_path,
+        &SyncApplyOptions {
+            passphrase: Some(pass),
+            merge_strategy: GitMergeStrategy::Hybrid,
+            ..SyncApplyOptions::default()
+        },
+    )?;
+    if apply_rep.merged == 0 || !apply_rep.conflict_files.is_empty() {
+        failures.push(format!("pass12_e2e sync apply merge issue: {apply_rep:?}"));
+    }
+
+    // 2. Run SARIF 2.1.0 audit on converged peer_b (injecting a dynamic secret into a private note first)
+    let dyn_pat = ["gh", "p_", "Z9y8X7w6V5u4T3s2R1q0P9o8N7m6L5k4"].concat();
+    fs::create_dir_all(peer_b.join("Private"))?;
+    fs::write(
+        peer_b.join("Private/Creds.md"),
+        format!("---\npublish: false\ntags: [public, ops]\n---\n# Creds\ntoken = {dyn_pat}\nPRIVATE_E2E_CANARY\n"),
+    )?;
+    let audit_rep = audit_directory(&peer_b, None, &AuditConfig::default())?;
+    let sarif = audit_rep.to_sarif_json()?;
+    if audit_rep.counts_by_rule.get(RULE_SECRET_EXPOSURE) != Some(&1) || sarif.contains(&dyn_pat) {
+        failures.push("pass12_e2e audit failed secret detection or leaked raw token".into());
+    }
+
+    // 3. Publish converged peer_b as a Digital Garden (`--include-tag public`)
+    let pub_rep = publish_vault(
+        &peer_b,
+        &pub_out,
+        &PublishConfig {
+            site_title: "E2E Digital Garden".to_string(),
+            base_url: "https://garden.e2e.test".to_string(),
+            include_tags: vec!["public".to_string()],
+            ..PublishConfig::default()
+        },
+    )?;
+    if pub_rep.published_notes < 2 || pub_rep.rss_items != pub_rep.published_notes {
+        failures.push(format!("pass12_e2e publish counts unexpected: {pub_rep:?}"));
+    }
+    if pub_out.join("Private/Creds.html").exists() {
+        failures.push("pass12_e2e published private Creds.md!".to_string());
+    }
+    for rel in &pub_rep.output_files {
+        let body = fs::read_to_string(pub_out.join(rel)).unwrap_or_default();
+        if body.contains("PRIVATE_E2E_CANARY") || body.contains(&dyn_pat) {
+            failures.push(format!("pass12_e2e privacy/secret leak in {rel}"));
+        }
+    }
+    let roadmap_html = fs::read_to_string(pub_out.join("Roadmap.html")).unwrap_or_default();
+    if !roadmap_html.contains("local-graph-svg")
+        || !roadmap_html.contains("og:title")
+        || !roadmap_html.contains("Peer A milestone")
+        || !roadmap_html.contains("Peer B milestone")
+    {
+        failures.push("pass12_e2e merged Roadmap.html missing merged edits/OG/SVG".to_string());
+    }
+    let feed = fs::read_to_string(pub_out.join("feed.xml")).unwrap_or_default();
+    if !feed.contains("<rss version=\"2.0\"") || !feed.contains("https://garden.e2e.test/") {
+        failures.push("pass12_e2e invalid feed.xml".to_string());
+    }
+
     let _ = fs::remove_dir_all(&dir);
     Ok(())
 }

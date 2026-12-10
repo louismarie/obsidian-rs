@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod analytics;
+pub mod audit;
 pub mod backup;
 pub mod bases;
 pub mod book;
@@ -34,6 +35,7 @@ pub mod server;
 pub mod snapshot;
 pub mod stats;
 pub mod store;
+pub mod sync_pack;
 pub mod templates;
 pub mod uri;
 pub mod watch;
@@ -43,6 +45,15 @@ pub use analytics::{
     compute_graph_analytics, compute_pagerank_scores, find_shortest_path, BridgeEdge,
     GraphAnalyticsConfig, GraphAnalyticsReport, HubNode, PageRankEntry, ShortestPathResult,
     TagFrequency, TopicCluster, UnresolvedLinkReport,
+};
+pub use audit::{
+    audit_directory, audit_index, audit_vault, shannon_entropy_bits, AuditConfig, AuditFinding,
+    AuditLevel, AuditRelatedLocation, AuditReport, SarifArtifactLocation, SarifDriver,
+    SarifInvocation, SarifLocation, SarifLog, SarifMessage, SarifPhysicalLocation, SarifRegion,
+    SarifRelatedLocation, SarifResult, SarifRule, SarifRuleConfiguration, SarifRuleProperties,
+    SarifRun, SarifTool, RULE_AMBIGUOUS_WIKILINK, RULE_BROKEN_WIKILINK, RULE_DUPLICATE_BLOCK_ID,
+    RULE_FRONTMATTER_SCHEMA, RULE_ORPHAN_ATTACHMENT, RULE_SECRET_EXPOSURE, SARIF_SCHEMA_URI,
+    SARIF_VERSION,
 };
 pub use backup::{
     create_backup, create_backup_from_memory, diff_backup_snapshots, list_backup_snapshots,
@@ -152,7 +163,8 @@ pub use parser::{
     MarkdownTable, MathExpr, MermaidBlock, Note, TableAlign, TableSortType, Task, TaskStatus,
 };
 pub use publish::{
-    publish_vault, publish_vault_in_memory, should_publish_note, PublishConfig, PublishReport,
+    format_rfc2822_date, publish_vault, publish_vault_in_memory, render_local_graph_svg,
+    should_publish_note, should_publish_note_filtered, PublishConfig, PublishReport,
 };
 pub use refactor::{
     apply_refactor_prop_in_memory, apply_refactor_tag_in_memory, build_unified_diff,
@@ -192,6 +204,15 @@ pub use stats::{
 pub use store::{
     sanitize_fts_query, sha256_hex, FtsSearchHit, RefreshStats, StoredFieldRow, StoredNoteRow,
     StoredTaskRow, VaultStore, DEFAULT_INDEX_DB_NAME,
+};
+pub use sync_pack::{
+    apply_sync_pack, apply_sync_pack_in_memory, build_merkle_manifest,
+    build_merkle_manifest_from_memory, create_sync_pack, create_sync_pack_against_manifest,
+    create_sync_pack_against_manifest_in_memory, create_sync_pack_from_memory,
+    decode_and_verify_sync_pack, DecodedSyncPack, MerkleFileEntry, SyncActionKind, SyncApplyAction,
+    SyncApplyOptions, SyncApplyReport, SyncDeltaKind, SyncPackEntryMeta, SyncPackManifest,
+    SyncPackOptions, SyncPackReport, SyncTombstone, VaultMerkleManifest, MERKLE_MANIFEST_FORMAT,
+    SYNC_PACK_FORMAT, SYNC_PACK_MAGIC, SYNC_PACK_VERSION,
 };
 pub use templates::{
     add_days_iso_date, atomic_write_file, create_note_from_template, create_or_open_daily_note,
@@ -475,6 +496,12 @@ fn is_attachment_path(path: &str) -> bool {
                 | "base"
                 | "csv"
                 | "json"
+                | "yaml"
+                | "yml"
+                | "bin"
+                | "zip"
+                | "tar"
+                | "gz"
         )
     } else {
         false

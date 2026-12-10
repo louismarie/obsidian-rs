@@ -1,0 +1,39 @@
+{
+  "files": {
+    "Hub.md": "# Hub\nLinks [[PeerA]] and [[PeerB]].\n",
+    "PeerA.md": "# Peer A\nLinks [[Hub]] and [[PeerB]].\n",
+    "PeerB.md": "# Peer B\nMentioned by Hub and PeerA.\n",
+    "Incoming.md": "# Incoming\nLinks [[Hub]].\n",
+    "Island.md": "# Island\nCompletely isolated note.\n"
+  },
+  "expected_notes": 5,
+  "publish_checks": [
+    {
+      "site_title": "Graph Garden",
+      "expected_published_notes": 5,
+      "expected_file_contains": {
+        "Hub.html": [
+          "<section class=\"local-graph\"",
+          "<svg class=\"local-graph-svg\" xmlns=\"http://www.w3.org/2000/svg\"",
+          "edge-both",
+          "edge-out",
+          "edge-in",
+          "edge-peer",
+          "href=\"PeerA.html\"",
+          "href=\"PeerB.html\"",
+          "href=\"Incoming.html\"",
+          "3 connected note(s) · 4 edge(s)"
+        ],
+        "Island.html": [
+          "<svg class=\"local-graph-svg\"",
+          "0 connected note(s) · 0 edge(s)"
+        ]
+      },
+      "expected_file_not_contains": {
+        "Hub.html": [
+          "data-note=\"Island.md\""
+        ]
+      }
+    }
+  ]
+}

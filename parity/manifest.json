@@ -1222,6 +1222,186 @@
       "id": "244_pass11_e2e_clip_to_vault_suggest_links_hybrid_search_and_live_api",
       "description": "End-to-end Pass 11 workflow: HTML clip -> vault file -> suggest-links apply -> live loopback TCP API (health, note+similar, hybrid search, graph+PageRank, stats)",
       "fixture": "fixtures/244_pass11_e2e_clip_to_vault_suggest_links_hybrid_search_and_live_api.json"
+    },
+    {
+      "id": "245_publish_include_tag_and_nested_tag_filtering",
+      "description": "publish --include-tag includes exact and nested child tags while excluding untagged and non-matching notes",
+      "fixture": "fixtures/245_publish_include_tag_and_nested_tag_filtering.json"
+    },
+    {
+      "id": "246_publish_privacy_leak_guard_html_backlinks_graph_rss_sitemap_search",
+      "description": "publish: false and draft: true notes never leak into HTML, backlinks, local SVG graph, graph.json, feed.xml, sitemap.xml, search-index.json, tags, or assets",
+      "fixture": "fixtures/246_publish_privacy_leak_guard_html_backlinks_graph_rss_sitemap_search.json"
+    },
+    {
+      "id": "247_publish_rss2_feed_valid_xml_ordering_pubdate_categories_and_limit",
+      "description": "publish generates valid RSS 2.0 feed.xml sorted newest-first with RFC 2822 pubDate, guid, categories, XML escaping, and rss_max_items cap",
+      "fixture": "fixtures/247_publish_rss2_feed_valid_xml_ordering_pubdate_categories_and_limit.json"
+    },
+    {
+      "id": "248_publish_sitemap_xml_lastmod_and_base_url_normalization",
+      "description": "publish emits valid Sitemap 0.9 XML with lastmod dates, percent-encoded URL segments, and safe base_url fallback",
+      "fixture": "fixtures/248_publish_sitemap_xml_lastmod_and_base_url_normalization.json"
+    },
+    {
+      "id": "249_publish_opengraph_and_canonical_meta_tags",
+      "description": "publish injects OpenGraph og:title/og:type/og:url/og:site_name/og:description/og:image, article metadata, canonical URL, and RSS link tags",
+      "fixture": "fixtures/249_publish_opengraph_and_canonical_meta_tags.json"
+    },
+    {
+      "id": "250_publish_local_neighborhood_svg_graph_edges_and_links",
+      "description": "publish embeds deterministic inline local-neighborhood SVG graphs showing outgoing, backlink, bidirectional, peer edges, clickable neighbor links, and isolated nodes",
+      "fixture": "fixtures/250_publish_local_neighborhood_svg_graph_edges_and_links.json"
+    },
+    {
+      "id": "251_publish_ofm_full_features_callouts_footnotes_math_tables_code",
+      "description": "publish renders OFM callouts, footnotes, inline/block LaTeX math, aligned GFM tables, code blocks, highlights, and strips hidden comments",
+      "fixture": "fixtures/251_publish_ofm_full_features_callouts_footnotes_math_tables_code.json"
+    },
+    {
+      "id": "252_publish_xss_sanitization_meta_svg_rss_search_and_body",
+      "description": "publish strictly sanitizes and escapes XSS vectors across HTML body, OpenGraph meta, inline SVG graph, RSS feed.xml, and search-index.json",
+      "fixture": "fixtures/252_publish_xss_sanitization_meta_svg_rss_search_and_body.json"
+    },
+    {
+      "id": "253_publish_tag_archives_nested_slugs_and_home_index_generation",
+      "description": "publish auto-generates index.html, tags/index.html, and nested tag archive pages with accurate relative paths when no Home.md exists",
+      "fixture": "fixtures/253_publish_tag_archives_nested_slugs_and_home_index_generation.json"
+    },
+    {
+      "id": "254_publish_zero_cdn_self_contained_offline_assets_and_search_index",
+      "description": "publish produces a 100% zero-CDN self-contained static site with local CSS, vanilla search JS, and structured search-index.json",
+      "fixture": "fixtures/254_publish_zero_cdn_self_contained_offline_assets_and_search_index.json"
+    },
+    {
+      "id": "255_publish_only_publish_combined_with_include_tag",
+      "description": "combining only_publish_true and include_tags requires both publish: true and a matching tag",
+      "fixture": "fixtures/255_publish_only_publish_combined_with_include_tag.json"
+    },
+    {
+      "id": "256_publish_scale_250_notes_digital_garden_gate",
+      "description": "250-note digital garden publish scale gate (125 public, 125 private) verifies fast compilation, exact RSS/search/graph counts, and zero privacy leaks",
+      "fixture": "fixtures/256_publish_scale_250_notes_digital_garden_gate.json"
+    },
+    {
+      "id": "257_sync_pack_merkle_manifest_determinism_and_subtree_pruning",
+      "description": "Merkle manifest directory hashes prune unchanged folder subtrees when only one subfolder is modified",
+      "fixture": "fixtures/257_sync_pack_merkle_manifest_determinism_and_subtree_pruning.json"
+    },
+    {
+      "id": "258_sync_pack_delta_added_modified_deleted_tombstones_fast_forward",
+      "description": "Merkle sync-pack captures added, modified, and deleted tombstones and fast-forwards target to exact Merkle root",
+      "fixture": "fixtures/258_sync_pack_delta_added_modified_deleted_tombstones_fast_forward.json"
+    },
+    {
+      "id": "259_sync_pack_peer_manifest_workflow_without_base_vault",
+      "description": "sync-pack computed strictly from a serialized peer VaultMerkleManifest JSON applies cleanly onto peer vault",
+      "fixture": "fixtures/259_sync_pack_peer_manifest_workflow_without_base_vault.json"
+    },
+    {
+      "id": "260_sync_pack_noop_identical_vaults_and_apply_idempotency",
+      "description": "Identical vaults emit a 0-entry delta pack and applying any sync pack twice is strictly idempotent",
+      "fixture": "fixtures/260_sync_pack_noop_identical_vaults_and_apply_idempotency.json"
+    },
+    {
+      "id": "261_sync_pack_three_way_semantic_hybrid_merge_on_diverged_peers",
+      "description": "sync-apply runs 3-way semantic frontmatter+CRDT hybrid merge when target and source concurrently edit disjoint sections and properties",
+      "fixture": "fixtures/261_sync_pack_three_way_semantic_hybrid_merge_on_diverged_peers.json"
+    },
+    {
+      "id": "262_sync_pack_crdt_strategy_conflict_free_overlapping_edits",
+      "description": "sync-apply with crdt strategy converges overlapping concurrent edits with zero conflict markers",
+      "fixture": "fixtures/262_sync_pack_crdt_strategy_conflict_free_overlapping_edits.json"
+    },
+    {
+      "id": "263_sync_pack_semantic_strategy_reports_true_body_conflicts",
+      "description": "sync-apply with strict semantic strategy reports true overlapping body conflicts cleanly",
+      "fixture": "fixtures/263_sync_pack_semantic_strategy_reports_true_body_conflicts.json"
+    },
+    {
+      "id": "264_sync_pack_delete_tombstone_protects_locally_modified_file",
+      "description": "Delete tombstone preserves locally modified file by default (DeleteSkippedModified) and removes it when force_delete is enabled",
+      "fixture": "fixtures/264_sync_pack_delete_tombstone_protects_locally_modified_file.json"
+    },
+    {
+      "id": "265_sync_pack_aead_encryption_wrong_passphrase_and_tamper_rejection",
+      "description": "AEAD AES-256-GCM encrypted sync pack rejects wrong passphrase, header AAD bit-flip, ciphertext bit-flip, and unencrypted SHA-256 tamper",
+      "fixture": "fixtures/265_sync_pack_aead_encryption_wrong_passphrase_and_tamper_rejection.json"
+    },
+    {
+      "id": "266_sync_pack_dry_run_and_disk_roundtrip_with_binary_attachments",
+      "description": "Disk create_sync_pack and apply_sync_pack support dry-run preview, atomic disk writes, nested folders, and binary attachments",
+      "fixture": "fixtures/266_sync_pack_dry_run_and_disk_roundtrip_with_binary_attachments.json"
+    },
+    {
+      "id": "267_sync_pack_delta_ratio_100_note_vault_small_edit",
+      "description": "100-note vault with 2 edits + 1 add + 1 delete produces compact delta ratio < 0.12, excludes 97 unchanged files, prunes subtrees, and converges exactly",
+      "fixture": "fixtures/267_sync_pack_delta_ratio_100_note_vault_small_edit.json"
+    },
+    {
+      "id": "268_sync_pack_path_traversal_and_malformed_pack_rejection",
+      "description": "sync-pack rejects malformed/truncated bundles, unsupported versions, and path-traversal entries without panicking",
+      "fixture": "fixtures/268_sync_pack_path_traversal_and_malformed_pack_rejection.json"
+    },
+    {
+      "id": "269_audit_clean_vault_valid_empty_sarif_2_1_0",
+      "description": "Clean healthy vault emits valid OASIS SARIF 2.1.0 with 0 results, 6 rules, columnKind utf16CodeUnits, and executionSuccessful true",
+      "fixture": "fixtures/269_audit_clean_vault_valid_empty_sarif_2_1_0.json"
+    },
+    {
+      "id": "270_audit_broken_wikilinks_embeds_headings_and_block_anchors",
+      "description": "OBS001 reports broken wikilinks, Markdown links, embeds, unresolved #heading anchors, and unresolved ^block-id anchors with accurate line/column regions",
+      "fixture": "fixtures/270_audit_broken_wikilinks_embeds_headings_and_block_anchors.json"
+    },
+    {
+      "id": "271_audit_ambiguous_shortest_path_stem_and_duplicate_alias_links",
+      "description": "OBS002 reports ambiguous shortest-path duplicate-stem and duplicate-alias wikilinks with candidate targets",
+      "fixture": "fixtures/271_audit_ambiguous_shortest_path_stem_and_duplicate_alias_links.json"
+    },
+    {
+      "id": "272_audit_orphan_binary_attachments_vs_referenced_and_canvas_assets",
+      "description": "OBS003 reports unreferenced orphan attachments while recognizing note embeds, frontmatter cover images, and JSON Canvas file nodes",
+      "fixture": "fixtures/272_audit_orphan_binary_attachments_vs_referenced_and_canvas_assets.json"
+    },
+    {
+      "id": "273_audit_duplicate_block_ids_with_sarif_related_locations",
+      "description": "OBS004 detects duplicate ^block-id anchors within a note and emits SARIF relatedLocations referencing the first declaration",
+      "fixture": "fixtures/273_audit_duplicate_block_ids_with_sarif_related_locations.json"
+    },
+    {
+      "id": "274_audit_frontmatter_invalid_yaml_and_typed_schema_errors",
+      "description": "OBS005 catches malformed YAML frontmatter and typed frontmatter schema errors with exact line attribution",
+      "fixture": "fixtures/274_audit_frontmatter_invalid_yaml_and_typed_schema_errors.json"
+    },
+    {
+      "id": "275_audit_secrets_pem_private_key_and_high_entropy_assignment",
+      "description": "OBS006 detects PEM private key headers and high-entropy secret assignments while ignoring placeholders and obsidian-audit-ignore pragmas",
+      "fixture": "fixtures/275_audit_secrets_pem_private_key_and_high_entropy_assignment.json"
+    },
+    {
+      "id": "276_audit_secrets_dynamic_vendor_tokens_redacted_in_sarif",
+      "description": "OBS006 detects dynamically constructed PEM, cloud key, PAT, payment key, webhook URL, bot token, JWT, and generic high-entropy secrets and redacts 100% of raw values in SARIF",
+      "fixture": "fixtures/276_audit_secrets_dynamic_vendor_tokens_redacted_in_sarif.json"
+    },
+    {
+      "id": "277_audit_sarif_2_1_0_schema_invariants_fingerprints_and_utf16_columns",
+      "description": "SARIF 2.1.0 output guarantees UTF-16 column accuracy on emoji/Unicode lines, deterministic ordering, and stable partialFingerprints",
+      "fixture": "fixtures/277_audit_sarif_2_1_0_schema_invariants_fingerprints_and_utf16_columns.json"
+    },
+    {
+      "id": "278_audit_disk_auto_schema_discovery_and_json_vs_sarif_parity",
+      "description": "Disk audit_directory auto-discovers .obsidian-rs-schema.yaml and produces exact finding parity between JSON report and SARIF 2.1.0 output",
+      "fixture": "fixtures/278_audit_disk_auto_schema_discovery_and_json_vs_sarif_parity.json"
+    },
+    {
+      "id": "279_audit_scale_500_notes_sarif_gate",
+      "description": "500-note synthetic vault SARIF 2.1.0 audit scale gate completes cleanly with zero findings and valid SARIF",
+      "fixture": "fixtures/279_audit_scale_500_notes_sarif_gate.json"
+    },
+    {
+      "id": "280_pass12_e2e_publish_sync_pack_and_sarif_audit_workflow",
+      "description": "End-to-end Pass 12 workflow: diverged peers -> AEAD Merkle sync-pack + 3-way semantic+CRDT sync-apply -> SARIF 2.1.0 audit with redacted secret -> publish --include-tag public with RSS/sitemap/OG/local-graph & zero private leaks",
+      "fixture": "fixtures/280_pass12_e2e_publish_sync_pack_and_sarif_audit_workflow.json"
     }
   ]
 }

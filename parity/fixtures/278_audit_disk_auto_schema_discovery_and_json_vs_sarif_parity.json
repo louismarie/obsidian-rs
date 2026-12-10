@@ -1,0 +1,19 @@
+{
+  "files": {
+    ".obsidian-rs-schema.yaml": "rules:\n  - name: req-owner\n    required:\n      - owner\n",
+    "Note.md": "---\ntitle: Missing Owner\n---\n# Note\nSee [[Broken]].\n"
+  },
+  "expected_notes": 1,
+  "audit_checks": [
+    {
+      "disk_auto_schema": true,
+      "expected_healthy": false,
+      "expected_counts_by_rule": {
+        "OBS001": 1,
+        "OBS005": 1
+      },
+      "expected_total_findings": 2,
+      "expected_sarif_valid": true
+    }
+  ]
+}

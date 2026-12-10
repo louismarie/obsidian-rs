@@ -1,0 +1,29 @@
+{
+  "files": {
+    "Unicode Note.md": "# Rocket\n🚀 Launch [[MissingTarget]] now.\n"
+  },
+  "expected_notes": 1,
+  "audit_checks": [
+    {
+      "expected_healthy": false,
+      "expected_counts_by_rule": {
+        "OBS001": 1
+      },
+      "expected_sarif_valid": true,
+      "expected_deterministic": true,
+      "expected_sarif_contains": [
+        "Unicode%20Note.md",
+        "utf16CodeUnits",
+        "primaryLocationLineHash"
+      ],
+      "expected_finding_regions": [
+        {
+          "rule_id": "OBS001",
+          "file": "Unicode Note.md",
+          "line": 2,
+          "min_start_column": 13
+        }
+      ]
+    }
+  ]
+}

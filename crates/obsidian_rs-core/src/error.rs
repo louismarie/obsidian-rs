@@ -105,4 +105,10 @@ pub enum VaultError {
 
     #[error("web clipper error: {0}")]
     Clip(String),
+
+    #[error("Merkle sync pack error: {0}")]
+    SyncPack(String),
+
+    #[error("vault integrity audit error: {0}")]
+    Audit(String),
 }

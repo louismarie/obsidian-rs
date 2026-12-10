@@ -1,0 +1,19 @@
+{
+  "files": {
+    "Roadmap.md": "---\ntitle: Engineering Roadmap\ndate: 2026-12-10\ntags: [public, core]\n---\n# Engineering Roadmap\n\n## Track A\nInitial track A\n\n## Track B\nInitial track B\n",
+    "OldDraft.md": "---\ndraft: true\n---\n# Old Draft\nTo be deleted.\n"
+  },
+  "expected_notes": 2,
+  "pass12_e2e_check": {
+    "peer_a_writes": {
+      "Roadmap.md": "---\ntitle: Engineering Roadmap\ndate: 2026-12-10\ntags: [public, core, peer-a]\n---\n# Engineering Roadmap\n\n## Track A\nInitial track A\n\n## Track B\nPeer A milestone shipped -> [[Release]]\n",
+      "Release.md": "---\ntitle: Release Notes\ndate: 2026-12-10\ntags: [public, release]\n---\n# Release Notes\nLinked from [[Roadmap]].\n"
+    },
+    "peer_a_deletes": [
+      "OldDraft.md"
+    ],
+    "peer_b_writes": {
+      "Roadmap.md": "---\ntitle: Engineering Roadmap\ndate: 2026-12-10\ntags: [public, core, peer-b]\n---\n# Engineering Roadmap\n\n## Track A\nPeer B milestone shipped\n\n## Track B\nInitial track B\n"
+    }
+  }
+}

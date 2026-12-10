@@ -1,0 +1,28 @@
+{
+  "files": {
+    "Doc.md": "# Doc\nOriginal line\n"
+  },
+  "expected_notes": 1,
+  "sync_pack_checks": [
+    {
+      "mode": "two_vaults",
+      "strategy": "semantic",
+      "current_files": {
+        "Doc.md": "# Doc\nIncoming line\n"
+      },
+      "target_files": {
+        "Doc.md": "# Doc\nTarget line\n"
+      },
+      "expected_apply_merged": 1,
+      "expected_apply_conflicts": 1,
+      "expected_target_contains": {
+        "Doc.md": [
+          "<<<<<<<",
+          "Target line",
+          "Incoming line",
+          ">>>>>>>"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "files": {
+    "Notes/Async.md": "---\ntags: [rust/async, systems]\n---\n# Async Rust\nFutures and tasks.\n",
+    "Notes/Sync.md": "---\ntags: [rust/async]\n---\n# Sync Channels\nSee [[Notes/Async]].\n"
+  },
+  "expected_notes": 2,
+  "publish_checks": [
+    {
+      "site_title": "Auto Home",
+      "expected_published_notes": 2,
+      "expected_files_exist": [
+        "index.html",
+        "tags/index.html",
+        "tags/rust/async.html",
+        "tags/systems.html"
+      ],
+      "expected_file_contains": {
+        "index.html": [
+          "Auto Home",
+          "2 published note(s)",
+          "Notes/Async.html",
+          "tags/rust/async.html"
+        ],
+        "tags/index.html": [
+          "rust/async.html",
+          "systems.html"
+        ],
+        "tags/rust/async.html": [
+          "../../Notes/Async.html",
+          "../../Notes/Sync.html"
+        ]
+      }
+    }
+  ]
+}

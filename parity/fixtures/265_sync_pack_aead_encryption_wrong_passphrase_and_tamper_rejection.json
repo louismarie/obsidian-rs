@@ -1,0 +1,33 @@
+{
+  "files": {
+    "Secret.md": "v1"
+  },
+  "expected_notes": 1,
+  "sync_pack_checks": [
+    {
+      "mode": "tamper_and_aead",
+      "passphrase": "strong-sync-passphrase",
+      "kdf_iterations": 2000,
+      "current_files": {
+        "Secret.md": "v2 encrypted payload"
+      },
+      "expected_modified": 1,
+      "expected_apply_updated": 1,
+      "expected_exact_root_match": true,
+      "expected_target_contains": {
+        "Secret.md": [
+          "v2 encrypted payload"
+        ]
+      }
+    },
+    {
+      "mode": "tamper_and_aead",
+      "current_files": {
+        "Secret.md": "v2 plaintext payload"
+      },
+      "expected_modified": 1,
+      "expected_apply_updated": 1,
+      "expected_exact_root_match": true
+    }
+  ]
+}

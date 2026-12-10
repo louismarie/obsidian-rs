@@ -1,0 +1,12 @@
+{
+  "files": {},
+  "audit_checks": [
+    {
+      "scale_notes": 500,
+      "expected_healthy": true,
+      "expected_total_findings": 0,
+      "expected_sarif_valid": true,
+      "expected_sarif_rule_count": 6
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "files": {
+    "A.md": "# A\nStable.\n",
+    "B.md": "# B\nStable.\n"
+  },
+  "expected_notes": 2,
+  "sync_pack_checks": [
+    {
+      "mode": "two_vaults",
+      "current_files": {
+        "A.md": "# A\nStable.\n",
+        "B.md": "# B\nStable.\n"
+      },
+      "expected_unchanged": 2,
+      "expected_added": 0,
+      "expected_modified": 0,
+      "expected_deleted": 0,
+      "expected_exact_root_match": true,
+      "verify_idempotency": true
+    },
+    {
+      "mode": "two_vaults",
+      "current_files": {
+        "A.md": "# A\nChanged.\n",
+        "C.md": "# C\nNew.\n"
+      },
+      "expected_added": 1,
+      "expected_modified": 1,
+      "expected_deleted": 1,
+      "verify_idempotency": true
+    }
+  ]
+}

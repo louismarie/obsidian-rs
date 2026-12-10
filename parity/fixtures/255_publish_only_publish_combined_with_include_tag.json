@@ -1,0 +1,30 @@
+{
+  "files": {
+    "Both.md": "---\npublish: true\ntags: [garden]\n---\n# Both\nIncluded.\n",
+    "TagOnly.md": "---\ntags: [garden]\n---\n# TagOnly\nTAG_ONLY_SKIP\n",
+    "FlagOnly.md": "---\npublish: true\ntags: [other]\n---\n# FlagOnly\nFLAG_ONLY_SKIP\n"
+  },
+  "expected_notes": 3,
+  "publish_checks": [
+    {
+      "site_title": "Strict Combined",
+      "only_publish_true": true,
+      "include_tags": [
+        "garden"
+      ],
+      "expected_published_notes": 1,
+      "expected_skipped_unpublished": 2,
+      "expected_files_exist": [
+        "Both.html"
+      ],
+      "expected_files_absent": [
+        "TagOnly.html",
+        "FlagOnly.html"
+      ],
+      "expected_no_file_contains": [
+        "TAG_ONLY_SKIP",
+        "FLAG_ONLY_SKIP"
+      ]
+    }
+  ]
+}

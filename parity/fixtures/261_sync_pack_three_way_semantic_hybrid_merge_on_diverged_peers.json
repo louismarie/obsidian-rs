@@ -1,0 +1,34 @@
+{
+  "files": {
+    "Spec.md": "---\ntags: [core]\nstatus: draft\n---\n# Spec\n\n## Alpha\nbase alpha\n\n## Beta\nbase beta\n"
+  },
+  "expected_notes": 1,
+  "sync_pack_checks": [
+    {
+      "mode": "two_vaults",
+      "strategy": "hybrid",
+      "current_files": {
+        "Spec.md": "---\ntags: [core, incoming]\nstatus: draft\nowner: alice\n---\n# Spec\n\n## Alpha\nbase alpha\n\n## Beta\nincoming beta edit\n"
+      },
+      "target_files": {
+        "Spec.md": "---\ntags: [core, local]\nstatus: review\n---\n# Spec\n\n## Alpha\nlocal alpha edit\n\n## Beta\nbase beta\n"
+      },
+      "expected_apply_merged": 1,
+      "expected_apply_conflicts": 0,
+      "expected_target_contains": {
+        "Spec.md": [
+          "incoming",
+          "local",
+          "owner: alice",
+          "local alpha edit",
+          "incoming beta edit"
+        ]
+      },
+      "expected_target_not_contains": {
+        "Spec.md": [
+          "<<<<<<<"
+        ]
+      }
+    }
+  ]
+}

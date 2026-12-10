@@ -1,0 +1,11 @@
+{
+  "files": {
+    "Safe.md": "# Safe\n"
+  },
+  "expected_notes": 1,
+  "sync_pack_checks": [
+    {
+      "mode": "malformed_and_traversal"
+    }
+  ]
+}

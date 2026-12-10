@@ -1,0 +1,17 @@
+{
+  "files": {
+    "Home.md": "---\ntitle: Home\n---\n# Home\nSee [[Guide#Install]] and ![[Media/diagram.svg]].\n",
+    "Guide.md": "# Guide\n## Install\nRun cargo build ^inst-1\n",
+    "Media/diagram.svg": "<svg></svg>"
+  },
+  "expected_notes": 2,
+  "audit_checks": [
+    {
+      "expected_healthy": true,
+      "expected_total_findings": 0,
+      "expected_sarif_valid": true,
+      "expected_sarif_rule_count": 6,
+      "expected_deterministic": true
+    }
+  ]
+}

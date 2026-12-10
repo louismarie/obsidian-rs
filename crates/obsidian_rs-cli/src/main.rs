@@ -2,9 +2,11 @@
 
 use clap::{Parser, Subcommand};
 use obsidian_rs_core::{
-    auto_layout_canvas_in_vault, clip_html_file, compute_vault_stats_from_directory,
-    crdt_merge_files, create_backup, create_encrypted_snapshot, create_note_from_template,
-    create_or_open_daily_note, current_utc_iso_date, diff_backup_snapshots, dispatch_obsidian_uri,
+    apply_sync_pack, audit_directory, auto_layout_canvas_in_vault, build_merkle_manifest,
+    clip_html_file, compute_vault_stats_from_directory, crdt_merge_files, create_backup,
+    create_encrypted_snapshot, create_note_from_template, create_or_open_daily_note,
+    create_sync_pack, create_sync_pack_against_manifest, current_utc_iso_date,
+    decode_and_verify_sync_pack, diff_backup_snapshots, dispatch_obsidian_uri,
     dispatch_obsidian_uri_multi_vault, doctor_directory, export_book_to_file, export_hugo_vault,
     export_json_graph, find_related_notes, find_similar_notes, fix_links_in_vault,
     generate_synthetic_vault, git_merge_driver_config_snippet, hybrid_search,
@@ -15,15 +17,16 @@ use obsidian_rs_core::{
     rename_note_in_vault, render_base_view_to_html, restore_backup, restore_encrypted_snapshot,
     run_git_merge_driver_files, start_server, start_vault_api, start_vault_watch,
     suggest_links_in_vault, sync_all_canvases_graph, verify_backup, verify_encrypted_snapshot,
-    BackupOptions, BackupRestoreOptions, BookExportConfig, CanvasLayoutAlgorithm,
+    AuditConfig, BackupOptions, BackupRestoreOptions, BookExportConfig, CanvasLayoutAlgorithm,
     CanvasLayoutConfig, CanvasLayoutDirection, ClipOptions, DailyNoteConfig, FederatedSearchConfig,
     FederatedSearchMode, FederatedVaults, GitMergeDriverOptions, GitMergeStrategy,
     GraphAnalyticsConfig, HugoExportConfig, HybridSearchConfig, LogseqImportOptions, LspConfig,
     LspServer, MergeOptions, NewNoteConfig, NotionImportOptions, PublishConfig, RelatedNotesConfig,
     RenderOptions, RoamImportOptions, SemanticSearchConfig, ServerConfig, SimilarNotesConfig,
-    SnapshotCreateOptions, SnapshotRestoreOptions, SuggestLinksConfig, UriDispatchOptions,
-    VaultApiConfig, VaultStore, WatchConfig, YamlValue, DEFAULT_BACKUP_CHUNK_SIZE,
-    DEFAULT_KDF_ITERATIONS, DEFAULT_MAX_FILES, DEFAULT_MAX_TOTAL_BYTES,
+    SnapshotCreateOptions, SnapshotRestoreOptions, SuggestLinksConfig, SyncApplyOptions,
+    SyncPackOptions, UriDispatchOptions, VaultApiConfig, VaultMerkleManifest, VaultStore,
+    WatchConfig, YamlValue, DEFAULT_BACKUP_CHUNK_SIZE, DEFAULT_KDF_ITERATIONS, DEFAULT_MAX_FILES,
+    DEFAULT_MAX_TOTAL_BYTES,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -203,22 +206,34 @@ enum Command {
         #[arg(long, default_value_t = 500)]
         watch_ms: u64,
     },
-    /// Compile an Obsidian vault into a zero-dependency Obsidian Publish-style static HTML website
+    /// Compile an Obsidian vault into a zero-dependency Obsidian Publish-style static HTML digital garden
     Publish {
         /// Path to the Obsidian vault directory
         vault_dir: PathBuf,
-        /// Output directory for generated static HTML, tags, search-index.json, graph.json & sitemap.xml
+        /// Output directory for generated static HTML, tags, search-index.json, graph.json, sitemap.xml & feed.xml
         #[arg(short = 'o', long = "output")]
         output_dir: PathBuf,
         /// Site title (defaults to vault directory name)
         #[arg(long)]
         title: Option<String>,
-        /// Canonical base URL for sitemap.xml (default: https://example.com)
+        /// Canonical base URL for sitemap.xml, feed.xml & OpenGraph tags (default: https://example.com)
         #[arg(long, default_value = "https://example.com")]
         base_url: String,
-        /// Export ONLY notes with frontmatter `publish: true` (always skips `draft: true`)
+        /// Export ONLY notes with frontmatter `publish: true` (always skips `draft: true` and `publish: false`)
         #[arg(long)]
         only_publish: bool,
+        /// Only publish notes carrying at least one matching tag (repeatable; matches nested tags like `public/blog`; `publish: false` & `draft: true` always stay excluded)
+        #[arg(long = "include-tag")]
+        include_tags: Vec<String>,
+        /// Site description for OpenGraph fallback metadata & RSS 2.0 channel description
+        #[arg(long)]
+        site_description: Option<String>,
+        /// Maximum items emitted into RSS 2.0 `feed.xml` (default: 50)
+        #[arg(long, default_value_t = 50)]
+        rss_max_items: usize,
+        /// Disable inline local-neighborhood SVG graphs on note pages
+        #[arg(long)]
+        no_local_graph: bool,
         /// Output structured JSON build report
         #[arg(long)]
         json: bool,
@@ -772,6 +787,92 @@ enum Command {
         /// Output structured JSON report (including frontmatter, metrics, and markdown)
         #[arg(long)]
         json: bool,
+    },
+    /// Compute a deterministic Merkle delta sync pack (or peer manifest) between two vault snapshots or against a peer manifest
+    SyncPack {
+        /// Path to the current/source Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Output path for the Merkle delta sync pack bundle (`.obrpack`)
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+        /// Base vault directory snapshot to diff against (enables embedded ancestor base bytes for 3-way merges)
+        #[arg(long)]
+        base: Option<PathBuf>,
+        /// Saved peer Merkle manifest JSON file to diff against
+        #[arg(long)]
+        peer_manifest: Option<PathBuf>,
+        /// Write the deterministic VaultMerkleManifest JSON of `vault_dir` to this path
+        #[arg(long)]
+        write_manifest: Option<PathBuf>,
+        /// Optional encryption passphrase for AES-256-GCM AEAD protection (prefer --passphrase-env)
+        #[arg(long)]
+        passphrase: Option<String>,
+        /// Environment variable containing the AES-256-GCM encryption passphrase
+        #[arg(long)]
+        passphrase_env: Option<String>,
+        /// PBKDF2-HMAC-SHA256 iterations when encrypted (default: 100000)
+        #[arg(long, default_value_t = DEFAULT_KDF_ITERATIONS)]
+        kdf_iterations: u32,
+        /// Omit ancestor base text for modified Markdown notes
+        #[arg(long)]
+        no_base_merge: bool,
+        /// Output structured JSON report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Verify and apply a Merkle delta sync pack onto a target vault using semantic 3-way frontmatter+CRDT merging
+    SyncApply {
+        /// Path to the target Obsidian vault directory
+        target_vault: PathBuf,
+        /// Path to the Merkle delta sync pack file
+        pack_file: PathBuf,
+        /// Merge strategy for concurrently modified Markdown notes (`hybrid`, `crdt`, `semantic`)
+        #[arg(long, default_value = "hybrid")]
+        strategy: String,
+        /// Optional decryption passphrase for AEAD-encrypted sync packs (prefer --passphrase-env)
+        #[arg(long)]
+        passphrase: Option<String>,
+        /// Environment variable containing the decryption passphrase
+        #[arg(long)]
+        passphrase_env: Option<String>,
+        /// Preview apply actions without mutating the target vault
+        #[arg(long)]
+        dry_run: bool,
+        /// Force deletion of tombstoned files even when modified locally since base
+        #[arg(long)]
+        force_delete: bool,
+        /// Only authenticate and verify pack manifest/payload SHA-256 without applying
+        #[arg(long)]
+        verify_only: bool,
+        /// Output structured JSON report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run a vault integrity & security audit emitting OASIS SARIF 2.1.0, JSON, or text reports
+    Audit {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Output format: `sarif` (OASIS SARIF 2.1.0 JSON), `json` (structured report), or `text`
+        #[arg(long, default_value = "sarif")]
+        format: String,
+        /// Optional path to a JSON or YAML frontmatter lint schema (auto-discovers `.obsidian-rs-schema.{json,yaml,yml}` if omitted)
+        #[arg(long)]
+        schema: Option<PathBuf>,
+        /// Minimum Shannon entropy (bits/char) for generic secret-assignment detection (default: 3.5)
+        #[arg(long, default_value_t = 3.5)]
+        min_entropy: f64,
+        /// Disable accidental secret/private-key scanning
+        #[arg(long)]
+        no_secrets: bool,
+        /// Disable unresolved `#heading` / `^block-id` anchor checks on resolved notes
+        #[arg(long)]
+        no_anchors: bool,
+        /// Write the audit output to a file instead of stdout
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+        /// Exit with non-zero status if any audit finding is reported
+        #[arg(long)]
+        strict: bool,
     },
     /// Generate a temporary synthetic Obsidian vault and benchmark cold index, FTS5, incremental refresh, Dataview, .base views, PageRank & RSS
     BenchVault {
@@ -1578,6 +1679,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             title,
             base_url,
             only_publish,
+            include_tags,
+            site_description,
+            rss_max_items,
+            no_local_graph,
             json,
         } => {
             let site_title = title.unwrap_or_else(|| {
@@ -1587,12 +1692,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .map(ToString::to_string)
                     .unwrap_or_else(|| "Obsidian Publish".to_string())
             });
-            let cfg = PublishConfig {
+            let mut cfg = PublishConfig {
                 site_title,
                 base_url,
                 only_publish_true: only_publish,
+                include_tags,
+                rss_max_items,
+                include_local_graph: !no_local_graph,
                 ..PublishConfig::default()
             };
+            if let Some(desc) = site_description {
+                cfg.site_description = desc;
+            }
             let report = publish_vault(&vault_dir, &output_dir, &cfg)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
@@ -1606,8 +1717,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     report.published_notes, report.skipped_drafts, report.skipped_unpublished
                 );
                 println!(
-                    "Generated: {} tag page(s), {} asset(s), {} total file(s) (incl. search-index.json, graph.json, sitemap.xml)",
+                    "Generated: {} tag page(s), {} RSS item(s), {} asset(s), {} total file(s) (incl. search-index.json, graph.json, sitemap.xml, feed.xml)",
                     report.tag_pages,
+                    report.rss_items,
                     report.copied_assets,
                     report.output_files.len()
                 );
@@ -3010,6 +3122,178 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 );
             } else {
                 print!("{}", result.markdown);
+            }
+        }
+
+        Command::SyncPack {
+            vault_dir,
+            output,
+            base,
+            peer_manifest,
+            write_manifest,
+            passphrase,
+            passphrase_env,
+            kdf_iterations,
+            no_base_merge,
+            json,
+        } => {
+            if let Some(mpath) = &write_manifest {
+                let manifest = build_merkle_manifest(&vault_dir, None)?;
+                let rendered = serde_json::to_string_pretty(&manifest)?;
+                std::fs::write(mpath, rendered)?;
+                if output.is_none() {
+                    if json {
+                        println!("{}", serde_json::to_string_pretty(&manifest)?);
+                    } else {
+                        println!(
+                            "Merkle manifest written to {} (files={}, bytes={}, root={})",
+                            mpath.display(),
+                            manifest.file_count,
+                            manifest.total_bytes,
+                            manifest.merkle_root
+                        );
+                    }
+                    return Ok(());
+                }
+            }
+
+            let out_pack = output.ok_or(
+                "missing -o/--output <pack_file> (or pass --write-manifest <manifest.json> to emit a peer manifest)",
+            )?;
+            let pass = resolve_optional_passphrase(passphrase, passphrase_env)?;
+            let opts = SyncPackOptions {
+                passphrase: pass,
+                kdf_iterations,
+                include_base_for_merge: !no_base_merge,
+                ..SyncPackOptions::default()
+            };
+
+            let report = if let Some(base_dir) = base {
+                create_sync_pack(&base_dir, &vault_dir, &out_pack, &opts)?
+            } else if let Some(pm_path) = peer_manifest {
+                let raw = std::fs::read_to_string(&pm_path)?;
+                let pm: VaultMerkleManifest = serde_json::from_str(&raw)?;
+                create_sync_pack_against_manifest(&pm, &vault_dir, &out_pack, &opts)?
+            } else {
+                let empty_manifest =
+                    obsidian_rs_core::build_merkle_manifest_from_memory(&BTreeMap::new(), None)?;
+                create_sync_pack_against_manifest(&empty_manifest, &vault_dir, &out_pack, &opts)?
+            };
+
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!(
+                    "Sync pack written to {} (encrypted={}, +{} ~{} -{} files, {} unchanged, pack={}B / vault={}B = {:.1}%)",
+                    out_pack.display(),
+                    report.encrypted,
+                    report.added_files,
+                    report.modified_files,
+                    report.deleted_tombstones,
+                    report.unchanged_files,
+                    report.pack_bytes,
+                    report.full_vault_bytes,
+                    report.delta_ratio * 100.0
+                );
+            }
+        }
+
+        Command::SyncApply {
+            target_vault,
+            pack_file,
+            strategy,
+            passphrase,
+            passphrase_env,
+            dry_run,
+            force_delete,
+            verify_only,
+            json,
+        } => {
+            let merge_strategy = GitMergeStrategy::parse_str(&strategy)?;
+            let pass = resolve_optional_passphrase(passphrase, passphrase_env)?;
+            let opts = SyncApplyOptions {
+                passphrase: pass,
+                merge_strategy,
+                dry_run,
+                force_delete,
+                ..SyncApplyOptions::default()
+            };
+
+            if verify_only {
+                let bytes = std::fs::read(&pack_file)?;
+                let decoded = decode_and_verify_sync_pack(&bytes, &opts)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&decoded.manifest)?);
+                } else {
+                    println!(
+                        "Sync pack verified: {} entries, {} tombstones, encrypted={}, root={}",
+                        decoded.manifest.entries.len(),
+                        decoded.manifest.tombstones.len(),
+                        decoded.encrypted,
+                        decoded.manifest.target_merkle_root
+                    );
+                }
+            } else {
+                let report = apply_sync_pack(&target_vault, &pack_file, &opts)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                } else {
+                    println!(
+                        "Sync apply{} ({}): +{} added, ~{} updated, ⑂{} merged, -{} deleted, {} unchanged, {} conflicts",
+                        if report.dry_run { " [dry-run]" } else { "" },
+                        report.strategy.as_str(),
+                        report.added,
+                        report.updated,
+                        report.merged,
+                        report.deleted,
+                        report.unchanged,
+                        report.conflict_files.len()
+                    );
+                }
+            }
+        }
+
+        Command::Audit {
+            vault_dir,
+            format,
+            schema,
+            min_entropy,
+            no_secrets,
+            no_anchors,
+            output,
+            strict,
+        } => {
+            let cfg = AuditConfig {
+                schema: None,
+                check_secrets: !no_secrets,
+                min_secret_entropy: min_entropy,
+                check_anchors: !no_anchors,
+                ..AuditConfig::default()
+            };
+            let report = audit_directory(&vault_dir, schema.as_deref(), &cfg)?;
+            let rendered = match format.trim().to_ascii_lowercase().as_str() {
+                "sarif" => report.to_sarif_json()?,
+                "json" => serde_json::to_string_pretty(&report)?,
+                "text" => report.render_text(),
+                other => {
+                    return Err(format!(
+                        "unknown audit format '{other}' (expected sarif, json, or text)"
+                    )
+                    .into());
+                }
+            };
+            if let Some(out_path) = output {
+                std::fs::write(&out_path, rendered.as_bytes())?;
+            } else {
+                print!("{rendered}");
+                if !rendered.ends_with('\n') {
+                    println!();
+                }
+            }
+            if strict && !report.healthy {
+                return Err(
+                    format!("vault audit found {} finding(s)", report.total_findings).into(),
+                );
             }
         }
 

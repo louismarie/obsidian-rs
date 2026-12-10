@@ -1,0 +1,15 @@
+{
+  "files": {
+    "Seed.md": "# Seed\n"
+  },
+  "expected_notes": 1,
+  "sync_pack_checks": [
+    {
+      "mode": "scale_delta_ratio",
+      "note_count": 100,
+      "expected_unchanged": 97,
+      "expected_min_pruned_subtrees": 6,
+      "expected_max_delta_ratio": 0.12
+    }
+  ]
+}

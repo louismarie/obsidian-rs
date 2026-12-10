@@ -1,0 +1,42 @@
+{
+  "files": {
+    "Keep.md": "# Keep\nSame.\n",
+    "Edit.md": "# Edit\nVersion 1.\n",
+    "Remove.md": "# Remove\nGone.\n"
+  },
+  "expected_notes": 3,
+  "sync_pack_checks": [
+    {
+      "mode": "two_vaults",
+      "current_files": {
+        "Keep.md": "# Keep\nSame.\n",
+        "Edit.md": "# Edit\nVersion 2.\n",
+        "Added.md": "# Added\nNew file.\n"
+      },
+      "expected_unchanged": 1,
+      "expected_added": 1,
+      "expected_modified": 1,
+      "expected_deleted": 1,
+      "expected_apply_added": 1,
+      "expected_apply_updated": 1,
+      "expected_apply_deleted": 1,
+      "expected_exact_root_match": true,
+      "expected_target_files_exist": [
+        "Keep.md",
+        "Edit.md",
+        "Added.md"
+      ],
+      "expected_target_files_absent": [
+        "Remove.md"
+      ],
+      "expected_target_contains": {
+        "Edit.md": [
+          "Version 2."
+        ],
+        "Added.md": [
+          "New file."
+        ]
+      }
+    }
+  ]
+}

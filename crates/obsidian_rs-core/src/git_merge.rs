@@ -167,7 +167,12 @@ pub fn run_git_merge_driver_in_memory(
 
             let mut merged = String::with_capacity(merged_body.len() + 256);
             if let Some((raw_fm, _)) = crdt_fm_raw {
+                merged.push_str("---\n");
                 merged.push_str(&raw_fm);
+                if !raw_fm.is_empty() && !raw_fm.ends_with('\n') {
+                    merged.push('\n');
+                }
+                merged.push_str("---\n");
             }
             merged.push_str(&merged_body);
 

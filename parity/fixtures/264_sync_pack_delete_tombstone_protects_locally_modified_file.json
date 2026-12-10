@@ -1,0 +1,48 @@
+{
+  "files": {
+    "Keep.md": "ok",
+    "Gone.md": "base content"
+  },
+  "expected_notes": 2,
+  "sync_pack_checks": [
+    {
+      "mode": "two_vaults",
+      "current_files": {
+        "Keep.md": "ok"
+      },
+      "target_files": {
+        "Keep.md": "ok",
+        "Gone.md": "local unsynced edit"
+      },
+      "force_delete": false,
+      "expected_deleted": 1,
+      "expected_apply_deleted": 0,
+      "expected_apply_delete_skipped": 1,
+      "expected_target_files_exist": [
+        "Gone.md"
+      ],
+      "expected_target_contains": {
+        "Gone.md": [
+          "local unsynced edit"
+        ]
+      }
+    },
+    {
+      "mode": "two_vaults",
+      "current_files": {
+        "Keep.md": "ok"
+      },
+      "target_files": {
+        "Keep.md": "ok",
+        "Gone.md": "local unsynced edit"
+      },
+      "force_delete": true,
+      "expected_deleted": 1,
+      "expected_apply_deleted": 1,
+      "expected_apply_delete_skipped": 0,
+      "expected_target_files_absent": [
+        "Gone.md"
+      ]
+    }
+  ]
+}

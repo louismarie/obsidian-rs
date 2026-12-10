@@ -1,0 +1,38 @@
+{
+  "files": {
+    "Index.md": "---\ntitle: Offline Garden\ntags: [offline]\n---\n# Offline Garden\n## Architecture\nZero external CDNs.\n"
+  },
+  "expected_notes": 1,
+  "publish_checks": [
+    {
+      "site_title": "Offline Garden",
+      "expected_files_exist": [
+        "index.html",
+        "assets/style.css",
+        "assets/search.js",
+        "search-index.json",
+        "feed.xml",
+        "sitemap.xml",
+        "graph.json"
+      ],
+      "expected_search_index_count": 1,
+      "expected_file_contains": {
+        "index.html": [
+          "assets/style.css",
+          "assets/search.js"
+        ],
+        "search-index.json": [
+          "\"headings\": [",
+          "Architecture",
+          "Zero external CDNs."
+        ]
+      },
+      "expected_no_file_contains": [
+        "cdn.jsdelivr.net",
+        "unpkg.com",
+        "cdnjs.cloudflare.com",
+        "fonts.googleapis.com"
+      ]
+    }
+  ]
+}

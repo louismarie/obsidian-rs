@@ -1,0 +1,20 @@
+{
+  "files": {
+    "Notes/Intro.md": "# Intro\nHello.\n",
+    "Media/logo.bin": "BIN_V1"
+  },
+  "expected_notes": 1,
+  "sync_pack_checks": [
+    {
+      "mode": "disk_roundtrip",
+      "passphrase": "disk-roundtrip-pass",
+      "current_files": {
+        "Notes/Intro.md": "# Intro\nUpdated.\n",
+        "Notes/Sub/New.md": "# New\nAdded on disk.\n",
+        "Media/logo.bin": "BIN_V2"
+      },
+      "expected_added": 1,
+      "expected_exact_root_match": true
+    }
+  ]
+}

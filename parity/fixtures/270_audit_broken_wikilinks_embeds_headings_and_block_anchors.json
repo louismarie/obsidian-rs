@@ -1,0 +1,36 @@
+{
+  "files": {
+    "Index.md": "# Index\nBroken [[MissingNote]] and [md](Nope.md).\nEmbed ![[MissingImg.png]].\nBad heading [[Target#MissingHeading]] and block [[Target#^missing-blk]].\n",
+    "Target.md": "# Target\n## RealHeading\nPara ^real-blk\n"
+  },
+  "expected_notes": 2,
+  "audit_checks": [
+    {
+      "expected_healthy": false,
+      "expected_counts_by_rule": {
+        "OBS001": 5
+      },
+      "expected_sarif_valid": true,
+      "expected_finding_regions": [
+        {
+          "rule_id": "OBS001",
+          "file": "Index.md",
+          "line": 2,
+          "min_start_column": 8
+        },
+        {
+          "rule_id": "OBS001",
+          "file": "Index.md",
+          "line": 3,
+          "min_start_column": 7
+        },
+        {
+          "rule_id": "OBS001",
+          "file": "Index.md",
+          "line": 4,
+          "min_start_column": 12
+        }
+      ]
+    }
+  ]
+}

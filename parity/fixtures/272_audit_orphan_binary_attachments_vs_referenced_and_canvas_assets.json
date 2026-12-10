@@ -1,0 +1,30 @@
+{
+  "files": {
+    "Note.md": "---\ncover: Media/cover.jpg\n---\n# Note\n![[Media/in_note.png]]\n",
+    "Board.canvas": "{\"nodes\":[{\"id\":\"n1\",\"type\":\"file\",\"file\":\"Media/in_canvas.pdf\",\"x\":0,\"y\":0,\"width\":200,\"height\":100}],\"edges\":[]}",
+    "Media/in_note.png": "PNG",
+    "Media/cover.jpg": "JPG",
+    "Media/in_canvas.pdf": "PDF",
+    "Media/orphan_one.bin": "BIN1",
+    "Media/orphan_two.zip": "ZIP2"
+  },
+  "expected_notes": 1,
+  "audit_checks": [
+    {
+      "expected_healthy": false,
+      "expected_counts_by_rule": {
+        "OBS003": 2
+      },
+      "expected_sarif_valid": true,
+      "expected_sarif_contains": [
+        "Media/orphan_one.bin",
+        "Media/orphan_two.zip"
+      ],
+      "expected_sarif_not_contains": [
+        "Media/in_note.png",
+        "Media/cover.jpg",
+        "Media/in_canvas.pdf"
+      ]
+    }
+  ]
+}

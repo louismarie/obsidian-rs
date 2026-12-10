@@ -1,0 +1,21 @@
+{
+  "files": {
+    "Projects/A/Overview.md": "---\naliases: [SharedAlias]\n---\n# A\n",
+    "Projects/B/Overview.md": "---\naliases: [SharedAlias]\n---\n# B\n",
+    "Hub.md": "# Hub\nSee [[Overview]] and [[SharedAlias]].\n"
+  },
+  "expected_notes": 3,
+  "audit_checks": [
+    {
+      "expected_healthy": false,
+      "expected_counts_by_rule": {
+        "OBS002": 2
+      },
+      "expected_sarif_valid": true,
+      "expected_sarif_contains": [
+        "Projects/A/Overview.md",
+        "Projects/B/Overview.md"
+      ]
+    }
+  ]
+}

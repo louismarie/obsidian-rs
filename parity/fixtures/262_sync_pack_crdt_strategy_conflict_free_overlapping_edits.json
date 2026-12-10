@@ -1,0 +1,32 @@
+{
+  "files": {
+    "Notes.md": "---\ntags: [sync]\n---\n# Notes\nShared line\n"
+  },
+  "expected_notes": 1,
+  "sync_pack_checks": [
+    {
+      "mode": "two_vaults",
+      "strategy": "crdt",
+      "current_files": {
+        "Notes.md": "---\ntags: [sync, peer-a]\n---\n# Notes\nPeer A rewrite\n"
+      },
+      "target_files": {
+        "Notes.md": "---\ntags: [sync, peer-b]\n---\n# Notes\nPeer B rewrite\n"
+      },
+      "expected_apply_merged": 1,
+      "expected_apply_conflicts": 0,
+      "expected_target_contains": {
+        "Notes.md": [
+          "peer-a",
+          "peer-b"
+        ]
+      },
+      "expected_target_not_contains": {
+        "Notes.md": [
+          "<<<<<<<",
+          ">>>>>>>"
+        ]
+      }
+    }
+  ]
+}

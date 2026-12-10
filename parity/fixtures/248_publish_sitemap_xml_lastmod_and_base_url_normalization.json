@@ -1,0 +1,33 @@
+{
+  "files": {
+    "Guides/Getting Started.md": "---\ndate: 2026-12-09\ntags: [guide]\n---\n# Getting Started\nWelcome.\n"
+  },
+  "expected_notes": 1,
+  "publish_checks": [
+    {
+      "site_title": "Docs",
+      "base_url": "https://docs.example.org/",
+      "expected_sitemap_valid_xml": true,
+      "expected_file_contains": {
+        "sitemap.xml": [
+          "<loc>https://docs.example.org/Guides/Getting%20Started.html</loc><lastmod>2026-12-09</lastmod>",
+          "<loc>https://docs.example.org/index.html</loc>",
+          "<loc>https://docs.example.org/tags/index.html</loc>"
+        ]
+      }
+    },
+    {
+      "site_title": "Safe Fallback",
+      "base_url": "javascript:alert(1)",
+      "expected_sitemap_valid_xml": true,
+      "expected_file_contains": {
+        "sitemap.xml": [
+          "https://example.com/Guides/Getting%20Started.html"
+        ]
+      },
+      "expected_no_file_contains": [
+        "javascript:alert"
+      ]
+    }
+  ]
+}

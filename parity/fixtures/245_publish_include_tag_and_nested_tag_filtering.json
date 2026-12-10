@@ -1,0 +1,37 @@
+{
+  "files": {
+    "Home.md": "---\ntitle: Public Home\ntags: [public]\n---\n# Public Home\nLinks [[Essays/Deep]] and [[Internal]].\n",
+    "Essays/Deep.md": "---\ntags: [public/essay, rust]\n---\n# Deep Essay\nBack to [[Home]].\n",
+    "Internal.md": "---\ntags: [work/internal]\n---\n# Internal\nINTERNAL_ONLY_TEXT\n",
+    "Untagged.md": "# Untagged\nUNTAGGED_ONLY_TEXT\n"
+  },
+  "expected_notes": 4,
+  "publish_checks": [
+    {
+      "site_title": "Tag Filtered Garden",
+      "base_url": "https://garden.example.org",
+      "include_tags": [
+        "public"
+      ],
+      "expected_published_notes": 2,
+      "expected_skipped_unpublished": 2,
+      "expected_rss_items": 2,
+      "expected_files_exist": [
+        "Home.html",
+        "Essays/Deep.html",
+        "feed.xml",
+        "sitemap.xml",
+        "search-index.json"
+      ],
+      "expected_files_absent": [
+        "Internal.html",
+        "Untagged.html",
+        "tags/work/internal.html"
+      ],
+      "expected_no_file_contains": [
+        "INTERNAL_ONLY_TEXT",
+        "UNTAGGED_ONLY_TEXT"
+      ]
+    }
+  ]
+}

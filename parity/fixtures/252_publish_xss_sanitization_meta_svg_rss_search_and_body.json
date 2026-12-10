@@ -1,0 +1,38 @@
+{
+  "files": {
+    "Xss.md": "---\ntitle: <script>alert(1)</script> Clean\ndescription: <img src=x onerror=alert(2)> Safe desc\ntags: [security]\n---\n# <script>alert(3)</script> Heading\nBody <iframe src=\"https://evil.test\"></iframe> and [bad](javascript:alert(4)) and [ok](https://example.org/ok).\nLinks [[Neighbor]].\n",
+    "Neighbor.md": "---\ntitle: <svg onload=alert(5)> Neighbor\n---\nBack to [[Xss]].\n"
+  },
+  "expected_notes": 2,
+  "publish_checks": [
+    {
+      "site_title": "<script>x</script> Safe Site",
+      "base_url": "https://sec.example.org",
+      "expected_published_notes": 2,
+      "expected_rss_valid_xml": true,
+      "expected_file_contains": {
+        "Xss.html": [
+          "https://example.org/ok",
+          "Safe desc",
+          "<meta property=\"og:title\" content=\"Clean\">",
+          "<meta property=\"og:description\" content=\"Safe desc\">"
+        ]
+      },
+      "expected_file_not_contains": {
+        "feed.xml": [
+          "onerror=alert",
+          "<script",
+          "javascript:alert"
+        ]
+      },
+      "expected_no_file_contains": [
+        "<script>alert(",
+        "<script>x</script>",
+        "<iframe",
+        "javascript:alert",
+        "<img src=x onerror",
+        "<svg onload="
+      ]
+    }
+  ]
+}

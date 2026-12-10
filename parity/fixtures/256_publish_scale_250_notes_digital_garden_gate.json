@@ -1,0 +1,24 @@
+{
+  "files": {},
+  "publish_checks": [
+    {
+      "site_title": "Scale Garden 250",
+      "base_url": "https://scale.example.org",
+      "include_tags": [
+        "public"
+      ],
+      "rss_max_items": 50,
+      "scale_notes": 250,
+      "expected_published_notes": 125,
+      "expected_skipped_unpublished": 125,
+      "expected_rss_items": 50,
+      "expected_rss_valid_xml": true,
+      "expected_sitemap_valid_xml": true,
+      "expected_search_index_count": 125,
+      "expected_graph_nodes_count": 125,
+      "expected_no_file_contains": [
+        "SCALE_PRIVATE_LEAK_"
+      ]
+    }
+  ]
+}

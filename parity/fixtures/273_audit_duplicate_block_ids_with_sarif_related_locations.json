@@ -1,0 +1,24 @@
+{
+  "files": {
+    "Blocks.md": "# Blocks\n\nFirst paragraph ^dup-anchor\n\nSecond paragraph ^unique-anchor\n\nThird paragraph ^dup-anchor\n"
+  },
+  "expected_notes": 1,
+  "audit_checks": [
+    {
+      "expected_healthy": false,
+      "expected_counts_by_rule": {
+        "OBS004": 1
+      },
+      "expected_sarif_valid": true,
+      "expected_related_locations_for_rule": "OBS004",
+      "expected_finding_regions": [
+        {
+          "rule_id": "OBS004",
+          "file": "Blocks.md",
+          "line": 7,
+          "min_start_column": 15
+        }
+      ]
+    }
+  ]
+}

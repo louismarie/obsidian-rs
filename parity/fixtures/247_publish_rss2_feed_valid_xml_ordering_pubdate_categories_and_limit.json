@@ -1,0 +1,60 @@
+{
+  "files": {
+    "Old.md": "---\ntitle: Old & Dusty <1>\ndate: 2025-01-15\ntags: [archive]\n---\nOld post content.\n",
+    "Mid.md": "---\ntitle: Mid Post\npublished: 2026-06-20\ntags: [rust, pkm]\n---\nMid post summary %%secret_rss_comment%%.\n",
+    "New.md": "---\ntitle: Newest Release\ndate: 2026-12-10\ndescription: Highlights & notes for v1.0\ntags: [release]\n---\nLatest release notes.\n"
+  },
+  "expected_notes": 3,
+  "publish_checks": [
+    {
+      "site_title": "Garden & Notes",
+      "base_url": "https://notes.example.org",
+      "site_description": "Essays & digital garden",
+      "expected_published_notes": 3,
+      "expected_rss_items": 3,
+      "expected_rss_valid_xml": true,
+      "expected_rss_order": [
+        "New.html",
+        "Mid.html",
+        "Old.html"
+      ],
+      "expected_file_contains": {
+        "feed.xml": [
+          "<title>Garden &amp; Notes</title>",
+          "<description>Essays &amp; digital garden</description>",
+          "<title>Old &amp; Dusty &lt;1&gt;</title>",
+          "<pubDate>Thu, 10 Dec 2026 00:00:00 +0000</pubDate>",
+          "<pubDate>Sat, 20 Jun 2026 00:00:00 +0000</pubDate>",
+          "<pubDate>Wed, 15 Jan 2025 00:00:00 +0000</pubDate>",
+          "<guid isPermaLink=\"true\">https://notes.example.org/New.html</guid>",
+          "<category>release</category>",
+          "application/rss+xml"
+        ]
+      },
+      "expected_file_not_contains": {
+        "feed.xml": [
+          "secret_rss_comment"
+        ]
+      }
+    },
+    {
+      "site_title": "Capped RSS",
+      "base_url": "https://notes.example.org",
+      "rss_max_items": 2,
+      "expected_published_notes": 3,
+      "expected_rss_items": 2,
+      "expected_rss_valid_xml": true,
+      "expected_file_contains": {
+        "feed.xml": [
+          "New.html",
+          "Mid.html"
+        ]
+      },
+      "expected_file_not_contains": {
+        "feed.xml": [
+          "Old.html"
+        ]
+      }
+    }
+  ]
+}

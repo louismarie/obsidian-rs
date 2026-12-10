@@ -1,0 +1,25 @@
+{
+  "files": {
+    "Alpha/One.md": "# One\nUnchanged.\n",
+    "Beta/Two.md": "# Two\nUnchanged.\n",
+    "Gamma/Three.md": "# Three\nOriginal.\n"
+  },
+  "expected_notes": 3,
+  "sync_pack_checks": [
+    {
+      "mode": "two_vaults",
+      "current_files": {
+        "Alpha/One.md": "# One\nUnchanged.\n",
+        "Beta/Two.md": "# Two\nUnchanged.\n",
+        "Gamma/Three.md": "# Three\nModified!\n"
+      },
+      "expected_unchanged": 2,
+      "expected_added": 0,
+      "expected_modified": 1,
+      "expected_deleted": 0,
+      "expected_min_pruned_subtrees": 2,
+      "expected_apply_updated": 1,
+      "expected_exact_root_match": true
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "files": {
+    "Docs/A.md": "# A\nv1\n",
+    "Docs/B.md": "# B\nv1\n",
+    "Docs/Old.md": "# Old\nremove\n"
+  },
+  "expected_notes": 3,
+  "sync_pack_checks": [
+    {
+      "mode": "peer_manifest",
+      "current_files": {
+        "Docs/A.md": "# A\nv1\n",
+        "Docs/B.md": "# B\nv2\n",
+        "Docs/C.md": "# C\nbrand new\n"
+      },
+      "expected_unchanged": 1,
+      "expected_added": 1,
+      "expected_modified": 1,
+      "expected_deleted": 1,
+      "expected_apply_added": 1,
+      "expected_apply_updated": 1,
+      "expected_apply_deleted": 1,
+      "expected_exact_root_match": true,
+      "expected_target_files_absent": [
+        "Docs/Old.md"
+      ]
+    }
+  ]
+}

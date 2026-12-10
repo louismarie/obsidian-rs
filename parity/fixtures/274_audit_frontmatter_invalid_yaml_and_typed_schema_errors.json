@@ -1,0 +1,46 @@
+{
+  "files": {
+    "BrokenYaml.md": "---\ntitle: Unclosed\nstatus: active\n# Forgot closing fence\n",
+    "BadSchema.md": "---\ntitle: Valid YAML\nstatus: invalid_status\n---\n# Bad Schema\n",
+    "GoodSchema.md": "---\ntitle: Good\nowner: alice\nstatus: active\n---\n# Good\n"
+  },
+  "expected_notes": 3,
+  "audit_checks": [
+    {
+      "schema_json": {
+        "rules": [
+          {
+            "name": "note-schema",
+            "required": [
+              "owner"
+            ],
+            "properties": {
+              "status": {
+                "type": "enum",
+                "enum_values": [
+                  "active",
+                  "done"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "expected_healthy": false,
+      "expected_sarif_valid": true,
+      "expected_sarif_contains": [
+        "OBS005",
+        "BadSchema.md",
+        "BrokenYaml.md"
+      ],
+      "expected_finding_regions": [
+        {
+          "rule_id": "OBS005",
+          "file": "BadSchema.md",
+          "line": 3,
+          "min_start_column": 1
+        }
+      ]
+    }
+  ]
+}

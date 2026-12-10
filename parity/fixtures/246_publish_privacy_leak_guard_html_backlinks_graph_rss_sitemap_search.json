@@ -1,0 +1,41 @@
+{
+  "files": {
+    "Public.md": "---\ntitle: Public Page\npublish: true\ndate: 2026-12-10\ntags: [public]\n---\n# Public Page\nTry embedding private note: ![[Secret]] and ![[DraftSecret]].\n",
+    "Secret.md": "---\npublish: false\ndate: 2026-12-10\ntags: [public, classified]\n---\n# Classified\nBacklink attempt to [[Public]] and ![[Media/secret_doc.png]].\nPRIV_LEAK_TOKEN_ALPHA\n",
+    "DraftSecret.md": "---\ndraft: true\npublish: true\ntags: [public, draftonly]\n---\n# Draft\nLinks [[Public]]. PRIV_LEAK_TOKEN_BETA\n",
+    "Media/secret_doc.png": "SECRET_PNG_BYTES"
+  },
+  "expected_notes": 3,
+  "publish_checks": [
+    {
+      "site_title": "Zero Leak Garden",
+      "base_url": "https://safe.example.org",
+      "include_tags": [
+        "public"
+      ],
+      "expected_published_notes": 1,
+      "expected_skipped_drafts": 1,
+      "expected_skipped_unpublished": 1,
+      "expected_copied_assets": 0,
+      "expected_rss_items": 1,
+      "expected_search_index_count": 1,
+      "expected_graph_nodes_count": 1,
+      "expected_files_absent": [
+        "Secret.html",
+        "DraftSecret.html",
+        "tags/classified.html",
+        "tags/draftonly.html",
+        "assets/Media/secret_doc.png"
+      ],
+      "expected_no_file_contains": [
+        "PRIV_LEAK_TOKEN_ALPHA",
+        "PRIV_LEAK_TOKEN_BETA",
+        "Secret.html",
+        "DraftSecret.html",
+        "Secret.md",
+        "DraftSecret.md",
+        "secret_doc.png"
+      ]
+    }
+  ]
+}
