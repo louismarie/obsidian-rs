@@ -1,0 +1,27 @@
+{
+  "files": {
+    "Placeholder.md": "# Placeholder\n"
+  },
+  "expected_notes": 1,
+  "notion_zip_import_checks": [
+    {
+      "zip_entries": {
+        "Export-12345678/Home 9f1c2e3a4b5c6d7e8f9a0b1c2d3e4f5a.md": "# Home\nRead [Architecture](Docs%20a1b2c3d4e5f60718293a4b5c6d7e8f90/Architecture%20f0e1d2c3b4a5968778695a4b3c2d1e0f.md) and [External](https://example.com).\n",
+        "Export-12345678/Docs a1b2c3d4e5f60718293a4b5c6d7e8f90/Architecture f0e1d2c3b4a5968778695a4b3c2d1e0f.md": "# Architecture\nBack to [Home](../Home%209f1c2e3a4b5c6d7e8f9a0b1c2d3e4f5a.md).\n"
+      },
+      "expected_files": [
+        "Docs/Architecture.md",
+        "Home.md"
+      ],
+      "expected_file_contains": {
+        "Home.md": [
+          "[[Docs/Architecture]]",
+          "[External](https://example.com)"
+        ],
+        "Docs/Architecture.md": [
+          "[[Home]]"
+        ]
+      }
+    }
+  ]
+}

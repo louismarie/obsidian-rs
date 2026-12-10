@@ -1,0 +1,25 @@
+{
+  "files": {
+    "Diagram.md": "# Architecture\n\n```mermaid\ngraph TD\n  A[Vault] --> B[Parser <script>alert(1)</script>]\n  B --> C[SQLite FTS5]\n```\n"
+  },
+  "expected_notes": 1,
+  "ofm_ast_checks": [
+    {
+      "path": "Diagram.md",
+      "expected_mermaid_count": 1
+    }
+  ],
+  "render_checks": [
+    {
+      "path": "Diagram.md",
+      "expected_html_contains": [
+        "<div class=\"mermaid-diagram\" data-diagram=\"mermaid\"><pre class=\"mermaid\">",
+        "graph TD",
+        "&lt;script&gt;alert(1)&lt;/script&gt;"
+      ],
+      "expected_html_not_contains": [
+        "<script>alert(1)</script>"
+      ]
+    }
+  ]
+}

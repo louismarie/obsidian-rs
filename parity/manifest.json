@@ -612,6 +612,156 @@
       "id": "122_flashcards_deck_filtering_and_bidirectional_sm2_independence",
       "description": "Bidirectional flashcard forward/reverse independent card IDs and independent SM-2 review schedules persisted in SQLite WAL",
       "fixture": "fixtures/122_flashcards_deck_filtering_and_bidirectional_sm2_independence.json"
+    },
+    {
+      "id": "123_ofm_nested_callouts_collapsible_and_depth",
+      "description": "Nested Obsidian callouts (> [!warning]+ / > > [!note]- / > > > [!tip]) parsed into recursive callout AST and rendered to nested HTML <details>/<div> callouts",
+      "fixture": "fixtures/123_ofm_nested_callouts_collapsible_and_depth.json"
+    },
+    {
+      "id": "124_ofm_footnotes_bidirectional_anchors_and_multiline",
+      "description": "Obsidian footnotes [^1] / [^named] with duplicate references, multiline definitions, and bi-directional fnref-* <-> fn-* anchor back-links",
+      "fixture": "fixtures/124_ofm_footnotes_bidirectional_anchors_and_multiline.json"
+    },
+    {
+      "id": "125_ofm_footnote_diagnostics_missing_unused_duplicate",
+      "description": "Footnote diagnostics accurately detect missing footnote definitions, unused definitions, and duplicate definitions",
+      "fixture": "fixtures/125_ofm_footnote_diagnostics_missing_unused_duplicate.json"
+    },
+    {
+      "id": "126_ofm_latex_math_protects_tags_links_and_fields",
+      "description": "Inline $math$ and block $$math$$ protect #tags, [[wikilinks]], key:: fields, and [^footnotes] from Markdown extraction while distinguishing currency $5 and $10",
+      "fixture": "fixtures/126_ofm_latex_math_protects_tags_links_and_fields.json"
+    },
+    {
+      "id": "127_ofm_mermaid_fenced_diagrams_and_xss_escape",
+      "description": "Mermaid fenced code blocks parsed into mermaid_blocks AST and rendered to sanitized mermaid-diagram HTML containers with strict XSS escaping",
+      "fixture": "fixtures/127_ofm_mermaid_fenced_diagrams_and_xss_escape.json"
+    },
+    {
+      "id": "128_ofm_gfm_tables_alignment_escaped_pipes_and_sort_meta",
+      "description": "GFM tables parse column alignments (:---, :---:, ---:), decode escaped pipes and wikilink aliases, and emit sorting metadata",
+      "fixture": "fixtures/128_ofm_gfm_tables_alignment_escaped_pipes_and_sort_meta.json"
+    },
+    {
+      "id": "129_ofm_highlights_and_comments_stripped_from_html",
+      "description": "Obsidian ==highlights== render to <mark> while inline and multiline %%hidden%% comments are stripped from parser metadata and rendered HTML (preserving %% inside code/math)",
+      "fixture": "fixtures/129_ofm_highlights_and_comments_stripped_from_html.json"
+    },
+    {
+      "id": "130_ofm_comments_stripped_from_search_fts5_and_publish",
+      "description": "Obsidian %%hidden%% comments are stripped from structured search, hybrid search, SQLite FTS5 BM25 search, and static Publish search-index.json",
+      "fixture": "fixtures/130_ofm_comments_stripped_from_search_fts5_and_publish.json"
+    },
+    {
+      "id": "131_ofm_xss_sanitization_callouts_footnotes_tables_math",
+      "description": "Strict XSS sanitization neutralizes <script>, on*= handlers, and javascript: URIs inside callouts, footnotes, tables, highlights, and math blocks",
+      "fixture": "fixtures/131_ofm_xss_sanitization_callouts_footnotes_tables_math.json"
+    },
+    {
+      "id": "132_lint_schema_passing_vault_all_types",
+      "description": "Typed vault schema linter passes cleanly when notes satisfy string, number, boolean, date, list, enum, regex pattern, allowed_tags, and broken link rules",
+      "fixture": "fixtures/132_lint_schema_passing_vault_all_types.json"
+    },
+    {
+      "id": "133_lint_schema_missing_required_and_type_mismatches",
+      "description": "Typed vault schema linter reports structured multi-error diagnostics for missing required properties and type mismatches across string/number/boolean/date/list",
+      "fixture": "fixtures/133_lint_schema_missing_required_and_type_mismatches.json"
+    },
+    {
+      "id": "134_lint_schema_regex_patterns_and_enum_bounds",
+      "description": "Typed vault schema linter enforces ReDoS-proof NFA regex patterns, enum values, numeric min/max, and string/list length bounds",
+      "fixture": "fixtures/134_lint_schema_regex_patterns_and_enum_bounds.json"
+    },
+    {
+      "id": "135_lint_schema_folder_and_tag_scoped_rules",
+      "description": "Folder-scoped and tag-scoped lint rules fire only on matching notes and enforce forbid_unknown_properties",
+      "fixture": "fixtures/135_lint_schema_folder_and_tag_scoped_rules.json"
+    },
+    {
+      "id": "136_lint_schema_tag_taxonomy_broken_links_and_footnotes",
+      "description": "Vault schema linter enforces allowed_tags taxonomy, max_broken_links vault threshold, and missing/unused footnote diagnostics",
+      "fixture": "fixtures/136_lint_schema_tag_taxonomy_broken_links_and_footnotes.json"
+    },
+    {
+      "id": "137_lint_schema_disk_cli_and_yaml_schema_loading",
+      "description": "Disk-backed lint_directory auto-discovers .obsidian-rs-schema.yaml and validates vault deterministically",
+      "fixture": "fixtures/137_lint_schema_disk_cli_and_yaml_schema_loading.json"
+    },
+    {
+      "id": "138_import_logseq_pages_journals_properties_and_tasks",
+      "description": "Logseq importer converts pages/, journals/YYYY_MM_DD.md, page property:: val -> YAML frontmatter, TODO/DOING/DONE/CANCELLED tasks, SCHEDULED/DEADLINE, and strips :LOGBOOK:",
+      "fixture": "fixtures/138_import_logseq_pages_journals_properties_and_tasks.json"
+    },
+    {
+      "id": "139_import_logseq_block_refs_embeds_and_namespaces",
+      "description": "Logseq importer resolves cross-page ((uuid)) block refs, {{embed ((uuid))}}, {{embed [[Page]]}}, and converts Namespace___Child.md into Namespace/Child.md",
+      "fixture": "fixtures/139_import_logseq_block_refs_embeds_and_namespaces.json"
+    },
+    {
+      "id": "140_import_logseq_security_path_traversal_and_limits",
+      "description": "Logseq importer rejects path traversal, NUL bytes, excessive file counts, and oversized payloads",
+      "fixture": "fixtures/140_import_logseq_security_path_traversal_and_limits.json"
+    },
+    {
+      "id": "141_import_notion_zip_uuid_stripping_and_link_rewriting",
+      "description": "Notion ZIP importer strips 32-hex UUID suffixes from folders and filenames and rewrites URL-encoded relative links into Obsidian wikilinks",
+      "fixture": "fixtures/141_import_notion_zip_uuid_stripping_and_link_rewriting.json"
+    },
+    {
+      "id": "142_import_notion_zip_csv_database_to_base_and_notes",
+      "description": "Notion ZIP importer converts RFC 4180 CSV databases into valid evaluatable .base views + typed Markdown notes and merges properties with existing detail pages",
+      "fixture": "fixtures/142_import_notion_zip_csv_database_to_base_and_notes.json"
+    },
+    {
+      "id": "143_import_notion_zip_nested_export_and_assets",
+      "description": "Notion ZIP importer safely unpacks Notion's double-wrapped nested .zip archives with image attachments and rewrites image embeds",
+      "fixture": "fixtures/143_import_notion_zip_nested_export_and_assets.json"
+    },
+    {
+      "id": "144_import_notion_zip_security_zip_bomb_and_path_traversal",
+      "description": "Notion ZIP importer rejects zip bombs (ratio & total byte caps), path traversal (../), absolute paths, and excessive nested ZIP depth",
+      "fixture": "fixtures/144_import_notion_zip_security_zip_bomb_and_path_traversal.json"
+    },
+    {
+      "id": "145_crdt_merge_concurrent_frontmatter_lww_and_tag_set",
+      "description": "CRDT note sync merges concurrent scalar frontmatter via deterministic LWW clocks and unions concurrent tag/alias additions via Add-Wins LWW-Element-Sets",
+      "fixture": "fixtures/145_crdt_merge_concurrent_frontmatter_lww_and_tag_set.json"
+    },
+    {
+      "id": "146_crdt_merge_concurrent_body_edits_conflict_free",
+      "description": "CRDT RGA body sync merges concurrent insertions, modifications, and deletions across distinct lines with zero conflict markers",
+      "fixture": "fixtures/146_crdt_merge_concurrent_body_edits_conflict_free.json"
+    },
+    {
+      "id": "147_crdt_merge_three_replicas_commutativity_associativity",
+      "description": "3-replica concurrent CRDT sync proves exact Strong Eventual Consistency commutativity, associativity, and idempotence across all merge orderings",
+      "fixture": "fixtures/147_crdt_merge_three_replicas_commutativity_associativity.json"
+    },
+    {
+      "id": "148_crdt_merge_code_fences_and_headings_preservation",
+      "description": "CRDT sync preserves fenced code blocks, callouts, and concurrent section additions conflict-free",
+      "fixture": "fixtures/148_crdt_merge_code_fences_and_headings_preservation.json"
+    },
+    {
+      "id": "149_pass8_e2e_logseq_notion_lint_render_publish_crdt",
+      "description": "End-to-end Pass 8 workflow: import-logseq + import-notion-zip -> CRDT concurrent merge -> typed schema lint -> .base evaluation -> Publish with stripped %%comments%%",
+      "fixture": "fixtures/149_pass8_e2e_logseq_notion_lint_render_publish_crdt.json"
+    },
+    {
+      "id": "150_pass8_scale_lint_1000_notes_sub10ms_gate",
+      "description": "1,000-note synthetic vault schema lint scale gate verifying sub-10ms validation with regex patterns, enums, numeric bounds, tag taxonomy, and broken-link checking",
+      "fixture": "fixtures/150_pass8_scale_lint_1000_notes_sub10ms_gate.json"
+    },
+    {
+      "id": "151_ofm_callout_custom_types_and_block_content",
+      "description": "Callouts with custom types containing GFM tables, fenced code blocks, math blocks, and lists render cleanly and safely",
+      "fixture": "fixtures/151_ofm_callout_custom_types_and_block_content.json"
+    },
+    {
+      "id": "152_ofm_inline_footnotes_and_escaped_syntax",
+      "description": "Escaped dollar signs \\$100, currency $5 and $10, inline footnotes ^[note], and %% inside code/math remain intact",
+      "fixture": "fixtures/152_ofm_inline_footnotes_and_escaped_syntax.json"
     }
   ]
 }

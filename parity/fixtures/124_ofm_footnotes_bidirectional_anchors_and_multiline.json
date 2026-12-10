@@ -1,0 +1,44 @@
+{
+  "files": {
+    "Paper.md": "First claim[^1], repeated claim[^1], and named note[^smith-2026].\n\n[^1]: Primary source\n  spanning two lines.\n[^smith-2026]: Author commentary with **bold**.\n"
+  },
+  "expected_notes": 1,
+  "expected_footnotes": {
+    "Paper.md": {
+      "refs": [
+        "1",
+        "1",
+        "smith-2026"
+      ],
+      "defs": [
+        "1",
+        "smith-2026"
+      ]
+    }
+  },
+  "ofm_ast_checks": [
+    {
+      "path": "Paper.md",
+      "expected_footnote_diagnostics": {
+        "missing": [],
+        "unused": [],
+        "duplicate": []
+      }
+    }
+  ],
+  "render_checks": [
+    {
+      "path": "Paper.md",
+      "expected_html_contains": [
+        "<sup class=\"footnote-ref\" id=\"fnref-1\"><a href=\"#fn-1\">[1]</a></sup>",
+        "<sup class=\"footnote-ref\" id=\"fnref-1-2\"><a href=\"#fn-1\">[1]</a></sup>",
+        "<sup class=\"footnote-ref\" id=\"fnref-smith-2026\"><a href=\"#fn-smith-2026\">[smith-2026]</a></sup>",
+        "<li id=\"fn-1\">Primary source spanning two lines.",
+        "<a class=\"footnote-backref\" href=\"#fnref-1\"",
+        "<a class=\"footnote-backref\" href=\"#fnref-1-2\"",
+        "<li id=\"fn-smith-2026\">Author commentary with <strong>bold</strong>.",
+        "<a class=\"footnote-backref\" href=\"#fnref-smith-2026\""
+      ]
+    }
+  ]
+}

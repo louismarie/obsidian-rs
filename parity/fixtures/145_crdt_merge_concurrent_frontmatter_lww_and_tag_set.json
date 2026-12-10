@@ -1,0 +1,31 @@
+{
+  "files": {
+    "Placeholder.md": "# Placeholder\n"
+  },
+  "expected_notes": 1,
+  "crdt_merge_checks": [
+    {
+      "base": "---\ntitle: Spec\nstatus: draft\ntags: [core, v1]\n---\n# Spec\nBody.\n",
+      "replicas": [
+        {
+          "id": "alice",
+          "content": "---\ntitle: Spec\nstatus: review\nowner: Alice\ntags: [core, v1, rust]\n---\n# Spec\nBody.\n"
+        },
+        {
+          "id": "bob",
+          "content": "---\ntitle: Spec\nstatus: review\npriority: 1\ntags: [core, crdt]\n---\n# Spec\nBody.\n"
+        }
+      ],
+      "verify_sec_laws": true,
+      "expected_contains": [
+        "status: review",
+        "owner: Alice",
+        "priority: 1",
+        "tags: [core, crdt, rust]"
+      ],
+      "expected_not_contains": [
+        "v1"
+      ]
+    }
+  ]
+}

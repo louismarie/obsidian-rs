@@ -1,0 +1,41 @@
+{
+  "files": {
+    "Notes.md": "# Visible Title %%SECRET_HEADING%%\nThis is ==highlighted text== and %%INLINE_SECRET #hidden-tag [[HiddenLink]]%% visible tail.\n\n%%\nMULTILINE_SECRET\n#block-hidden [[GhostHidden]]\n- [ ] Hidden task\n%%\n\nKeep code `%%CODE_PERCENT%%` and math $a %% b$.\n```txt\n%%FENCE_PERCENT%%\n```\n"
+  },
+  "expected_notes": 1,
+  "expected_tags": [],
+  "expected_resolved_links": 0,
+  "expected_unresolved_links": [],
+  "expected_total_tasks": 0,
+  "ofm_ast_checks": [
+    {
+      "path": "Notes.md",
+      "expected_stripped_not_contains": [
+        "SECRET_HEADING",
+        "INLINE_SECRET",
+        "MULTILINE_SECRET"
+      ],
+      "expected_stripped_contains": [
+        "%%CODE_PERCENT%%",
+        "%%FENCE_PERCENT%%",
+        "highlighted text"
+      ]
+    }
+  ],
+  "render_checks": [
+    {
+      "path": "Notes.md",
+      "expected_html_contains": [
+        "<mark>highlighted text</mark>",
+        "<code>%%CODE_PERCENT%%</code>",
+        "%%FENCE_PERCENT%%"
+      ],
+      "expected_html_not_contains": [
+        "SECRET_HEADING",
+        "INLINE_SECRET",
+        "MULTILINE_SECRET",
+        "Hidden task"
+      ]
+    }
+  ]
+}

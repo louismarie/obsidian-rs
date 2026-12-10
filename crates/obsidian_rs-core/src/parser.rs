@@ -55,6 +55,14 @@ pub struct Callout {
     pub foldable: Option<FoldState>,
     pub line: usize,
     pub body: String,
+    #[serde(default = "default_callout_depth")]
+    pub depth: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<Callout>,
+}
+
+fn default_callout_depth() -> usize {
+    1
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +70,79 @@ pub struct FootnoteDef {
     pub id: String,
     pub text: String,
     pub line: usize,
+}
+
+/// Deterministic diagnostics for Obsidian footnotes within a note.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FootnoteDiagnostics {
+    /// Referenced via `[^id]` but missing a `[^id]: ...` definition.
+    pub missing_definitions: Vec<String>,
+    /// Defined via `[^id]: ...` but never referenced in the note body.
+    pub unused_definitions: Vec<String>,
+    /// Defined more than once with the same identifier.
+    pub duplicate_definitions: Vec<String>,
+}
+
+impl FootnoteDiagnostics {
+    pub fn is_clean(&self) -> bool {
+        self.missing_definitions.is_empty()
+            && self.unused_definitions.is_empty()
+            && self.duplicate_definitions.is_empty()
+    }
+}
+
+/// Parsed LaTeX math expression (`$inline$` or `$$block$$`) preserved untouched by Markdown parsing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MathExpr {
+    pub expr: String,
+    pub is_block: bool,
+    pub line: usize,
+}
+
+/// Parsed fenced ` ```mermaid ` diagram block.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MermaidBlock {
+    pub code: String,
+    pub line: usize,
+}
+
+/// GFM table column alignment parsed from the separator row (`:---`, `:---:`, `---:`, `---`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TableAlign {
+    None,
+    Left,
+    Center,
+    Right,
+}
+
+/// Deterministic column sorting type inferred from GFM table cell values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TableSortType {
+    String,
+    Number,
+    Date,
+}
+
+impl TableSortType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TableSortType::String => "string",
+            TableSortType::Number => "number",
+            TableSortType::Date => "date",
+        }
+    }
+}
+
+/// Structured GFM table extracted during Markdown parsing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MarkdownTable {
+    pub line: usize,
+    pub headers: Vec<String>,
+    pub alignments: Vec<TableAlign>,
+    pub sort_types: Vec<TableSortType>,
+    pub rows: Vec<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,6 +240,14 @@ pub struct Note {
     pub callouts: Vec<Callout>,
     pub footnote_refs: Vec<String>,
     pub footnote_defs: Vec<FootnoteDef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inline_footnotes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub math_blocks: Vec<MathExpr>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mermaid_blocks: Vec<MermaidBlock>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tables: Vec<MarkdownTable>,
     pub block_ids: Vec<BlockId>,
     pub tasks: Vec<Task>,
     #[serde(skip_serializing)]
@@ -186,6 +275,58 @@ impl Note {
             tl == needle
                 || (tl.starts_with(&needle) && tl.as_bytes().get(needle.len()) == Some(&b'/'))
         })
+    }
+
+    /// Return a deterministic depth-first pre-order list of all callouts including nested children.
+    pub fn all_callouts_flat(&self) -> Vec<&Callout> {
+        let mut out = Vec::new();
+        fn walk<'a>(items: &'a [Callout], out: &mut Vec<&'a Callout>) {
+            for c in items {
+                out.push(c);
+                walk(&c.children, out);
+            }
+        }
+        walk(&self.callouts, &mut out);
+        out
+    }
+
+    /// Diagnose missing, unused, and duplicate footnote definitions in this note.
+    pub fn footnote_diagnostics(&self) -> FootnoteDiagnostics {
+        diagnose_footnotes(self)
+    }
+}
+
+/// Compute deterministic missing, unused, and duplicate footnote diagnostics for a parsed note.
+pub fn diagnose_footnotes(note: &Note) -> FootnoteDiagnostics {
+    let mut ref_set: BTreeSet<String> = BTreeSet::new();
+    for r in &note.footnote_refs {
+        ref_set.insert(r.clone());
+    }
+    let mut def_counts: BTreeMap<String, usize> = BTreeMap::new();
+    for d in &note.footnote_defs {
+        *def_counts.entry(d.id.clone()).or_insert(0) += 1;
+    }
+
+    let missing_definitions: Vec<String> = ref_set
+        .iter()
+        .filter(|id| !def_counts.contains_key(*id))
+        .cloned()
+        .collect();
+    let unused_definitions: Vec<String> = def_counts
+        .keys()
+        .filter(|id| !ref_set.contains(*id))
+        .cloned()
+        .collect();
+    let duplicate_definitions: Vec<String> = def_counts
+        .iter()
+        .filter(|(_, &cnt)| cnt > 1)
+        .map(|(id, _)| id.clone())
+        .collect();
+
+    FootnoteDiagnostics {
+        missing_definitions,
+        unused_definitions,
+        duplicate_definitions,
     }
 }
 
@@ -274,16 +415,24 @@ pub fn parse_note_owned(raw_path: &str, content: String) -> Note {
     let mut links: Vec<Link> = Vec::new();
     let mut embeds: Vec<Embed> = Vec::new();
     let mut callouts: Vec<Callout> = Vec::new();
+    let mut callout_stack: Vec<Callout> = Vec::new();
     let mut footnote_refs: Vec<String> = Vec::new();
     let mut footnote_defs: Vec<FootnoteDef> = Vec::new();
+    let mut inline_footnotes: Vec<String> = Vec::new();
+    let mut math_blocks: Vec<MathExpr> = Vec::new();
+    let mut mermaid_blocks: Vec<MermaidBlock> = Vec::new();
+    let mut tables: Vec<MarkdownTable> = Vec::new();
     let mut block_ids: Vec<BlockId> = Vec::new();
     let mut tasks: Vec<Task> = Vec::new();
 
-    let mut fence: Option<(u8, usize)> = None;
-    let mut active_callout: Option<usize> = None;
+    let mut fence: Option<(u8, usize, bool, usize, Vec<String>)> = None;
+    let mut in_math_block: Option<(usize, Vec<String>)> = None;
+    let mut in_comment_block = false;
     let mut active_footnote: Option<usize> = None;
     let mut code_spans: Vec<(usize, usize)> = Vec::new();
+    let mut comment_spans: Vec<(usize, usize)> = Vec::new();
     let mut excluded_spans: Vec<(usize, usize)> = Vec::new();
+    let mut pending_table: Option<PendingTable> = None;
 
     for (idx, &raw_line) in lines.iter().enumerate().skip(body_start) {
         let line_no = idx + 1;
@@ -291,17 +440,179 @@ pub fn parse_note_owned(raw_path: &str, content: String) -> Note {
 
         // Handle fenced code blocks (``` or ~~~), including inside blockquotes
         let fence_check_line = strip_blockquote_prefix_for_fence(line);
-        if let Some((fence_ch, fence_len)) = fence {
+        if let Some((fence_ch, fence_len, is_mermaid, start_line, ref mut buf)) = fence {
             if is_closing_fence(fence_check_line, fence_ch, fence_len) {
+                if is_mermaid {
+                    mermaid_blocks.push(MermaidBlock {
+                        code: buf.join("\n"),
+                        line: start_line,
+                    });
+                }
                 fence = None;
+            } else if is_mermaid {
+                buf.push(fence_check_line.to_string());
             }
             continue;
         }
-        if let Some(opened) = detect_opening_fence(fence_check_line) {
-            fence = Some(opened);
-            active_callout = None;
+
+        // Handle multiline `%% ... %%` Obsidian comments (outside fences & math blocks)
+        if in_comment_block {
+            if let Some(close_pos) = line.find("%%") {
+                in_comment_block = false;
+                let after = line.get(close_pos + 2..).unwrap_or("");
+                if after.trim().is_empty() {
+                    continue;
+                }
+            } else {
+                continue;
+            }
+        }
+
+        // Handle multiline `$$ ... $$` LaTeX block math (outside fences & comments)
+        if let Some((start_line, ref mut mbuf)) = in_math_block {
+            if fence_check_line.trim() == "$$" {
+                math_blocks.push(MathExpr {
+                    expr: mbuf.join("\n"),
+                    is_block: true,
+                    line: start_line,
+                });
+                in_math_block = None;
+            } else {
+                mbuf.push(fence_check_line.to_string());
+            }
+            continue;
+        }
+
+        if let Some((fc, fl, lang)) = detect_opening_fence_with_lang(fence_check_line) {
+            flush_pending_table(&mut pending_table, &mut tables);
+            fence = Some((
+                fc,
+                fl,
+                lang.eq_ignore_ascii_case("mermaid"),
+                line_no,
+                Vec::new(),
+            ));
+            // Keep open callout stack if fence is nested inside blockquote, otherwise flush
+            if !line.trim_start().starts_with('>') {
+                flush_callout_stack(&mut callout_stack, &mut callouts, 0);
+            }
             active_footnote = None;
             continue;
+        }
+
+        // Standalone opening `$$` for multiline block math
+        let trimmed_bq = fence_check_line.trim();
+        if trimmed_bq == "$$" {
+            flush_pending_table(&mut pending_table, &mut tables);
+            in_math_block = Some((line_no, Vec::new()));
+            active_footnote = None;
+            continue;
+        }
+
+        // Compute inline code spans on this line once (reusing buffer)
+        code_spans.clear();
+        if line.contains('`') {
+            find_inline_code_spans_into(line, &mut code_spans);
+        }
+
+        // Compute excluded spans: code spans + inline/display math spans + inline `%%...%%` comments
+        excluded_spans.clear();
+        excluded_spans.extend_from_slice(&code_spans);
+
+        if line.contains('$') {
+            find_math_spans_into(
+                line,
+                line_no,
+                &code_spans,
+                &mut excluded_spans,
+                &mut math_blocks,
+            );
+        }
+
+        comment_spans.clear();
+        if line.contains("%%") {
+            let opened_multiline =
+                find_comment_spans_into(line, &excluded_spans, &mut comment_spans);
+            if opened_multiline {
+                in_comment_block = true;
+            }
+        }
+
+        // If the entire non-whitespace content of this line is inside a comment, skip structural parsing
+        if is_entire_line_commented(line, &comment_spans) {
+            flush_pending_table(&mut pending_table, &mut tables);
+            continue;
+        }
+
+        // If this line had inline `%%...%%` comments alongside visible content, strip them so
+        // headings, callouts, tasks, tables, and footnotes never leak hidden comment text.
+        let cleaned_owned: String;
+        let line: &str = if !comment_spans.is_empty() {
+            let mut buf = String::with_capacity(line.len());
+            let mut cursor = 0usize;
+            for &(s, e) in &comment_spans {
+                if s > cursor {
+                    buf.push_str(line.get(cursor..s).unwrap_or(""));
+                }
+                cursor = e.max(cursor);
+            }
+            if cursor < line.len() {
+                buf.push_str(line.get(cursor..).unwrap_or(""));
+            }
+            cleaned_owned = buf;
+            // Recompute code + math spans on the comment-stripped line
+            code_spans.clear();
+            if cleaned_owned.contains('`') {
+                find_inline_code_spans_into(&cleaned_owned, &mut code_spans);
+            }
+            excluded_spans.clear();
+            excluded_spans.extend_from_slice(&code_spans);
+            if cleaned_owned.contains('$') {
+                let mut dummy = Vec::new();
+                find_math_spans_into(
+                    &cleaned_owned,
+                    0,
+                    &code_spans,
+                    &mut excluded_spans,
+                    &mut dummy,
+                );
+            }
+            cleaned_owned.as_str()
+        } else {
+            line
+        };
+
+        // Accumulate or start GFM tables (outside fences/math/comments)
+        let trimmed = line.trim();
+        if let Some(ref mut pt) = pending_table {
+            if !trimmed.is_empty() && trimmed.contains('|') {
+                let mut cells = split_table_cells_parser(trimmed);
+                cells.resize(pt.headers.len(), String::new());
+                pt.rows.push(cells);
+            } else {
+                flush_pending_table(&mut pending_table, &mut tables);
+            }
+        } else if trimmed.contains('|') {
+            if let Some(&next_raw) = lines.get(idx + 1) {
+                let next_line = next_raw.strip_suffix('\r').unwrap_or(next_raw);
+                if let Some(alignments) = parse_table_separator_alignments(next_line) {
+                    let headers = split_table_cells_parser(trimmed);
+                    let mut norm_align = alignments;
+                    norm_align.resize(headers.len(), TableAlign::None);
+                    pending_table = Some(PendingTable {
+                        line: line_no,
+                        headers,
+                        alignments: norm_align,
+                        rows: Vec::new(),
+                    });
+                }
+            }
+        }
+        // Skip the separator row itself from being counted as a table data row
+        if let Some(ref mut pt) = pending_table {
+            if line_no == pt.line + 1 {
+                pt.rows.pop();
+            }
         }
 
         // Footnote continuation lines (indented by >= 2 spaces or tab)
@@ -318,27 +629,25 @@ pub fn parse_note_owned(raw_path: &str, content: String) -> Note {
             }
         }
 
-        // Callouts: `> [!note] Title` and continuation `> body`
-        if line.contains('>') {
-            if let Some(callout) = parse_callout_header(line, line_no) {
-                callouts.push(callout);
-                active_callout = Some(callouts.len() - 1);
-            } else if let Some(c_idx) = active_callout {
-                let trimmed_start = line.trim_start();
-                if let Some(rest) = trimmed_start.strip_prefix('>') {
-                    let body_part = rest.strip_prefix(' ').unwrap_or(rest);
-                    if let Some(c) = callouts.get_mut(c_idx) {
-                        if !c.body.is_empty() {
-                            c.body.push('\n');
-                        }
-                        c.body.push_str(body_part);
+        // Callouts: `> [!note] Title`, nested `> > [!tip]- Sub`, and continuation lines
+        let (bq_depth, bq_rest) = count_blockquote_depth(line);
+        if bq_depth > 0 {
+            if let Some(callout) = parse_callout_header_at_depth(bq_rest, bq_depth, line_no) {
+                // Close any callouts at depth >= new depth
+                flush_callout_stack(&mut callout_stack, &mut callouts, bq_depth);
+                callout_stack.push(callout);
+            } else if !callout_stack.is_empty() {
+                // Close callouts deeper than current blockquote depth
+                flush_callout_stack(&mut callout_stack, &mut callouts, bq_depth + 1);
+                if let Some(active) = callout_stack.last_mut() {
+                    if !active.body.is_empty() {
+                        active.body.push('\n');
                     }
-                } else {
-                    active_callout = None;
+                    active.body.push_str(bq_rest);
                 }
             }
-        } else {
-            active_callout = None;
+        } else if !callout_stack.is_empty() {
+            flush_callout_stack(&mut callout_stack, &mut callouts, 0);
         }
 
         // Footnote definition: `[^id]: text`
@@ -349,15 +658,9 @@ pub fn parse_note_owned(raw_path: &str, content: String) -> Note {
             }
         }
 
-        // Compute inline code spans on this line once (reusing buffer)
-        code_spans.clear();
-        if line.contains('`') {
-            find_inline_code_spans_into(line, &mut code_spans);
-        }
-
         // Block IDs: trailing `^my-block-id` or standalone `^my-block-id`
         if line.contains('^') {
-            if let Some(bid) = parse_block_id(line, &code_spans) {
+            if let Some(bid) = parse_block_id(line, &excluded_spans) {
                 block_ids.push(BlockId {
                     id: bid.to_string(),
                     line: line_no,
@@ -373,13 +676,12 @@ pub fn parse_note_owned(raw_path: &str, content: String) -> Note {
         }
 
         // Wikilinks & Wiki-embeds (recording byte spans so tags/fields inside links are skipped)
-        excluded_spans.clear();
-        excluded_spans.extend_from_slice(&code_spans);
+        let pre_link_excluded = excluded_spans.clone();
         if line.contains("[[") {
             parse_wikilinks_and_embeds(
                 line,
                 line_no,
-                &code_spans,
+                &pre_link_excluded,
                 &mut links,
                 &mut embeds,
                 &mut excluded_spans,
@@ -399,9 +701,12 @@ pub fn parse_note_owned(raw_path: &str, content: String) -> Note {
             );
         }
 
-        // Footnote references `[^id]`
+        // Footnote references `[^id]` and inline footnotes `^[text]`
         if line.contains("[^") {
             parse_footnote_refs(line, &excluded_spans, &mut footnote_refs);
+        }
+        if line.contains("^[") {
+            parse_inline_footnotes(line, &excluded_spans, &mut inline_footnotes);
         }
 
         // Inline fields (`[key:: val]`, `(key:: val)`, bare `key:: val`)
@@ -432,6 +737,9 @@ pub fn parse_note_owned(raw_path: &str, content: String) -> Note {
         }
     }
 
+    flush_callout_stack(&mut callout_stack, &mut callouts, 0);
+    flush_pending_table(&mut pending_table, &mut tables);
+
     let mut all_tags: BTreeSet<String> = BTreeSet::new();
     for t in &frontmatter_tags {
         all_tags.insert(t.clone());
@@ -460,6 +768,10 @@ pub fn parse_note_owned(raw_path: &str, content: String) -> Note {
         callouts,
         footnote_refs,
         footnote_defs,
+        inline_footnotes,
+        math_blocks,
+        mermaid_blocks,
+        tables,
         block_ids,
         tasks,
         content,
@@ -542,7 +854,7 @@ fn strip_blockquote_prefix_for_fence(line: &str) -> &str {
     cur
 }
 
-fn detect_opening_fence(line: &str) -> Option<(u8, usize)> {
+fn detect_opening_fence_with_lang(line: &str) -> Option<(u8, usize, String)> {
     let bytes = line.as_bytes();
     let first = *bytes.first()?;
     if first != b'`' && first != b'~' {
@@ -557,7 +869,312 @@ fn detect_opening_fence(line: &str) -> Option<(u8, usize)> {
     if first == b'`' && rest.contains('`') {
         return None;
     }
-    Some((first, count))
+    let lang = rest.split_whitespace().next().unwrap_or("").to_string();
+    Some((first, count, lang))
+}
+
+/// Strip Obsidian comments (`%%inline%%` and multiline `%%\n...\n%%`) from a Markdown note while
+/// preserving YAML frontmatter, fenced code blocks, inline code spans, and LaTeX math blocks.
+/// Line breaks are preserved so line numbers remain aligned with the source note.
+pub fn strip_obsidian_comments(content: &str) -> String {
+    if !content.contains("%%") {
+        return content.to_string();
+    }
+    let has_trailing_nl = content.ends_with('\n');
+    let lines: Vec<&str> = content.lines().collect();
+    let (_, body_start) = parse_frontmatter(&lines);
+
+    let mut out_lines: Vec<String> = Vec::with_capacity(lines.len());
+    for line in lines.iter().take(body_start) {
+        out_lines.push((*line).to_string());
+    }
+
+    let mut fence: Option<(u8, usize)> = None;
+    let mut in_math_block = false;
+    let mut in_comment_block = false;
+    let mut code_spans: Vec<(usize, usize)> = Vec::new();
+    let mut protected_spans: Vec<(usize, usize)> = Vec::new();
+    let mut dummy_math: Vec<MathExpr> = Vec::new();
+
+    for &raw_line in lines.iter().skip(body_start) {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        let fence_check = strip_blockquote_prefix_for_fence(line);
+
+        if let Some((fc, fl)) = fence {
+            if is_closing_fence(fence_check, fc, fl) {
+                fence = None;
+            }
+            out_lines.push(line.to_string());
+            continue;
+        }
+
+        if in_math_block {
+            if fence_check.trim() == "$$" {
+                in_math_block = false;
+            }
+            out_lines.push(line.to_string());
+            continue;
+        }
+
+        if in_comment_block {
+            if let Some(close_pos) = line.find("%%") {
+                in_comment_block = false;
+                let after = line.get(close_pos + 2..).unwrap_or("");
+                let (cleaned, reopened) = strip_comments_on_single_line(
+                    after,
+                    &mut code_spans,
+                    &mut protected_spans,
+                    &mut dummy_math,
+                );
+                if reopened {
+                    in_comment_block = true;
+                }
+                out_lines.push(cleaned);
+            } else {
+                out_lines.push(String::new());
+            }
+            continue;
+        }
+
+        if let Some((fc, fl, _)) = detect_opening_fence_with_lang(fence_check) {
+            fence = Some((fc, fl));
+            out_lines.push(line.to_string());
+            continue;
+        }
+
+        if fence_check.trim() == "$$" {
+            in_math_block = true;
+            out_lines.push(line.to_string());
+            continue;
+        }
+
+        if !line.contains("%%") {
+            out_lines.push(line.to_string());
+            continue;
+        }
+
+        let (cleaned, opened_multiline) = strip_comments_on_single_line(
+            line,
+            &mut code_spans,
+            &mut protected_spans,
+            &mut dummy_math,
+        );
+        if opened_multiline {
+            in_comment_block = true;
+        }
+        out_lines.push(cleaned);
+    }
+
+    let mut joined = out_lines.join("\n");
+    if has_trailing_nl {
+        joined.push('\n');
+    }
+    joined
+}
+
+fn strip_comments_on_single_line(
+    line: &str,
+    code_spans: &mut Vec<(usize, usize)>,
+    protected_spans: &mut Vec<(usize, usize)>,
+    dummy_math: &mut Vec<MathExpr>,
+) -> (String, bool) {
+    if !line.contains("%%") {
+        return (line.to_string(), false);
+    }
+    code_spans.clear();
+    if line.contains('`') {
+        find_inline_code_spans_into(line, code_spans);
+    }
+    protected_spans.clear();
+    protected_spans.extend_from_slice(code_spans);
+    if line.contains('$') {
+        dummy_math.clear();
+        find_math_spans_into(line, 0, code_spans, protected_spans, dummy_math);
+    }
+
+    let mut comment_spans = Vec::new();
+    let opened_multiline = find_comment_spans_into(line, protected_spans, &mut comment_spans);
+    if comment_spans.is_empty() {
+        return (line.to_string(), false);
+    }
+
+    let mut out = String::with_capacity(line.len());
+    let mut cursor = 0usize;
+    for (s, e) in comment_spans {
+        if s > cursor {
+            out.push_str(line.get(cursor..s).unwrap_or(""));
+        }
+        cursor = e.max(cursor);
+    }
+    if cursor < line.len() {
+        out.push_str(line.get(cursor..).unwrap_or(""));
+    }
+    (out, opened_multiline)
+}
+
+/// Find single-line `$$...$$` and inline `$...$` LaTeX math spans outside `code_spans`.
+fn find_math_spans_into(
+    line: &str,
+    line_no: usize,
+    code_spans: &[(usize, usize)],
+    excluded_spans: &mut Vec<(usize, usize)>,
+    math_blocks: &mut Vec<MathExpr>,
+) {
+    let bytes = line.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+
+    while i < len {
+        if bytes.get(i) != Some(&b'$') || is_in_spans(i, code_spans) {
+            i += 1;
+            continue;
+        }
+        // Skip escaped `\$`
+        if i > 0 && is_preceded_by_odd_backslashes(bytes, i) {
+            i += 1;
+            continue;
+        }
+
+        // Single-line display math `$$ ... $$`
+        if bytes.get(i + 1) == Some(&b'$') {
+            let content_start = i + 2;
+            let mut j = content_start;
+            let mut found_end = None;
+            while j + 1 < len {
+                if bytes.get(j) == Some(&b'\\') {
+                    j += 2;
+                    continue;
+                }
+                if bytes.get(j) == Some(&b'$')
+                    && bytes.get(j + 1) == Some(&b'$')
+                    && !is_in_spans(j, code_spans)
+                {
+                    found_end = Some(j);
+                    break;
+                }
+                j += 1;
+            }
+            if let Some(end_pos) = found_end {
+                let expr = line.get(content_start..end_pos).unwrap_or("").trim();
+                let span_end = end_pos + 2;
+                if !expr.is_empty() && !overlaps_spans(i, span_end, code_spans) {
+                    excluded_spans.push((i, span_end));
+                    if line_no > 0 {
+                        math_blocks.push(MathExpr {
+                            expr: expr.to_string(),
+                            is_block: true,
+                            line: line_no,
+                        });
+                    }
+                    i = span_end;
+                    continue;
+                }
+            }
+            i += 2;
+            continue;
+        }
+
+        // Inline math `$...$` (Obsidian/Pandoc rules: no space after opening `$`,
+        // no space before closing `$`, closing `$` not followed by ASCII digit e.g. `$5 and $10`)
+        let content_start = i + 1;
+        if bytes
+            .get(content_start)
+            .is_some_and(|&b| b == b' ' || b == b'\t' || b == b'$')
+        {
+            i += 1;
+            continue;
+        }
+        let mut j = content_start;
+        let mut found_end = None;
+        while j < len {
+            if bytes.get(j) == Some(&b'\\') {
+                j += 2;
+                continue;
+            }
+            if bytes.get(j) == Some(&b'$') {
+                let prev_ok =
+                    j > content_start && bytes.get(j - 1).is_some_and(|&b| b != b' ' && b != b'\t');
+                let next_not_digit = !bytes.get(j + 1).is_some_and(u8::is_ascii_digit);
+                if prev_ok && next_not_digit && !is_in_spans(j, code_spans) {
+                    found_end = Some(j);
+                    break;
+                }
+                // Hit a `$` that cannot close this inline math span (e.g. `$5 and $10`)
+                break;
+            }
+            j += 1;
+        }
+        if let Some(end_pos) = found_end {
+            let span_end = end_pos + 1;
+            if !overlaps_spans(i, span_end, code_spans) {
+                let expr = line.get(content_start..end_pos).unwrap_or("");
+                excluded_spans.push((i, span_end));
+                if line_no > 0 {
+                    math_blocks.push(MathExpr {
+                        expr: expr.to_string(),
+                        is_block: false,
+                        line: line_no,
+                    });
+                }
+                i = span_end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+}
+
+fn is_preceded_by_odd_backslashes(bytes: &[u8], pos: usize) -> bool {
+    let mut count = 0usize;
+    let mut cur = pos;
+    while cur > 0 && bytes.get(cur - 1) == Some(&b'\\') {
+        count += 1;
+        cur -= 1;
+    }
+    count % 2 == 1
+}
+
+/// Find inline and multiline-opening `%%...%%` comment spans outside `protected_spans`.
+/// Returns `true` if a `%%` comment was opened and not closed on this line.
+fn find_comment_spans_into(
+    line: &str,
+    protected_spans: &[(usize, usize)],
+    out: &mut Vec<(usize, usize)>,
+) -> bool {
+    let bytes = line.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    while i + 1 < len {
+        if bytes.get(i) == Some(&b'%')
+            && bytes.get(i + 1) == Some(&b'%')
+            && !is_in_spans(i, protected_spans)
+            && !is_preceded_by_odd_backslashes(bytes, i)
+        {
+            if let Some(rel_close) = line.get(i + 2..).and_then(|s| s.find("%%")) {
+                let end = i + 2 + rel_close + 2;
+                out.push((i, end));
+                i = end;
+                continue;
+            } else {
+                out.push((i, len));
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+fn is_entire_line_commented(line: &str, comment_spans: &[(usize, usize)]) -> bool {
+    if comment_spans.is_empty() {
+        return false;
+    }
+    for (idx, b) in line.bytes().enumerate() {
+        if !b.is_ascii_whitespace() && !is_in_spans(idx, comment_spans) {
+            return false;
+        }
+    }
+    true
 }
 
 fn is_closing_fence(line: &str, fence_ch: u8, min_len: usize) -> bool {
@@ -619,10 +1236,23 @@ fn overlaps_spans(start: usize, end: usize, spans: &[(usize, usize)]) -> bool {
     spans.iter().any(|&(s, e)| start < e && end > s)
 }
 
-fn parse_callout_header(line: &str, line_no: usize) -> Option<Callout> {
-    let trimmed = line.trim_start();
-    let after_gt = trimmed.strip_prefix('>')?.trim_start();
-    let after_open = after_gt.strip_prefix("[!")?;
+fn count_blockquote_depth(line: &str) -> (usize, &str) {
+    let mut cur = line.trim_start();
+    let mut depth = 0usize;
+    while let Some(rest) = cur.strip_prefix('>') {
+        depth += 1;
+        cur = rest.strip_prefix(' ').unwrap_or(rest);
+        // Handle consecutive `> >` with optional leading spaces before the next `>`
+        if cur.trim_start().starts_with('>') {
+            cur = cur.trim_start();
+        }
+    }
+    (depth, cur)
+}
+
+fn parse_callout_header_at_depth(rest: &str, depth: usize, line_no: usize) -> Option<Callout> {
+    let trimmed = rest.trim_start();
+    let after_open = trimmed.strip_prefix("[!")?;
     let close_bracket = after_open.find(']')?;
     let raw_type = after_open.get(..close_bracket)?.trim();
     if raw_type.is_empty()
@@ -633,17 +1263,17 @@ fn parse_callout_header(line: &str, line_no: usize) -> Option<Callout> {
         return None;
     }
 
-    let mut rest = after_open.get(close_bracket + 1..).unwrap_or("");
-    let foldable = if let Some(after_fold) = rest.strip_prefix('-') {
+    let mut after = after_open.get(close_bracket + 1..).unwrap_or("");
+    let foldable = if let Some(after_fold) = after.strip_prefix('-') {
         if after_fold.is_empty() || after_fold.starts_with(char::is_whitespace) {
-            rest = after_fold;
+            after = after_fold;
             Some(FoldState::Collapsed)
         } else {
             None
         }
-    } else if let Some(after_fold) = rest.strip_prefix('+') {
+    } else if let Some(after_fold) = after.strip_prefix('+') {
         if after_fold.is_empty() || after_fold.starts_with(char::is_whitespace) {
-            rest = after_fold;
+            after = after_fold;
             Some(FoldState::Expanded)
         } else {
             None
@@ -653,7 +1283,7 @@ fn parse_callout_header(line: &str, line_no: usize) -> Option<Callout> {
     };
 
     let callout_type = raw_type.to_lowercase();
-    let title = rest.trim().to_string();
+    let title = after.trim().to_string();
 
     Some(Callout {
         callout_type,
@@ -661,7 +1291,192 @@ fn parse_callout_header(line: &str, line_no: usize) -> Option<Callout> {
         foldable,
         line: line_no,
         body: String::new(),
+        depth,
+        children: Vec::new(),
     })
+}
+
+fn flush_callout_stack(
+    stack: &mut Vec<Callout>,
+    top_level: &mut Vec<Callout>,
+    min_depth_to_pop: usize,
+) {
+    while stack.last().is_some_and(|c| c.depth >= min_depth_to_pop) {
+        if let Some(finished) = stack.pop() {
+            if let Some(parent) = stack.last_mut() {
+                parent.children.push(finished);
+            } else {
+                top_level.push(finished);
+            }
+        }
+    }
+}
+
+fn parse_inline_footnotes(line: &str, excluded_spans: &[(usize, usize)], out: &mut Vec<String>) {
+    let bytes = line.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    while i + 2 < len {
+        if bytes.get(i) == Some(&b'^')
+            && bytes.get(i + 1) == Some(&b'[')
+            && !is_in_spans(i, excluded_spans)
+        {
+            let mut j = i + 2;
+            let mut bracket_depth = 1usize;
+            while j < len {
+                match bytes.get(j) {
+                    Some(&b'\\') => {
+                        j += 2;
+                        continue;
+                    }
+                    Some(&b'[') => bracket_depth += 1,
+                    Some(&b']') => {
+                        bracket_depth -= 1;
+                        if bracket_depth == 0 {
+                            let body = line.get(i + 2..j).unwrap_or("").trim();
+                            if !body.is_empty() {
+                                out.push(body.to_string());
+                            }
+                            i = j + 1;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+                j += 1;
+            }
+            if bracket_depth != 0 {
+                i += 2;
+            }
+            continue;
+        }
+        i += 1;
+    }
+}
+
+pub(crate) fn parse_table_separator_alignments(line: &str) -> Option<Vec<TableAlign>> {
+    let t = line.trim();
+    if !t.contains('-') || !t.contains('|') {
+        return None;
+    }
+    if !t.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t')) {
+        return None;
+    }
+    let trimmed = t.trim_matches('|');
+    let mut aligns = Vec::new();
+    for seg in trimmed.split('|') {
+        let cell = seg.trim();
+        if cell.is_empty() || !cell.contains('-') {
+            return None;
+        }
+        let left = cell.starts_with(':');
+        let right = cell.ends_with(':');
+        let inner = cell.trim_matches(':');
+        if inner.is_empty() || !inner.chars().all(|c| c == '-') {
+            return None;
+        }
+        aligns.push(match (left, right) {
+            (true, true) => TableAlign::Center,
+            (true, false) => TableAlign::Left,
+            (false, true) => TableAlign::Right,
+            (false, false) => TableAlign::None,
+        });
+    }
+    if aligns.is_empty() {
+        None
+    } else {
+        Some(aligns)
+    }
+}
+
+fn split_table_cells_parser(line: &str) -> Vec<String> {
+    let trimmed = line.trim().trim_matches('|');
+    let mut cells = Vec::new();
+    let mut cur = String::new();
+    let mut chars = trimmed.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' && chars.peek() == Some(&'|') {
+            if let Some(p) = chars.next() {
+                cur.push(p);
+            }
+        } else if c == '|' {
+            cells.push(cur.trim().to_string());
+            cur.clear();
+        } else {
+            cur.push(c);
+        }
+    }
+    cells.push(cur.trim().to_string());
+    cells
+}
+
+struct PendingTable {
+    line: usize,
+    headers: Vec<String>,
+    alignments: Vec<TableAlign>,
+    rows: Vec<Vec<String>>,
+}
+
+fn flush_pending_table(pending: &mut Option<PendingTable>, tables: &mut Vec<MarkdownTable>) {
+    if let Some(pt) = pending.take() {
+        let sort_types = infer_table_sort_types(pt.headers.len(), &pt.rows);
+        tables.push(MarkdownTable {
+            line: pt.line,
+            headers: pt.headers,
+            alignments: pt.alignments,
+            sort_types,
+            rows: pt.rows,
+        });
+    }
+}
+
+pub(crate) fn infer_table_sort_types(col_count: usize, rows: &[Vec<String>]) -> Vec<TableSortType> {
+    let mut out = Vec::with_capacity(col_count);
+    for col in 0..col_count {
+        let mut seen_any = false;
+        let mut all_dates = true;
+        let mut all_numbers = true;
+        for row in rows {
+            let val = row.get(col).map(String::as_str).unwrap_or("").trim();
+            if val.is_empty() {
+                continue;
+            }
+            seen_any = true;
+            if !is_iso_date_cell(val) {
+                all_dates = false;
+            }
+            if !is_numeric_cell(val) {
+                all_numbers = false;
+            }
+        }
+        if !seen_any {
+            out.push(TableSortType::String);
+        } else if all_dates {
+            out.push(TableSortType::Date);
+        } else if all_numbers {
+            out.push(TableSortType::Number);
+        } else {
+            out.push(TableSortType::String);
+        }
+    }
+    out
+}
+
+fn is_iso_date_cell(val: &str) -> bool {
+    let b = val.as_bytes();
+    if b.len() != 10 {
+        return false;
+    }
+    extract_leading_iso_date(val) == Some(val)
+}
+
+fn is_numeric_cell(val: &str) -> bool {
+    let cleaned = val
+        .trim()
+        .trim_start_matches(['$', '€', '£', '+'])
+        .trim_end_matches('%')
+        .replace(',', "");
+    !cleaned.is_empty() && cleaned.parse::<f64>().is_ok_and(f64::is_finite)
 }
 
 fn parse_footnote_def(line: &str, line_no: usize) -> Option<FootnoteDef> {

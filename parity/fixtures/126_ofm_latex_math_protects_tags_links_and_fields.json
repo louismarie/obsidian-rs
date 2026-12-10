@@ -1,0 +1,39 @@
+{
+  "files": {
+    "Math.md": "Real #valid-tag and [[Target]].\nInline math $x + #not-a-tag + [[NotALink]] + k:: v + [^99]$ works.\nPrice is $5 and $10 today with #kept.\n\n$$\n\\sum_{i=1}^n #block-fake [[BlockFakeLink]]\n$$\n",
+    "Target.md": "# Target\n"
+  },
+  "expected_notes": 2,
+  "expected_tags": [
+    "kept",
+    "valid-tag"
+  ],
+  "expected_resolved_links": 1,
+  "expected_unresolved_links": [],
+  "ofm_ast_checks": [
+    {
+      "path": "Math.md",
+      "expected_math_count": 2,
+      "expected_footnote_diagnostics": {
+        "missing": [],
+        "unused": [],
+        "duplicate": []
+      }
+    }
+  ],
+  "render_checks": [
+    {
+      "path": "Math.md",
+      "expected_html_contains": [
+        "<span class=\"math-inline\" data-math=\"x + #not-a-tag + [[NotALink]] + k:: v + [^99]\">",
+        "$5 and $10",
+        "<div class=\"math-block\""
+      ],
+      "expected_html_not_contains": [
+        "data-target=\"NotALink\"",
+        "data-target=\"BlockFakeLink\"",
+        "#tag:not-a-tag"
+      ]
+    }
+  ]
+}

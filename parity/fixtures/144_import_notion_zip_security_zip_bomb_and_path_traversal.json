@@ -1,0 +1,28 @@
+{
+  "files": {
+    "Placeholder.md": "# Placeholder\n"
+  },
+  "expected_notes": 1,
+  "notion_zip_import_checks": [
+    {
+      "mode": "zip_bomb",
+      "max_compression_ratio": 50.0,
+      "expected_error_contains": "zip bomb"
+    },
+    {
+      "mode": "path_traversal",
+      "malicious_path": "../../etc/passwd.md",
+      "expected_error_contains": "path traversal"
+    },
+    {
+      "mode": "path_traversal",
+      "malicious_path": "/abs/secret.md",
+      "expected_error_contains": "path traversal"
+    },
+    {
+      "mode": "deep_nested_zip",
+      "max_nested_zip_depth": 2,
+      "expected_error_contains": "nested zip depth"
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "files": {
+    "Daily/2026-12-10.md": "---\ndate: 2026-12-10\nmood: focused\n---\nDaily log.\n",
+    "Notes/Decision.md": "---\ntags: [adr/storage]\ndecision: accepted\nsecret_extra: 1\n---\nADR body.\n",
+    "Notes/Scratch.md": "---\nfreeform: anything\n---\nUnscoped note.\n"
+  },
+  "expected_notes": 3,
+  "lint_checks": [
+    {
+      "schema": {
+        "rules": [
+          {
+            "name": "daily_rule",
+            "folder": "Daily",
+            "required": [
+              "date",
+              "mood"
+            ],
+            "properties": {
+              "date": {
+                "type": "date"
+              },
+              "mood": {
+                "type": "string"
+              }
+            },
+            "forbid_unknown_properties": true
+          },
+          {
+            "name": "adr_rule",
+            "tag": "adr",
+            "required": [
+              "decision",
+              "owner"
+            ],
+            "properties": {
+              "decision": {
+                "type": "enum",
+                "enum_values": [
+                  "proposed",
+                  "accepted",
+                  "superseded"
+                ]
+              }
+            },
+            "forbid_unknown_properties": true
+          }
+        ]
+      },
+      "expected_passed": false,
+      "expected_error_count": 2,
+      "expected_violation_paths": [
+        "Notes/Decision.md"
+      ],
+      "expected_violation_codes": [
+        "missing_required_property",
+        "unknown_property"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "files": {
+    "Article.md": "---\ntitle: Public Article\npublish: true\n---\nPublic quantum_visible_token summary.\n%%quantum_secret_comment_token%%\n%%\nanother_secret_block_token\n%%\n"
+  },
+  "expected_notes": 1,
+  "search_checks": [
+    {
+      "query": "quantum_visible_token",
+      "expected_paths": [
+        "Article.md"
+      ]
+    },
+    {
+      "query": "quantum_secret_comment_token",
+      "expected_paths": []
+    },
+    {
+      "query": "another_secret_block_token",
+      "expected_paths": []
+    }
+  ],
+  "fts5_checks": [
+    {
+      "query": "quantum_visible_token",
+      "expected_top_path": "Article.md",
+      "expected_min_hits": 1
+    },
+    {
+      "query": "quantum_secret_comment_token",
+      "expected_hits": 0
+    }
+  ],
+  "publish_checks": [
+    {
+      "site_title": "Clean Publish",
+      "expected_published_notes": 1,
+      "expected_file_contains": {
+        "Article.html": [
+          "quantum_visible_token"
+        ],
+        "search-index.json": [
+          "quantum_visible_token"
+        ]
+      },
+      "expected_file_not_contains": {
+        "Article.html": [
+          "quantum_secret_comment_token",
+          "another_secret_block_token"
+        ],
+        "search-index.json": [
+          "quantum_secret_comment_token",
+          "another_secret_block_token"
+        ]
+      }
+    }
+  ]
+}

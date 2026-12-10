@@ -1,0 +1,45 @@
+{
+  "files": {
+    "Placeholder.md": "# Placeholder\n"
+  },
+  "expected_notes": 1,
+  "notion_zip_import_checks": [
+    {
+      "zip_entries": {
+        "Projects 9f1c2e3a4b5c6d7e8f9a0b1c2d3e4f5a_all.csv": "Name,Status,Priority,Active,Tags,Summary\nAlpha Engine,active,1,Yes,\"rust, core\",\"Fast, deterministic\"\nBeta CLI,planned,2,No,cli,\"Zero-panic CLI\"\n",
+        "Projects 9f1c2e3a4b5c6d7e8f9a0b1c2d3e4f5a/Alpha Engine a1b2c3d4e5f60718293a4b5c6d7e8f90.md": "# Alpha Engine\n\nDetailed architecture notes preserved from Notion.\n"
+      },
+      "expected_files": [
+        "Projects.base",
+        "Projects/Alpha Engine.md",
+        "Projects/Beta CLI.md"
+      ],
+      "expected_csv_databases": 1,
+      "expected_csv_rows": 2,
+      "expected_file_contains": {
+        "Projects.base": [
+          "file.inFolder(\"Projects\")",
+          "type: table",
+          "- status",
+          "- priority"
+        ],
+        "Projects/Alpha Engine.md": [
+          "status: active",
+          "priority: 1",
+          "active: true",
+          "Detailed architecture notes preserved from Notion."
+        ],
+        "Projects/Beta CLI.md": [
+          "status: planned",
+          "priority: 2",
+          "active: false",
+          "# Beta CLI"
+        ]
+      },
+      "evaluate_generated_base": {
+        "base_path": "Projects.base",
+        "expected_row_count": 2
+      }
+    }
+  ]
+}

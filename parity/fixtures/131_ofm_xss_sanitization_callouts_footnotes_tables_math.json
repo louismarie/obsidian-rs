@@ -1,0 +1,41 @@
+{
+  "files": {
+    "Evil.md": "> [!warning]+ <script>alert(1)</script> [bad](javascript:alert(2))\n> > [!note\" onclick=\"alert(3)] Fake\n> > ==<img src=x onerror=alert(4)>==\n\n| Col |\n| :---: |\n| <iframe src=\"https://evil.test\"></iframe> [tap](java&#x09;script:alert(5)) |\n\nMath $<script>alert(6)</script>$ and footnote[^xss].\n\n[^xss]: <script>alert(7)</script> [click](vbscript:msgbox(1))\n"
+  },
+  "expected_notes": 1,
+  "render_checks": [
+    {
+      "path": "Evil.md",
+      "expected_html_contains": [
+        "<details class=\"callout callout-warning\"",
+        "&lt;script&gt;alert(1)&lt;/script&gt;",
+        "&lt;script&gt;alert(6)&lt;/script&gt;",
+        "<mark>&lt;img src=x onerror=alert(4)&gt;</mark>"
+      ],
+      "expected_html_not_contains": [
+        "<script>",
+        "<iframe",
+        "<img src=x onerror",
+        "data-callout=\"note\"",
+        "href=\"javascript:",
+        "href=\"vbscript:"
+      ]
+    }
+  ],
+  "sanitize_html_checks": [
+    {
+      "input": "<details class=\"callout\" onclick=\"alert(1)\"><summary onmouseover=\"boom()\">Title</summary><div class=\"callout-content\"><img src=\"x\" onerror=\"alert(4)\"><a href=\"javascript:alert(2)\">Bad</a><a href=\"#fn-1\">[1]</a></div></details>",
+      "expected_not_contains": [
+        "onclick",
+        "onmouseover",
+        "onerror",
+        "javascript:"
+      ],
+      "expected_contains": [
+        "<details class=\"callout\">",
+        "<summary>Title</summary>",
+        "href=\"#fn-1\""
+      ]
+    }
+  ]
+}

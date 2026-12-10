@@ -1,0 +1,33 @@
+{
+  "files": {
+    "Placeholder.md": "# Placeholder\n"
+  },
+  "expected_notes": 1,
+  "crdt_merge_checks": [
+    {
+      "base": "---\ntags: [sync]\n---\n# Shared Note\nLine 1\nLine 2\n",
+      "replicas": [
+        {
+          "id": "rep-1",
+          "content": "---\ntags: [sync, alpha]\n---\n# Shared Note\nLine 1\nAdded by rep-1\nLine 2\n"
+        },
+        {
+          "id": "rep-2",
+          "content": "---\ntags: [sync, beta]\n---\n# Shared Note\nLine 1\nLine 2\nAdded by rep-2\n"
+        },
+        {
+          "id": "rep-3",
+          "content": "---\ntags: [sync, gamma]\nauthor: Carol\n---\n# Shared Note\nIntro by rep-3\nLine 1\nLine 2\n"
+        }
+      ],
+      "verify_sec_laws": true,
+      "expected_contains": [
+        "author: Carol",
+        "tags: [alpha, beta, gamma, sync]",
+        "Intro by rep-3",
+        "Added by rep-1",
+        "Added by rep-2"
+      ]
+    }
+  ]
+}

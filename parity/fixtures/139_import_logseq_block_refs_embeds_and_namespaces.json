@@ -1,0 +1,36 @@
+{
+  "files": {
+    "Placeholder.md": "# Placeholder\n"
+  },
+  "expected_notes": 1,
+  "logseq_import_checks": [
+    {
+      "input_files": {
+        "pages/Rust___Parser.md": "- Deterministic zero-panic parser\n  id:: 65a1b2c3-d4e5-6789-abcd-ef0123456789\n- Unreferenced block\n  id:: 11111111-2222-3333-4444-555555555555\n",
+        "pages/Index.md": "- Reference: ((65a1b2c3-d4e5-6789-abcd-ef0123456789))\n- Embed block: {{embed ((65a1b2c3-d4e5-6789-abcd-ef0123456789))}}\n- Embed page: {{embed [[Rust___Parser]]}}\n"
+      },
+      "expected_files": [
+        "Index.md",
+        "Rust/Parser.md"
+      ],
+      "expected_block_refs_resolved": 2,
+      "expected_embeds_converted": 2,
+      "expected_file_contains": {
+        "Rust/Parser.md": [
+          "^65a1b2c3-d4e5-6789-abcd-ef0123456789"
+        ],
+        "Index.md": [
+          "[[Parser#^65a1b2c3-d4e5-6789-abcd-ef0123456789]]",
+          "![[Parser#^65a1b2c3-d4e5-6789-abcd-ef0123456789]]",
+          "![[Rust/Parser]]"
+        ]
+      },
+      "expected_file_not_contains": {
+        "Rust/Parser.md": [
+          "^11111111-2222-3333-4444-555555555555"
+        ]
+      },
+      "expected_post_resolved_links": 1
+    }
+  ]
+}

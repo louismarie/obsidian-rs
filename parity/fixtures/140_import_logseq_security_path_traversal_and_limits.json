@@ -1,0 +1,29 @@
+{
+  "files": {
+    "Placeholder.md": "# Placeholder\n"
+  },
+  "expected_notes": 1,
+  "logseq_import_checks": [
+    {
+      "input_files": {
+        "../escape.md": "- evil\n"
+      },
+      "expected_error_contains": "invalid path"
+    },
+    {
+      "input_files": {
+        "pages/a.md": "- 1\n",
+        "pages/b.md": "- 2\n"
+      },
+      "max_files": 1,
+      "expected_error_contains": "max_files"
+    },
+    {
+      "input_files": {
+        "pages/big.md": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "max_file_bytes": 64,
+      "expected_error_contains": "max_file_bytes"
+    }
+  ]
+}

@@ -713,7 +713,12 @@ fn build_note_terms(note: &Note) -> WeightedDocTerms {
             &mut doc_len,
         );
     }
-    let (_, body) = split_frontmatter_and_body(&note.content);
+    let stripped = if note.content.contains("%%") {
+        std::borrow::Cow::Owned(crate::parser::strip_obsidian_comments(&note.content))
+    } else {
+        std::borrow::Cow::Borrowed(note.content.as_str())
+    };
+    let (_, body) = split_frontmatter_and_body(&stripped);
     add_slice(
         tokenize_terms(&body),
         1.0,
@@ -1023,9 +1028,14 @@ fn fuse_rrf(
 }
 
 fn extract_best_snippet(note: &Note, raw_query: &str, q_terms: &[String]) -> Option<String> {
+    let visible = if note.content.contains("%%") {
+        std::borrow::Cow::Owned(crate::parser::strip_obsidian_comments(&note.content))
+    } else {
+        std::borrow::Cow::Borrowed(note.content.as_str())
+    };
     let q_lower = raw_query.to_lowercase();
     let mut best_line: Option<(usize, &str)> = None;
-    for line in note.content.lines() {
+    for line in visible.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed == "---" {
             continue;
@@ -1045,7 +1055,7 @@ fn extract_best_snippet(note: &Note, raw_query: &str, q_terms: &[String]) -> Opt
         }
     }
     best_line.map(|(_, s)| truncate_chars(s, 180)).or_else(|| {
-        note.content
+        visible
             .lines()
             .map(str::trim)
             .find(|l| !l.is_empty() && *l != "---")

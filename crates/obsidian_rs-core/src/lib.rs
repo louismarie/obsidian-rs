@@ -3,6 +3,7 @@
 pub mod analytics;
 pub mod bases;
 pub mod canvas;
+pub mod crdt;
 pub mod dataview;
 pub mod discovery;
 pub mod doctor;
@@ -12,7 +13,9 @@ pub mod flashcards;
 pub mod fs;
 pub mod graph;
 pub mod interop;
+pub mod lint;
 pub mod merge;
+pub mod migrate;
 pub mod parser;
 pub mod publish;
 pub mod refactor;
@@ -45,6 +48,10 @@ pub use canvas::{
     CanvasEnd, CanvasFileRef, CanvasGraphSyncReport, CanvasLayoutAlgorithm, CanvasLayoutConfig,
     CanvasLayoutDirection, CanvasLayoutResult, CanvasNode, CanvasNodeKind, CanvasSide,
     CanvasSummary,
+};
+pub use crdt::{
+    crdt_merge_files, crdt_merge_notes, CrdtClock, CrdtMergeReport, CrdtNoteDoc, LwwRegister,
+    LwwSetEntry, RgaNode,
 };
 pub use dataview::{
     eval_dataview_query, execute_dataview, parse_dataview_query, DataviewListItem, DataviewQuery,
@@ -80,13 +87,25 @@ pub use interop::{
     JsonGraphEdge, JsonGraphExport, JsonGraphNode, JsonGraphStats, RoamImportOptions,
     RoamImportReport,
 };
+pub use lint::{
+    lint_directory, lint_index, lint_vault, parse_lint_schema, parse_lint_schema_json,
+    parse_lint_schema_yaml, LintReport, LintSeverity, LintViolation, PropertySchema, PropertyType,
+    SchemaRule, SimpleRegex, VaultLintSchema, DEFAULT_SCHEMA_FILENAMES,
+};
 pub use merge::{
     merge_markdown_files, merge_markdown_three_way, MergeConflict, MergeConflictKind, MergeOptions,
     MergeResult,
 };
+pub use migrate::{
+    create_unvalidated_zip_for_test, create_zip_bytes, import_logseq_dir_to_vault,
+    import_logseq_in_memory, import_notion_zip_bytes, import_notion_zip_to_vault,
+    parse_rfc4180_csv, strip_notion_uuids_from_path, LogseqImportOptions, LogseqImportReport,
+    NotionImportOptions, NotionImportReport,
+};
 pub use parser::{
-    heading_slug, normalize_vault_path, parse_note, BlockId, Callout, Embed, FoldState,
-    FootnoteDef, Heading, Link, LinkKind, Note, Task, TaskStatus,
+    diagnose_footnotes, heading_slug, normalize_vault_path, parse_note, strip_obsidian_comments,
+    BlockId, Callout, Embed, FoldState, FootnoteDef, FootnoteDiagnostics, Heading, Link, LinkKind,
+    MarkdownTable, MathExpr, MermaidBlock, Note, TableAlign, TableSortType, Task, TaskStatus,
 };
 pub use publish::{
     publish_vault, publish_vault_in_memory, should_publish_note, PublishConfig, PublishReport,

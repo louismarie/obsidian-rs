@@ -1,0 +1,23 @@
+{
+  "files": {
+    "Wiki/Guide.md": "---\ntitle: Guide\nstatus: published\n---\nClean guide.\n",
+    "Wiki/Draft.md": "---\ntitle: Draft\nstatus: bogus\n---\nBad status.\n"
+  },
+  "expected_notes": 2,
+  "lint_checks": [
+    {
+      "disk_auto_discover": true,
+      "schema_file_name": ".obsidian-rs-schema.yaml",
+      "schema_file_content": "max_broken_links: 0\nrules:\n  - name: wiki_rule\n    folder: Wiki\n    required: [title, status]\n    properties:\n      status:\n        type: enum\n        enum_values: [draft, published]\n",
+      "expected_passed": false,
+      "expected_error_count": 1,
+      "expected_violation_paths": [
+        "Wiki/Draft.md"
+      ],
+      "expected_violation_codes": [
+        "invalid_enum_value"
+      ],
+      "check_markdown_report": true
+    }
+  ]
+}

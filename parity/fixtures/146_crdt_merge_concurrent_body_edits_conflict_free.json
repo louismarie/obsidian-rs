@@ -1,0 +1,28 @@
+{
+  "files": {
+    "Placeholder.md": "# Placeholder\n"
+  },
+  "expected_notes": 1,
+  "crdt_merge_checks": [
+    {
+      "base": "# Plan\n## Backend\n- Init parser\n## Frontend\n- Init UI\n",
+      "replicas": [
+        {
+          "id": "device-a",
+          "content": "# Plan\n## Backend\n- Init parser\n- Add CRDT sync\n## Frontend\n- Init UI\n"
+        },
+        {
+          "id": "device-b",
+          "content": "# Plan\n## Backend\n- Init parser\n## Frontend\n- Init UI\n- Render Mermaid diagrams\n"
+        }
+      ],
+      "verify_sec_laws": true,
+      "expected_contains": [
+        "- Init parser",
+        "- Add CRDT sync",
+        "- Init UI",
+        "- Render Mermaid diagrams"
+      ]
+    }
+  ]
+}

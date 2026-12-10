@@ -2,18 +2,20 @@
 
 use clap::{Parser, Subcommand};
 use obsidian_rs_core::{
-    auto_layout_canvas_in_vault, create_encrypted_snapshot, create_note_from_template,
-    create_or_open_daily_note, current_utc_iso_date, dispatch_obsidian_uri,
-    dispatch_obsidian_uri_multi_vault, doctor_directory, export_hugo_vault, export_json_graph,
-    find_related_notes, generate_synthetic_vault, hybrid_search, hybrid_search_with_store,
-    import_roam_json_to_vault, index_directory, inspect_canvas_graph_sync, merge_markdown_files,
-    publish_vault, quick_switch, refactor_prop_in_vault, refactor_tag_in_vault,
-    rename_note_in_vault, render_base_view_to_html, restore_encrypted_snapshot, start_server,
-    start_vault_watch, sync_all_canvases_graph, verify_encrypted_snapshot, CanvasLayoutAlgorithm,
-    CanvasLayoutConfig, CanvasLayoutDirection, DailyNoteConfig, FederatedSearchConfig,
-    FederatedSearchMode, FederatedVaults, GraphAnalyticsConfig, HugoExportConfig,
-    HybridSearchConfig, MergeOptions, NewNoteConfig, PublishConfig, RelatedNotesConfig,
-    RenderOptions, RoamImportOptions, ServerConfig, SnapshotCreateOptions, SnapshotRestoreOptions,
+    auto_layout_canvas_in_vault, crdt_merge_files, create_encrypted_snapshot,
+    create_note_from_template, create_or_open_daily_note, current_utc_iso_date,
+    dispatch_obsidian_uri, dispatch_obsidian_uri_multi_vault, doctor_directory, export_hugo_vault,
+    export_json_graph, find_related_notes, generate_synthetic_vault, hybrid_search,
+    hybrid_search_with_store, import_logseq_dir_to_vault, import_notion_zip_to_vault,
+    import_roam_json_to_vault, index_directory, inspect_canvas_graph_sync, lint_directory,
+    merge_markdown_files, publish_vault, quick_switch, refactor_prop_in_vault,
+    refactor_tag_in_vault, rename_note_in_vault, render_base_view_to_html,
+    restore_encrypted_snapshot, start_server, start_vault_watch, sync_all_canvases_graph,
+    verify_encrypted_snapshot, CanvasLayoutAlgorithm, CanvasLayoutConfig, CanvasLayoutDirection,
+    DailyNoteConfig, FederatedSearchConfig, FederatedSearchMode, FederatedVaults,
+    GraphAnalyticsConfig, HugoExportConfig, HybridSearchConfig, LogseqImportOptions, MergeOptions,
+    NewNoteConfig, NotionImportOptions, PublishConfig, RelatedNotesConfig, RenderOptions,
+    RoamImportOptions, ServerConfig, SnapshotCreateOptions, SnapshotRestoreOptions,
     UriDispatchOptions, VaultStore, WatchConfig, YamlValue, DEFAULT_KDF_ITERATIONS,
     DEFAULT_MAX_FILES, DEFAULT_MAX_TOTAL_BYTES,
 };
@@ -464,6 +466,73 @@ enum Command {
         #[arg(long)]
         fts: bool,
         /// Output structured JSON report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Validate vault YAML frontmatter schemas, tag taxonomy, footnote integrity, and broken-link thresholds in CI
+    Lint {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Optional path to a JSON or YAML vault schema file (auto-discovers .obsidian-rs-schema.{json,yaml,yml} if omitted)
+        #[arg(long)]
+        schema: Option<PathBuf>,
+        /// Output structured JSON report (defaults to Markdown report)
+        #[arg(long)]
+        json: bool,
+        /// Fail with non-zero exit code on warnings in addition to errors
+        #[arg(long)]
+        strict: bool,
+    },
+    /// Import a Logseq graph directory (pages/, journals/, property:: val, TODO/DONE, ((block-ref)), {{embed ...}}) into an Obsidian vault
+    #[command(name = "import-logseq")]
+    ImportLogseq {
+        /// Path to the source Logseq graph directory
+        logseq_dir: PathBuf,
+        /// Target Obsidian vault directory
+        target_vault_dir: PathBuf,
+        /// Vault-relative folder for converted Logseq journals (default: Daily)
+        #[arg(long, default_value = "Daily")]
+        daily_folder: String,
+        /// Preview import without writing files to disk
+        #[arg(long)]
+        dry_run: bool,
+        /// Output structured JSON import report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Safely ingest a Notion Markdown + CSV export ZIP (zip-bomb & traversal protected, UUID suffix stripping, CSV -> .base + notes)
+    #[command(name = "import-notion-zip")]
+    ImportNotionZip {
+        /// Path to the Notion export .zip file
+        notion_zip: PathBuf,
+        /// Target Obsidian vault directory
+        target_vault_dir: PathBuf,
+        /// Preview import without writing files to disk
+        #[arg(long)]
+        dry_run: bool,
+        /// Output structured JSON import report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Perform a deterministic, conflict-free CRDT note sync merge across concurrent replica edits (LWW frontmatter + add-wins tags + RGA body)
+    #[command(name = "crdt-merge")]
+    CrdtMerge {
+        /// Common ancestor (base) Markdown file
+        base: PathBuf,
+        /// First concurrent replica Markdown file
+        replica_a: PathBuf,
+        /// Second concurrent replica Markdown file
+        replica_b: PathBuf,
+        /// Replica ID label for replica_a (default: replica-a)
+        #[arg(long, default_value = "replica-a")]
+        replica_a_id: String,
+        /// Replica ID label for replica_b (default: replica-b)
+        #[arg(long, default_value = "replica-b")]
+        replica_b_id: String,
+        /// Optional output file path (writes atomically; prints merged Markdown to stdout if omitted)
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+        /// Output structured JSON CRDT merge report
         #[arg(long)]
         json: bool,
     },
@@ -2016,6 +2085,108 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         hit.score
                     );
                 }
+            }
+        }
+
+        Command::Lint {
+            vault_dir,
+            schema,
+            json,
+            strict,
+        } => {
+            let report = lint_directory(&vault_dir, schema.as_deref())?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                print!("{}", report.render_markdown());
+            }
+            if !report.passed || (strict && report.warning_count > 0) {
+                std::process::exit(1);
+            }
+        }
+
+        Command::ImportLogseq {
+            logseq_dir,
+            target_vault_dir,
+            daily_folder,
+            dry_run,
+            json,
+        } => {
+            let opts = LogseqImportOptions {
+                daily_folder,
+                dry_run,
+                ..LogseqImportOptions::default()
+            };
+            let report = import_logseq_dir_to_vault(&logseq_dir, &target_vault_dir, &opts)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!(
+                    "Logseq import{}: {} pages ({} journals), {} properties lifted, {} tasks converted, {} block refs resolved, {} embeds converted",
+                    if report.dry_run { " (dry-run)" } else { "" },
+                    report.pages_imported,
+                    report.journals_converted,
+                    report.properties_lifted,
+                    report.tasks_converted,
+                    report.block_refs_resolved,
+                    report.embeds_converted
+                );
+            }
+        }
+
+        Command::ImportNotionZip {
+            notion_zip,
+            target_vault_dir,
+            dry_run,
+            json,
+        } => {
+            let opts = NotionImportOptions {
+                dry_run,
+                ..NotionImportOptions::default()
+            };
+            let report = import_notion_zip_to_vault(&notion_zip, &target_vault_dir, &opts)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!(
+                    "Notion ZIP import{}: {} notes, {} CSV databases ({} rows, {} .base views), {} assets, {} links rewritten",
+                    if report.dry_run { " (dry-run)" } else { "" },
+                    report.notes_imported,
+                    report.csv_databases_converted,
+                    report.csv_rows_imported,
+                    report.base_views_generated,
+                    report.assets_imported,
+                    report.links_rewritten
+                );
+            }
+        }
+
+        Command::CrdtMerge {
+            base,
+            replica_a,
+            replica_b,
+            replica_a_id,
+            replica_b_id,
+            output,
+            json,
+        } => {
+            let pairs: Vec<(String, &std::path::Path)> = vec![
+                (replica_a_id, replica_a.as_path()),
+                (replica_b_id, replica_b.as_path()),
+            ];
+            let report = crdt_merge_files(&base, &pairs, output.as_deref())?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else if output.is_some() {
+                println!(
+                    "CRDT merge converged cleanly (lamport={}, visible_lines={}, tombstoned={}, fm_keys={})",
+                    report.final_lamport,
+                    report.visible_lines,
+                    report.tombstoned_lines,
+                    report.frontmatter_keys.len()
+                );
+            } else {
+                print!("{}", report.merged);
             }
         }
 

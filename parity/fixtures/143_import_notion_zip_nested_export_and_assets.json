@@ -1,0 +1,25 @@
+{
+  "files": {
+    "Placeholder.md": "# Placeholder\n"
+  },
+  "expected_notes": 1,
+  "notion_zip_import_checks": [
+    {
+      "mode": "nested",
+      "nested_entries": {
+        "Handbook 9f1c2e3a4b5c6d7e8f9a0b1c2d3e4f5a.md": "# Handbook\n![Diagram](Media%20a1b2c3d4e5f60718293a4b5c6d7e8f90/arch.svg)\n",
+        "Media a1b2c3d4e5f60718293a4b5c6d7e8f90/arch.svg": "<svg></svg>"
+      },
+      "expected_nested_zips": 1,
+      "expected_files": [
+        "Handbook.md",
+        "Media/arch.svg"
+      ],
+      "expected_file_contains": {
+        "Handbook.md": [
+          "![[Media/arch.svg]]"
+        ]
+      }
+    }
+  ]
+}

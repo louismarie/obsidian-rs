@@ -324,6 +324,7 @@ fn build_static_site_files(
             tag_link_suffix: ".html".to_string(),
             asset_link_prefix: format!("{rel_root}assets/"),
             max_embed_depth: config.max_embed_depth,
+            include_table_sort_meta: false,
         };
 
         let body_html = render_note_to_html(note, Some(idx), &render_opts);
@@ -394,6 +395,7 @@ fn build_static_site_files(
             tag_link_suffix: ".html".to_string(),
             asset_link_prefix: "assets/".to_string(),
             max_embed_depth: config.max_embed_depth,
+            include_table_sort_meta: false,
         };
         let rendered = render_note_to_html(note, Some(idx), &render_opts);
         let backlinks = render_backlinks_footer(note, idx, "");
@@ -484,6 +486,7 @@ fn build_static_site_files(
             tag_link_suffix: ".html".to_string(),
             asset_link_prefix: format!("{rel_root}assets/"),
             max_embed_depth: config.max_embed_depth,
+            include_table_sort_meta: false,
         };
         let mut sections = format!(
             "<article class=\"note-article base-page\"><h1>{}</h1>",
@@ -792,7 +795,8 @@ fn encode_url_segments(path: &str) -> String {
 }
 
 fn strip_frontmatter_for_search(content: &str) -> String {
-    let lines: Vec<&str> = content.lines().collect();
+    let stripped = crate::parser::strip_obsidian_comments(content);
+    let lines: Vec<&str> = stripped.lines().collect();
     let (_, body_start) = crate::yaml::parse_frontmatter(&lines);
     lines
         .get(body_start..)

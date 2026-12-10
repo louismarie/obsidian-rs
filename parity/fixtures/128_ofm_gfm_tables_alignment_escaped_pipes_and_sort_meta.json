@@ -1,0 +1,64 @@
+{
+  "files": {
+    "Spec.md": "| Item | Score | Released | Link |\n| :--- | :---: | ---: | --- |\n| Alpha \\| v1 | 98.5 | 2026-12-01 | [[Target\\|Go Target]] |\n| Beta | 100 | 2026-12-10 | Plain |\n",
+    "Target.md": "# Target\n"
+  },
+  "expected_notes": 2,
+  "expected_resolved_links": 1,
+  "ofm_ast_checks": [
+    {
+      "path": "Spec.md",
+      "expected_tables": [
+        {
+          "headers": [
+            "Item",
+            "Score",
+            "Released",
+            "Link"
+          ],
+          "alignments": [
+            "left",
+            "center",
+            "right",
+            "none"
+          ],
+          "sort_types": [
+            "string",
+            "number",
+            "date",
+            "string"
+          ],
+          "rows": [
+            [
+              "Alpha | v1",
+              "98.5",
+              "2026-12-01",
+              "[[Target|Go Target]]"
+            ],
+            [
+              "Beta",
+              "100",
+              "2026-12-10",
+              "Plain"
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "render_checks": [
+    {
+      "path": "Spec.md",
+      "include_table_sort_meta": true,
+      "expected_html_contains": [
+        "<table class=\"gfm-table\" data-sortable=\"true\">",
+        "<th style=\"text-align:left\" data-col-index=\"0\" data-sort-type=\"string\">Item</th>",
+        "<th style=\"text-align:center\" data-col-index=\"1\" data-sort-type=\"number\">Score</th>",
+        "<th style=\"text-align:right\" data-col-index=\"2\" data-sort-type=\"date\">Released</th>",
+        "<th data-col-index=\"3\" data-sort-type=\"string\">Link</th>",
+        "<td style=\"text-align:left\">Alpha | v1</td>",
+        "<a class=\"internal-link\" href=\"/note/Target.md\" data-target=\"Target.md\">Go Target</a>"
+      ]
+    }
+  ]
+}

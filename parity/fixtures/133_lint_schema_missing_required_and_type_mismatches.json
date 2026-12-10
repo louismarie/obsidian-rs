@@ -1,0 +1,48 @@
+{
+  "files": {
+    "Projects/Bad.md": "---\npriority: high\nactive: yes_please\ndue: 2026-13-45\nowners: Alice\n---\nIncomplete note.\n"
+  },
+  "expected_notes": 1,
+  "lint_checks": [
+    {
+      "schema": {
+        "rules": [
+          {
+            "name": "projects_strict",
+            "folder": "Projects",
+            "required": [
+              "id",
+              "priority",
+              "active",
+              "due",
+              "owners"
+            ],
+            "properties": {
+              "priority": {
+                "type": "number"
+              },
+              "active": {
+                "type": "boolean"
+              },
+              "due": {
+                "type": "date"
+              },
+              "owners": {
+                "type": "list"
+              }
+            }
+          }
+        ]
+      },
+      "expected_passed": false,
+      "expected_error_count": 5,
+      "expected_violation_codes": [
+        "invalid_property_type",
+        "invalid_property_type",
+        "invalid_property_type",
+        "invalid_property_type",
+        "missing_required_property"
+      ]
+    }
+  ]
+}

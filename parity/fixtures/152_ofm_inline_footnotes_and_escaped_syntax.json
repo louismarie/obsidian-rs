@@ -1,0 +1,27 @@
+{
+  "files": {
+    "EdgeSyntax.md": "Cost is \\$100 or $5 and $10.\nSentence with inline note^[See **Appendix A** for proofs].\nFormula $x = 100\\%$ and inline `%%literal%%`.\n"
+  },
+  "expected_notes": 1,
+  "ofm_ast_checks": [
+    {
+      "path": "EdgeSyntax.md",
+      "expected_inline_footnotes": [
+        "See **Appendix A** for proofs"
+      ],
+      "expected_math_count": 1
+    }
+  ],
+  "render_checks": [
+    {
+      "path": "EdgeSyntax.md",
+      "expected_html_contains": [
+        "Cost is $100 or $5 and $10.",
+        "<sup class=\"footnote-ref\" id=\"fnref-inline-1\"><a href=\"#fn-inline-1\">[1]</a></sup>",
+        "<li id=\"fn-inline-1\">See <strong>Appendix A</strong> for proofs <a class=\"footnote-backref\" href=\"#fnref-inline-1\"",
+        "<span class=\"math-inline\" data-math=\"x = 100\\%\">$x = 100\\%$</span>",
+        "<code>%%literal%%</code>"
+      ]
+    }
+  ]
+}

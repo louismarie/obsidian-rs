@@ -3,25 +3,29 @@
 use clap::{Parser, Subcommand};
 use obsidian_rs_core::{
     apply_refactor_prop_in_memory, apply_refactor_tag_in_memory, apply_rename_in_memory,
-    auto_layout_canvas, auto_layout_canvas_in_vault, canvas_group_contains_node,
+    auto_layout_canvas, auto_layout_canvas_in_vault, canvas_group_contains_node, crdt_merge_notes,
     create_encrypted_snapshot, create_encrypted_snapshot_bytes, create_note_from_template,
-    create_or_open_daily_note, decrypt_snapshot_bytes, detect_dangling_canvas_refs,
-    dispatch_obsidian_uri, dispatch_obsidian_uri_multi_vault, doctor_vault,
-    encrypt_raw_archive_payload, expand_template_with_metadata, export_hugo_in_memory,
-    export_json_graph, extract_vault_flashcards, find_related_notes, generate_synthetic_vault,
+    create_or_open_daily_note, create_unvalidated_zip_for_test, create_zip_bytes,
+    decrypt_snapshot_bytes, detect_dangling_canvas_refs, diagnose_footnotes, dispatch_obsidian_uri,
+    dispatch_obsidian_uri_multi_vault, doctor_vault, encrypt_raw_archive_payload,
+    expand_template_with_metadata, export_hugo_in_memory, export_json_graph,
+    extract_vault_flashcards, find_related_notes, generate_synthetic_vault,
     generate_synthetic_vault_in_memory, hybrid_search, hybrid_search_with_store,
-    import_roam_json_in_memory, index_directory, index_vault, inspect_canvas_graph_sync,
+    import_logseq_in_memory, import_notion_zip_bytes, import_roam_json_in_memory, index_directory,
+    index_vault, inspect_canvas_graph_sync, lint_directory, lint_index, lint_vault,
     merge_markdown_three_way, pack_unvalidated_archive_for_test, parse_base, parse_canvas,
-    parse_obsidian_uri, publish_vault, quick_switch, refactor_prop_in_vault, refactor_tag_in_vault,
-    rename_note_in_vault, render_base_view_to_html, render_note_to_html, render_synthetic_note,
-    restore_encrypted_snapshot, sanitize_html, start_server, start_vault_watch,
-    validate_safe_vault_rel_path, verify_encrypted_snapshot, CanvasLayoutAlgorithm,
-    CanvasLayoutConfig, CanvasLayoutDirection, CanvasNodeKind, DailyNoteConfig, DataviewResult,
-    FederatedSearchConfig, FederatedSearchMode, FederatedVaults, FoldState, GraphAnalyticsConfig,
-    HugoExportConfig, HybridSearchConfig, MergeOptions, NewNoteConfig, PublishConfig,
-    RelatedNotesConfig, RenderOptions, RoamImportOptions, ServerConfig, SnapshotCreateOptions,
-    SnapshotRestoreOptions, TemplateContext, UriDispatchOptions, UriDispatchResult, VaultIndex,
-    VaultStore, WatchConfig, YamlValue,
+    parse_lint_schema, parse_obsidian_uri, publish_vault, publish_vault_in_memory, quick_switch,
+    refactor_prop_in_vault, refactor_tag_in_vault, rename_note_in_vault, render_base_view_to_html,
+    render_note_to_html, render_synthetic_note, restore_encrypted_snapshot, sanitize_html,
+    start_server, start_vault_watch, strip_obsidian_comments, validate_safe_vault_rel_path,
+    verify_encrypted_snapshot, CanvasLayoutAlgorithm, CanvasLayoutConfig, CanvasLayoutDirection,
+    CanvasNodeKind, CrdtNoteDoc, DailyNoteConfig, DataviewResult, FederatedSearchConfig,
+    FederatedSearchMode, FederatedVaults, FoldState, GraphAnalyticsConfig, HugoExportConfig,
+    HybridSearchConfig, LogseqImportOptions, MergeOptions, NewNoteConfig, NotionImportOptions,
+    PublishConfig, RelatedNotesConfig, RenderOptions, RoamImportOptions, ServerConfig,
+    SnapshotCreateOptions, SnapshotRestoreOptions, TableAlign, TableSortType, TemplateContext,
+    UriDispatchOptions, UriDispatchResult, VaultIndex, VaultLintSchema, VaultStore, WatchConfig,
+    YamlValue,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -435,6 +439,12 @@ fn eval_fixture(
     check_flashcard_sm2_cases(&idx, &files, fixture, &mut checks_run, &mut failures)?;
     check_federation_cases(fixture, &mut checks_run, &mut failures)?;
     check_pass7_e2e_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_ofm_ast_cases(&idx, fixture, &mut checks_run, &mut failures)?;
+    check_lint_cases(&idx, &files, fixture, &mut checks_run, &mut failures)?;
+    check_logseq_import_cases(fixture, &mut checks_run, &mut failures)?;
+    check_notion_zip_import_cases(fixture, &mut checks_run, &mut failures)?;
+    check_crdt_merge_cases(fixture, &mut checks_run, &mut failures)?;
+    check_pass8_e2e_cases(&files, fixture, &mut checks_run, &mut failures)?;
 
     // Optional latency gate (debug builds get 5x headroom vs release threshold)
     if let Some(max_ms) = fixture
@@ -1200,7 +1210,15 @@ fn check_render_cases(
             failures.push(format!("render_check missing note {path}"));
             continue;
         };
-        let html = render_note_to_html(note, Some(idx), &RenderOptions::default());
+        let include_table_sort_meta = check
+            .get("include_table_sort_meta")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let opts = RenderOptions {
+            include_table_sort_meta,
+            ..RenderOptions::default()
+        };
+        let html = render_note_to_html(note, Some(idx), &opts);
         if let Some(arr) = check
             .get("expected_html_contains")
             .and_then(serde_json::Value::as_array)
@@ -5798,6 +5816,983 @@ fn check_pass7_e2e_cases(
     }
 
     let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+fn check_ofm_ast_cases(
+    idx: &VaultIndex,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("ofm_ast_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+
+    for check in checks {
+        *checks_run += 1;
+        let path = check
+            .get("path")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("ofm_ast_check missing path")?;
+        let Some(note) = idx.notes.get(path) else {
+            failures.push(format!("ofm_ast[{path}]: note not found"));
+            continue;
+        };
+
+        if let Some(exp) = check
+            .get("expected_flat_callouts")
+            .and_then(serde_json::Value::as_array)
+        {
+            let flat = note.all_callouts_flat();
+            if flat.len() != exp.len() {
+                failures.push(format!(
+                    "ofm_ast[{path}] flat_callouts len: got {}, expected {}",
+                    flat.len(),
+                    exp.len()
+                ));
+            } else {
+                for (c, e) in flat.iter().zip(exp.iter()) {
+                    if let Some(t) = e.get("type").and_then(serde_json::Value::as_str) {
+                        if c.callout_type != t {
+                            failures.push(format!(
+                                "ofm_ast[{path}] callout type: got '{}', expected '{t}'",
+                                c.callout_type
+                            ));
+                        }
+                    }
+                    if let Some(d) = e.get("depth").and_then(serde_json::Value::as_u64) {
+                        if c.depth != d as usize {
+                            failures.push(format!(
+                                "ofm_ast[{path}] callout depth: got {}, expected {d}",
+                                c.depth
+                            ));
+                        }
+                    }
+                    if let Some(title) = e.get("title").and_then(serde_json::Value::as_str) {
+                        if c.title != title {
+                            failures.push(format!(
+                                "ofm_ast[{path}] callout title: got '{}', expected '{title}'",
+                                c.title
+                            ));
+                        }
+                    }
+                    if let Some(cc) = e.get("children_count").and_then(serde_json::Value::as_u64) {
+                        if c.children.len() != cc as usize {
+                            failures.push(format!(
+                                "ofm_ast[{path}] callout children_count: got {}, expected {cc}",
+                                c.children.len()
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some(fdiag) = check.get("expected_footnote_diagnostics") {
+            let got = diagnose_footnotes(note);
+            if let Some(m) = fdiag.get("missing").and_then(sorted_string_array) {
+                if got.missing_definitions != m {
+                    failures.push(format!(
+                        "ofm_ast[{path}] missing_footnote_defs: got {:?}, expected {m:?}",
+                        got.missing_definitions
+                    ));
+                }
+            }
+            if let Some(u) = fdiag.get("unused").and_then(sorted_string_array) {
+                if got.unused_definitions != u {
+                    failures.push(format!(
+                        "ofm_ast[{path}] unused_footnote_defs: got {:?}, expected {u:?}",
+                        got.unused_definitions
+                    ));
+                }
+            }
+            if let Some(d) = fdiag.get("duplicate").and_then(sorted_string_array) {
+                if got.duplicate_definitions != d {
+                    failures.push(format!(
+                        "ofm_ast[{path}] duplicate_footnote_defs: got {:?}, expected {d:?}",
+                        got.duplicate_definitions
+                    ));
+                }
+            }
+        }
+
+        if let Some(exp_inline_fn) = check
+            .get("expected_inline_footnotes")
+            .and_then(serde_json::Value::as_array)
+        {
+            let exp: Vec<String> = exp_inline_fn
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .map(ToString::to_string)
+                .collect();
+            if note.inline_footnotes != exp {
+                failures.push(format!(
+                    "ofm_ast[{path}] inline_footnotes: got {:?}, expected {exp:?}",
+                    note.inline_footnotes
+                ));
+            }
+        }
+
+        if let Some(exp_math) = check
+            .get("expected_math_count")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if note.math_blocks.len() != exp_math as usize {
+                failures.push(format!(
+                    "ofm_ast[{path}] math_blocks len: got {}, expected {exp_math}",
+                    note.math_blocks.len()
+                ));
+            }
+        }
+
+        if let Some(exp_mermaid) = check
+            .get("expected_mermaid_count")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if note.mermaid_blocks.len() != exp_mermaid as usize {
+                failures.push(format!(
+                    "ofm_ast[{path}] mermaid_blocks len: got {}, expected {exp_mermaid}",
+                    note.mermaid_blocks.len()
+                ));
+            }
+        }
+
+        if let Some(exp_tables) = check
+            .get("expected_tables")
+            .and_then(serde_json::Value::as_array)
+        {
+            if note.tables.len() != exp_tables.len() {
+                failures.push(format!(
+                    "ofm_ast[{path}] tables len: got {}, expected {}",
+                    note.tables.len(),
+                    exp_tables.len()
+                ));
+            } else {
+                for (tbl, et) in note.tables.iter().zip(exp_tables.iter()) {
+                    if let Some(eh) = et.get("headers") {
+                        let exp_h: Vec<String> = serde_json::from_value(eh.clone())?;
+                        if tbl.headers != exp_h {
+                            failures.push(format!(
+                                "ofm_ast[{path}] table headers: got {:?}, expected {exp_h:?}",
+                                tbl.headers
+                            ));
+                        }
+                    }
+                    if let Some(ea) = et.get("alignments") {
+                        let exp_a: Vec<TableAlign> = serde_json::from_value(ea.clone())?;
+                        if tbl.alignments != exp_a {
+                            failures.push(format!(
+                                "ofm_ast[{path}] table alignments: got {:?}, expected {exp_a:?}",
+                                tbl.alignments
+                            ));
+                        }
+                    }
+                    if let Some(es) = et.get("sort_types") {
+                        let exp_s: Vec<TableSortType> = serde_json::from_value(es.clone())?;
+                        if tbl.sort_types != exp_s {
+                            failures.push(format!(
+                                "ofm_ast[{path}] table sort_types: got {:?}, expected {exp_s:?}",
+                                tbl.sort_types
+                            ));
+                        }
+                    }
+                    if let Some(er) = et.get("rows") {
+                        let exp_r: Vec<Vec<String>> = serde_json::from_value(er.clone())?;
+                        if tbl.rows != exp_r {
+                            failures.push(format!(
+                                "ofm_ast[{path}] table rows: got {:?}, expected {exp_r:?}",
+                                tbl.rows
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some(absent) = check
+            .get("expected_stripped_not_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            let stripped = strip_obsidian_comments(&note.content);
+            for needle in absent.iter().filter_map(serde_json::Value::as_str) {
+                if stripped.contains(needle) {
+                    failures.push(format!(
+                        "ofm_ast[{path}] strip_obsidian_comments leaked '{needle}'"
+                    ));
+                }
+            }
+        }
+        if let Some(present) = check
+            .get("expected_stripped_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            let stripped = strip_obsidian_comments(&note.content);
+            for needle in present.iter().filter_map(serde_json::Value::as_str) {
+                if !stripped.contains(needle) {
+                    failures.push(format!(
+                        "ofm_ast[{path}] strip_obsidian_comments missing '{needle}'"
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_lint_cases(
+    idx: &VaultIndex,
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("lint_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+
+    for check in checks {
+        *checks_run += 1;
+        let use_disk = check
+            .get("disk_auto_discover")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+
+        let report = if use_disk {
+            let dir = make_temp_dir("lint_disk")?;
+            write_vault_files(&dir, files)?;
+            if let Some(raw_schema) = check
+                .get("schema_file_content")
+                .and_then(serde_json::Value::as_str)
+            {
+                let fname = check
+                    .get("schema_file_name")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or(".obsidian-rs-schema.yaml");
+                fs::write(dir.join(fname), raw_schema)?;
+            }
+            let rep = lint_directory(&dir, None);
+            let _ = fs::remove_dir_all(&dir);
+            rep?
+        } else if let Some(yaml_str) = check.get("schema_yaml").and_then(serde_json::Value::as_str)
+        {
+            let schema = parse_lint_schema(yaml_str)?;
+            lint_index(idx, &schema)?
+        } else {
+            let schema_val = check
+                .get("schema")
+                .cloned()
+                .ok_or("lint_check missing schema or schema_yaml")?;
+            let schema: VaultLintSchema = serde_json::from_value(schema_val)?;
+            lint_index(idx, &schema)?
+        };
+
+        if let Some(exp_passed) = check
+            .get("expected_passed")
+            .and_then(serde_json::Value::as_bool)
+        {
+            if report.passed != exp_passed {
+                failures.push(format!(
+                    "lint passed: got {}, expected {exp_passed} (violations: {:?})",
+                    report.passed, report.violations
+                ));
+            }
+        }
+        if let Some(exp_err) = check
+            .get("expected_error_count")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.error_count != exp_err as usize {
+                failures.push(format!(
+                    "lint error_count: got {}, expected {exp_err} (violations: {:?})",
+                    report.error_count, report.violations
+                ));
+            }
+        }
+        if let Some(exp_warn) = check
+            .get("expected_warning_count")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.warning_count != exp_warn as usize {
+                failures.push(format!(
+                    "lint warning_count: got {}, expected {exp_warn}",
+                    report.warning_count
+                ));
+            }
+        }
+        if let Some(exp_codes) = check
+            .get("expected_violation_codes")
+            .and_then(sorted_string_array)
+        {
+            let mut got: Vec<String> = report.violations.iter().map(|v| v.code.clone()).collect();
+            got.sort();
+            if got != exp_codes {
+                failures.push(format!(
+                    "lint violation codes: got {got:?}, expected {exp_codes:?}"
+                ));
+            }
+        }
+        if let Some(exp_paths) = check
+            .get("expected_violation_paths")
+            .and_then(sorted_string_array)
+        {
+            let mut got: Vec<String> = report
+                .violations
+                .iter()
+                .map(|v| v.path.clone())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            got.sort();
+            if got != exp_paths {
+                failures.push(format!(
+                    "lint violation paths: got {got:?}, expected {exp_paths:?}"
+                ));
+            }
+        }
+        if let Some(max_ms) = check.get("max_lint_ms").and_then(serde_json::Value::as_f64) {
+            let eff = if cfg!(debug_assertions) {
+                max_ms * 15.0
+            } else {
+                max_ms
+            };
+            if report.elapsed_ms > eff {
+                failures.push(format!(
+                    "lint elapsed_ms {:.2}ms exceeded {:.2}ms gate",
+                    report.elapsed_ms, eff
+                ));
+            }
+        }
+        if check
+            .get("check_markdown_report")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+        {
+            let md = report.render_markdown();
+            if !md.contains("# Vault Schema Lint Report") {
+                failures.push("lint render_markdown missing header".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_logseq_import_cases(
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("logseq_import_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+
+    for check in checks {
+        *checks_run += 1;
+        let input: BTreeMap<String, String> = serde_json::from_value(
+            check
+                .get("input_files")
+                .cloned()
+                .ok_or("logseq_import_check missing input_files")?,
+        )?;
+        let mut opts = LogseqImportOptions::default();
+        if let Some(df) = check
+            .get("daily_folder")
+            .and_then(serde_json::Value::as_str)
+        {
+            opts.daily_folder = df.to_string();
+        }
+        if let Some(mf) = check.get("max_files").and_then(serde_json::Value::as_u64) {
+            opts.max_files = mf as usize;
+        }
+        if let Some(mfb) = check
+            .get("max_file_bytes")
+            .and_then(serde_json::Value::as_u64)
+        {
+            opts.max_file_bytes = mfb as usize;
+        }
+
+        let res = import_logseq_in_memory(&input, &opts);
+        if let Some(exp_err) = check
+            .get("expected_error_contains")
+            .and_then(serde_json::Value::as_str)
+        {
+            match res {
+                Ok(_) => failures.push(format!(
+                    "logseq_import expected error containing '{exp_err}', but succeeded"
+                )),
+                Err(e) => {
+                    if !e
+                        .to_string()
+                        .to_lowercase()
+                        .contains(&exp_err.to_lowercase())
+                    {
+                        failures.push(format!(
+                            "logseq_import error '{}' did not contain '{exp_err}'",
+                            e
+                        ));
+                    }
+                }
+            }
+            continue;
+        }
+
+        let (out_files, report) = res?;
+        if let Some(exp_files) = check.get("expected_files").and_then(sorted_string_array) {
+            let mut got = report.files.clone();
+            got.sort();
+            if got != exp_files {
+                failures.push(format!(
+                    "logseq_import files: got {got:?}, expected {exp_files:?}"
+                ));
+            }
+        }
+        if let Some(exp_j) = check
+            .get("expected_journals_converted")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.journals_converted != exp_j as usize {
+                failures.push(format!(
+                    "logseq_import journals_converted: got {}, expected {exp_j}",
+                    report.journals_converted
+                ));
+            }
+        }
+        if let Some(exp_t) = check
+            .get("expected_tasks_converted")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.tasks_converted != exp_t as usize {
+                failures.push(format!(
+                    "logseq_import tasks_converted: got {}, expected {exp_t}",
+                    report.tasks_converted
+                ));
+            }
+        }
+        if let Some(exp_r) = check
+            .get("expected_block_refs_resolved")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.block_refs_resolved != exp_r as usize {
+                failures.push(format!(
+                    "logseq_import block_refs_resolved: got {}, expected {exp_r}",
+                    report.block_refs_resolved
+                ));
+            }
+        }
+        if let Some(exp_e) = check
+            .get("expected_embeds_converted")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.embeds_converted != exp_e as usize {
+                failures.push(format!(
+                    "logseq_import embeds_converted: got {}, expected {exp_e}",
+                    report.embeds_converted
+                ));
+            }
+        }
+        if let Some(map) = check
+            .get("expected_file_contains")
+            .and_then(serde_json::Value::as_object)
+        {
+            for (fpath, needles) in map {
+                let Some(content) = out_files.get(fpath) else {
+                    failures.push(format!("logseq_import missing output file '{fpath}'"));
+                    continue;
+                };
+                if let Some(arr) = needles.as_array() {
+                    for n in arr.iter().filter_map(serde_json::Value::as_str) {
+                        if !content.contains(n) {
+                            failures.push(format!(
+                                "logseq_import[{fpath}] missing '{n}' (got:\n{content})"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(map) = check
+            .get("expected_file_not_contains")
+            .and_then(serde_json::Value::as_object)
+        {
+            for (fpath, needles) in map {
+                let Some(content) = out_files.get(fpath) else {
+                    continue;
+                };
+                if let Some(arr) = needles.as_array() {
+                    for n in arr.iter().filter_map(serde_json::Value::as_str) {
+                        if content.contains(n) {
+                            failures.push(format!(
+                                "logseq_import[{fpath}] unexpectedly contained '{n}'"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(exp_res) = check
+            .get("expected_post_resolved_links")
+            .and_then(serde_json::Value::as_u64)
+        {
+            let post_idx = index_vault(&out_files);
+            if post_idx.resolved_links != exp_res as usize {
+                failures.push(format!(
+                    "logseq_import post resolved_links: got {}, expected {exp_res}",
+                    post_idx.resolved_links
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_notion_zip_import_cases(
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("notion_zip_import_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+
+    for check in checks {
+        *checks_run += 1;
+        let mut opts = NotionImportOptions::default();
+        if let Some(v) = check.get("max_files").and_then(serde_json::Value::as_u64) {
+            opts.max_files = v as usize;
+        }
+        if let Some(v) = check
+            .get("max_total_bytes")
+            .and_then(serde_json::Value::as_u64)
+        {
+            opts.max_total_bytes = v as usize;
+        }
+        if let Some(v) = check
+            .get("max_compression_ratio")
+            .and_then(serde_json::Value::as_f64)
+        {
+            opts.max_compression_ratio = v;
+        }
+        if let Some(v) = check
+            .get("max_nested_zip_depth")
+            .and_then(serde_json::Value::as_u64)
+        {
+            opts.max_nested_zip_depth = v as usize;
+        }
+
+        let mode = check
+            .get("mode")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("standard");
+
+        let zip_bytes: Vec<u8> = match mode {
+            "zip_bomb" => {
+                let bomb_payload = vec![b'A'; 512 * 1024];
+                create_unvalidated_zip_for_test(&[("Export/Bomb.md", &bomb_payload)])?
+            }
+            "path_traversal" => {
+                let bad_path = check
+                    .get("malicious_path")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("../../etc/passwd.md");
+                create_unvalidated_zip_for_test(&[(bad_path, b"evil")])?
+            }
+            "deep_nested_zip" => {
+                let mut inner = create_unvalidated_zip_for_test(&[("Note.md", b"# Deep\n")])?;
+                for lvl in 0..4 {
+                    let name = format!("Layer{lvl}.zip");
+                    inner = create_unvalidated_zip_for_test(&[(&name, &inner)])?;
+                }
+                inner
+            }
+            "nested" => {
+                let inner_entries_map: BTreeMap<String, String> = serde_json::from_value(
+                    check
+                        .get("nested_entries")
+                        .cloned()
+                        .ok_or("nested mode missing nested_entries")?,
+                )?;
+                let inner_bytes_map: BTreeMap<String, Vec<u8>> = inner_entries_map
+                    .into_iter()
+                    .map(|(k, v)| (k, v.into_bytes()))
+                    .collect();
+                let inner_zip = create_zip_bytes(&inner_bytes_map)?;
+                let mut outer: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+                outer.insert("Export-abc123/Part-1.zip".to_string(), inner_zip);
+                create_zip_bytes(&outer)?
+            }
+            _ => {
+                let entries_map: BTreeMap<String, String> = serde_json::from_value(
+                    check
+                        .get("zip_entries")
+                        .cloned()
+                        .ok_or("notion_zip_import_check missing zip_entries")?,
+                )?;
+                let bytes_map: BTreeMap<String, Vec<u8>> = entries_map
+                    .into_iter()
+                    .map(|(k, v)| (k, v.into_bytes()))
+                    .collect();
+                create_zip_bytes(&bytes_map)?
+            }
+        };
+
+        let res = import_notion_zip_bytes(&zip_bytes, &opts);
+        if let Some(exp_err) = check
+            .get("expected_error_contains")
+            .and_then(serde_json::Value::as_str)
+        {
+            match res {
+                Ok(_) => failures.push(format!(
+                    "notion_zip_import[{mode}] expected error containing '{exp_err}', but succeeded"
+                )),
+                Err(e) => {
+                    if !e
+                        .to_string()
+                        .to_lowercase()
+                        .contains(&exp_err.to_lowercase())
+                    {
+                        failures.push(format!(
+                            "notion_zip_import[{mode}] error '{e}' did not contain '{exp_err}'"
+                        ));
+                    }
+                }
+            }
+            continue;
+        }
+
+        let (out_bytes, report) = res?;
+        if let Some(exp_files) = check.get("expected_files").and_then(sorted_string_array) {
+            let mut got = report.files.clone();
+            got.sort();
+            if got != exp_files {
+                failures.push(format!(
+                    "notion_zip_import files: got {got:?}, expected {exp_files:?}"
+                ));
+            }
+        }
+        if let Some(exp_db) = check
+            .get("expected_csv_databases")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.csv_databases_converted != exp_db as usize {
+                failures.push(format!(
+                    "notion_zip_import csv_databases: got {}, expected {exp_db}",
+                    report.csv_databases_converted
+                ));
+            }
+        }
+        if let Some(exp_rows) = check
+            .get("expected_csv_rows")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.csv_rows_imported != exp_rows as usize {
+                failures.push(format!(
+                    "notion_zip_import csv_rows: got {}, expected {exp_rows}",
+                    report.csv_rows_imported
+                ));
+            }
+        }
+        if let Some(exp_nested) = check
+            .get("expected_nested_zips")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.nested_zips_unpacked != exp_nested as usize {
+                failures.push(format!(
+                    "notion_zip_import nested_zips: got {}, expected {exp_nested}",
+                    report.nested_zips_unpacked
+                ));
+            }
+        }
+
+        let out_strings: BTreeMap<String, String> = out_bytes
+            .iter()
+            .filter_map(|(k, v)| {
+                std::str::from_utf8(v)
+                    .ok()
+                    .map(|s| (k.clone(), s.to_string()))
+            })
+            .collect();
+
+        if let Some(map) = check
+            .get("expected_file_contains")
+            .and_then(serde_json::Value::as_object)
+        {
+            for (fpath, needles) in map {
+                let Some(content) = out_strings.get(fpath) else {
+                    failures.push(format!("notion_zip_import missing file '{fpath}'"));
+                    continue;
+                };
+                if let Some(arr) = needles.as_array() {
+                    for n in arr.iter().filter_map(serde_json::Value::as_str) {
+                        if !content.contains(n) {
+                            failures.push(format!(
+                                "notion_zip_import[{fpath}] missing '{n}' (got:\n{content})"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some(base_eval) = check.get("evaluate_generated_base") {
+            let base_path = base_eval
+                .get("base_path")
+                .and_then(serde_json::Value::as_str)
+                .ok_or("evaluate_generated_base missing base_path")?;
+            let exp_rows = base_eval
+                .get("expected_row_count")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0) as usize;
+            let imported_idx = index_vault(&out_strings);
+            let res = imported_idx.evaluate_base(base_path, None)?;
+            if res.rows.len() != exp_rows {
+                failures.push(format!(
+                    "notion_zip_import generated base '{base_path}' rows: got {}, expected {exp_rows}",
+                    res.rows.len()
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_crdt_merge_cases(
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("crdt_merge_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+
+    for check in checks {
+        *checks_run += 1;
+        let base = check
+            .get("base")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("crdt_merge_check missing base")?;
+        let replicas_arr = check
+            .get("replicas")
+            .and_then(serde_json::Value::as_array)
+            .ok_or("crdt_merge_check missing replicas")?;
+
+        let mut pairs: Vec<(&str, &str)> = Vec::new();
+        for item in replicas_arr {
+            let rid = item
+                .get("id")
+                .and_then(serde_json::Value::as_str)
+                .ok_or("replica missing id")?;
+            let content = item
+                .get("content")
+                .and_then(serde_json::Value::as_str)
+                .ok_or("replica missing content")?;
+            pairs.push((rid, content));
+        }
+
+        let report = crdt_merge_notes(base, &pairs)?;
+        if report.merged.contains("<<<<<<<") || report.merged.contains(">>>>>>>") {
+            failures.push("crdt_merge emitted conflict markers".into());
+        }
+
+        if check
+            .get("verify_sec_laws")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(true)
+        {
+            let rev_pairs: Vec<(&str, &str)> = pairs.iter().copied().rev().collect();
+            let rev_report = crdt_merge_notes(base, &rev_pairs)?;
+            if report.merged != rev_report.merged || report.state != rev_report.state {
+                failures.push("crdt_merge violated commutativity law".into());
+            }
+            let idem = report.state.merge(&report.state);
+            if idem != report.state {
+                failures.push("crdt_merge violated idempotence law".into());
+            }
+            if pairs.len() >= 3 {
+                let base_doc = CrdtNoteDoc::from_markdown("base", base);
+                let mut docs: Vec<CrdtNoteDoc> = Vec::new();
+                for &(rid, content) in &pairs {
+                    let mut d = base_doc.fork(rid);
+                    d.apply_local_markdown(content);
+                    docs.push(d);
+                }
+                if let (Some(a), Some(b), Some(c)) = (docs.first(), docs.get(1), docs.get(2)) {
+                    let left = a.merge(b).merge(c);
+                    let right = a.merge(&b.merge(c));
+                    if left != right || left.to_markdown() != right.to_markdown() {
+                        failures.push("crdt_merge violated associativity law".into());
+                    }
+                }
+            }
+        }
+
+        if let Some(arr) = check
+            .get("expected_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            for needle in arr.iter().filter_map(serde_json::Value::as_str) {
+                if !report.merged.contains(needle) {
+                    failures.push(format!(
+                        "crdt_merge missing '{needle}' (got:\n{})",
+                        report.merged
+                    ));
+                }
+            }
+        }
+        if let Some(arr) = check
+            .get("expected_not_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            for needle in arr.iter().filter_map(serde_json::Value::as_str) {
+                if report.merged.contains(needle) {
+                    failures.push(format!("crdt_merge unexpectedly contained '{needle}'"));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_pass8_e2e_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(e2e) = fixture.get("pass8_e2e_check") else {
+        return Ok(());
+    };
+    *checks_run += 1;
+    let mode = e2e
+        .get("mode")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("workflow");
+
+    if mode == "workflow" {
+        let mut logseq_in = BTreeMap::new();
+        logseq_in.insert(
+            "pages/Design.md".to_string(),
+            "status:: active\ntags:: architecture, rust\n- TODO Ship OFM renderer\n  id:: blk-ship-1\n- Core spec\n".to_string(),
+        );
+        logseq_in.insert(
+            "journals/2026_12_10.md".to_string(),
+            "- Reviewed ((blk-ship-1)) and {{embed [[Design]]}}\n".to_string(),
+        );
+        let (mut vault_files, ls_rep) =
+            import_logseq_in_memory(&logseq_in, &LogseqImportOptions::default())?;
+        if ls_rep.block_refs_resolved != 1 || ls_rep.journals_converted != 1 {
+            failures.push("pass8_e2e logseq import counts mismatch".into());
+        }
+
+        let mut notion_entries = BTreeMap::new();
+        notion_entries.insert(
+            "Roadmap 9f1c2e3a4b5c6d7e8f9a0b1c2d3e4f5a.csv".to_string(),
+            b"Name,Status,Priority\nLaunch Engine,active,1\nWrite Docs,draft,2\n".to_vec(),
+        );
+        notion_entries.insert(
+            "Overview a1b2c3d4e5f60718293a4b5c6d7e8f90.md".to_string(),
+            b"# Overview\nSee [Launch](Roadmap%209f1c2e3a4b5c6d7e8f9a0b1c2d3e4f5a/Launch%20Engine.md)\n%%TOP_SECRET_INTERNAL%%\n".to_vec(),
+        );
+        let notion_zip = create_zip_bytes(&notion_entries)?;
+        let (notion_out, n_rep) =
+            import_notion_zip_bytes(&notion_zip, &NotionImportOptions::default())?;
+        if n_rep.base_views_generated != 1 || n_rep.csv_rows_imported != 2 {
+            failures.push("pass8_e2e notion import counts mismatch".into());
+        }
+        for (k, v) in notion_out {
+            if let Ok(s) = String::from_utf8(v) {
+                vault_files.insert(k, s);
+            }
+        }
+
+        let base_design = vault_files.get("Design.md").cloned().unwrap_or_default();
+        let rep_a = format!(
+            "{base_design}\n> [!tip]+ Replica A\n> Added math $E = mc^2$[^1]\n\n[^1]: Einstein\n"
+        );
+        let rep_b = base_design.replace("status: active", "status: shipped");
+        let crdt = crdt_merge_notes(&base_design, &[("alice", &rep_a), ("bob", &rep_b)])?;
+        vault_files.insert("Design.md".to_string(), crdt.merged);
+
+        let schema = parse_lint_schema(
+            "max_broken_links: 5\ncheck_footnotes: true\nrules:\n  - name: roadmap\n    folder: Roadmap\n    required: [title, status, priority]\n    properties:\n      priority:\n        type: number\n        min: 1\n        max: 5\n",
+        )?;
+        let lint_rep = lint_vault(&vault_files, &schema)?;
+        if !lint_rep.passed {
+            failures.push(format!(
+                "pass8_e2e lint unexpectedly failed: {:?}",
+                lint_rep.violations
+            ));
+        }
+
+        let idx = index_vault(&vault_files);
+        let base_res = idx.evaluate_base("Roadmap.base", None)?;
+        if base_res.rows.len() != 2 {
+            failures.push(format!(
+                "pass8_e2e Roadmap.base rows: got {}, expected 2",
+                base_res.rows.len()
+            ));
+        }
+        let (site, _) = publish_vault_in_memory(&vault_files, &PublishConfig::default());
+        if let Some(ov_html) = site.get("Overview.html") {
+            if ov_html.contains("TOP_SECRET_INTERNAL") {
+                failures.push("pass8_e2e Overview.html leaked hidden %%comment%%".into());
+            }
+        }
+        if let Some(sidx) = site.get("search-index.json") {
+            if sidx.contains("TOP_SECRET_INTERNAL") {
+                failures.push("pass8_e2e search-index.json leaked hidden %%comment%%".into());
+            }
+        }
+        if let Some(des_html) = site.get("Design.html") {
+            if !des_html.contains("footnote-backref") || !des_html.contains("callout-tip") {
+                failures
+                    .push("pass8_e2e Design.html missing bidirectional footnote or callout".into());
+            }
+        }
+    } else if mode == "lint_scale_gate" {
+        let idx = index_vault(files);
+        let schema = parse_lint_schema(
+            "max_broken_links: 0\ncheck_footnotes: true\nallowed_tags: [vault, topic, domain]\nrules:\n  - name: synthetic_notes\n    required: [status, priority, created]\n    properties:\n      created:\n        type: date\n        pattern: \"^2026-01-\\\\d{2}$\"\n      status:\n        type: enum\n        enum_values: [active, review, archived]\n      priority:\n        type: number\n        min: 1\n        max: 5\n",
+        )?;
+        let lint_rep = lint_index(&idx, &schema)?;
+        if !lint_rep.passed {
+            failures.push(format!(
+                "pass8_lint_scale_gate failed with {} error(s): {:?}",
+                lint_rep.error_count,
+                lint_rep.violations.first()
+            ));
+        }
+        let max_ms = e2e
+            .get("max_lint_ms")
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(10.0);
+        let eff_limit = if cfg!(debug_assertions) {
+            max_ms * 15.0
+        } else {
+            max_ms
+        };
+        if lint_rep.elapsed_ms > eff_limit {
+            failures.push(format!(
+                "pass8_lint_scale_gate elapsed {:.2}ms exceeded {:.2}ms gate",
+                lint_rep.elapsed_ms, eff_limit
+            ));
+        }
+    }
+
     Ok(())
 }
 

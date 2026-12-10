@@ -1,10 +1,36 @@
 use crate::bases::render_base_view_to_html;
 use crate::dataview::DataviewResult;
 use crate::graph::LinkResolver;
-use crate::parser::{heading_slug, Note, TaskStatus};
+use crate::parser::{
+    heading_slug, infer_table_sort_types, parse_table_separator_alignments,
+    strip_obsidian_comments, Note, TableAlign, TaskStatus,
+};
 use crate::yaml::parse_frontmatter;
 use crate::VaultIndex;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Default)]
+struct FootnoteRenderState {
+    ref_counts: BTreeMap<String, usize>,
+    inline_footnotes: Vec<(String, String)>,
+}
+
+fn footnote_id_slug(id: &str) -> String {
+    let mut out = String::with_capacity(id.len());
+    for ch in id.chars() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_') {
+            out.push(ch);
+        } else {
+            out.push('-');
+        }
+    }
+    let trimmed = out.trim_matches('-').to_string();
+    if trimmed.is_empty() {
+        "fn".to_string()
+    } else {
+        trimmed
+    }
+}
 
 /// Options controlling Obsidian Flavored Markdown to HTML rendering.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +53,8 @@ pub struct RenderOptions {
     pub asset_link_prefix: String,
     /// Maximum recursive transclusion depth for `![[Note]]` embeds.
     pub max_embed_depth: usize,
+    /// Emit `data-sortable="true"` and per-column `data-sort-type` metadata on rendered GFM tables.
+    pub include_table_sort_meta: bool,
 }
 
 impl Default for RenderOptions {
@@ -41,6 +69,7 @@ impl Default for RenderOptions {
             tag_link_suffix: String::new(),
             asset_link_prefix: "/raw/".to_string(),
             max_embed_depth: 4,
+            include_table_sort_meta: false,
         }
     }
 }
@@ -236,10 +265,12 @@ fn render_note_inner(
         out.push_str("</div>\n");
     }
 
-    let lines: Vec<&str> = note.content.lines().collect();
+    let stripped_content = strip_obsidian_comments(&note.content);
+    let lines: Vec<&str> = stripped_content.lines().collect();
     let (_, body_start) = parse_frontmatter(&lines);
     let body_lines = lines.get(body_start..).unwrap_or(&[]);
 
+    let mut fn_state = FootnoteRenderState::default();
     render_blocks(
         body_lines,
         note,
@@ -248,16 +279,71 @@ fn render_note_inner(
         opts,
         depth,
         embed_stack,
+        &mut fn_state,
         &mut out,
     );
 
-    if !note.footnote_defs.is_empty() {
+    if !note.footnote_defs.is_empty() || !fn_state.inline_footnotes.is_empty() {
         out.push_str("<section class=\"footnotes\"><hr><ol>");
+        let mut seen_defs: BTreeSet<String> = BTreeSet::new();
         for fdef in &note.footnote_defs {
+            if !seen_defs.insert(fdef.id.clone()) {
+                continue;
+            }
+            let slug = footnote_id_slug(&fdef.id);
+            let ref_count = fn_state.ref_counts.get(&fdef.id).copied().unwrap_or(0);
+            let unused_attr = if ref_count == 0 {
+                " data-unused=\"true\""
+            } else {
+                ""
+            };
+            let mut dummy_fn = FootnoteRenderState::default();
+            let rendered_def = render_inline(
+                &fdef.text,
+                note,
+                vault,
+                resolver,
+                opts,
+                depth,
+                embed_stack,
+                &mut dummy_fn,
+            );
             out.push_str(&format!(
-                "<li id=\"fn-{}\">{}</li>",
-                escape_html(&fdef.id),
-                render_inline(&fdef.text, note, vault, resolver, opts, depth, embed_stack)
+                "<li id=\"fn-{}\"{unused_attr}>{rendered_def}",
+                escape_html(&slug),
+            ));
+            if ref_count > 0 {
+                for r_idx in 1..=ref_count {
+                    let href = if r_idx == 1 {
+                        format!("#fnref-{slug}")
+                    } else {
+                        format!("#fnref-{slug}-{r_idx}")
+                    };
+                    out.push_str(&format!(
+                        " <a class=\"footnote-backref\" href=\"{}\" aria-label=\"Back to reference {}\">↩</a>",
+                        escape_html(&href),
+                        escape_html(&fdef.id)
+                    ));
+                }
+            }
+            out.push_str("</li>");
+        }
+        for (inline_id, raw_text) in &fn_state.inline_footnotes {
+            let mut dummy_fn = FootnoteRenderState::default();
+            let rendered_inline = render_inline(
+                raw_text,
+                note,
+                vault,
+                resolver,
+                opts,
+                depth,
+                embed_stack,
+                &mut dummy_fn,
+            );
+            out.push_str(&format!(
+                "<li id=\"fn-{}\">{rendered_inline} <a class=\"footnote-backref\" href=\"#fnref-{}\" aria-label=\"Back to inline footnote\">↩</a></li>",
+                escape_html(inline_id),
+                escape_html(inline_id),
             ));
         }
         out.push_str("</ol></section>\n");
@@ -275,6 +361,7 @@ fn render_blocks(
     opts: &RenderOptions,
     depth: usize,
     embed_stack: &mut Vec<(String, Option<String>)>,
+    fn_state: &mut FootnoteRenderState,
     out: &mut String,
 ) {
     let n = lines.len();
@@ -359,6 +446,13 @@ fn render_blocks(
                 }
             }
 
+            if lang.eq_ignore_ascii_case("mermaid") {
+                out.push_str("<div class=\"mermaid-diagram\" data-diagram=\"mermaid\"><pre class=\"mermaid\">");
+                out.push_str(&escape_html(&code_body));
+                out.push_str("</pre></div>\n");
+                continue;
+            }
+
             if lang.is_empty() {
                 out.push_str("<pre><code>");
             } else {
@@ -411,7 +505,16 @@ fn render_blocks(
             out.push_str(&format!(
                 "<h{level} id=\"{}\">{}",
                 escape_html(&slug),
-                render_inline(clean.0, note, vault, resolver, opts, depth, embed_stack)
+                render_inline(
+                    clean.0,
+                    note,
+                    vault,
+                    resolver,
+                    opts,
+                    depth,
+                    embed_stack,
+                    fn_state,
+                )
             ));
             if let Some(bid) = clean.1 {
                 out.push_str(&format!(
@@ -432,7 +535,7 @@ fn render_blocks(
             continue;
         }
 
-        // Callouts & Blockquotes (`> ...`)
+        // Callouts & Blockquotes (`> ...`, supporting nested `> > [!note]` and consecutive sibling callouts)
         if trimmed.starts_with('>') {
             let mut quote_lines: Vec<&str> = Vec::new();
             while i < n {
@@ -440,6 +543,16 @@ fn render_blocks(
                 let ct = cur.trim_start();
                 if let Some(rest) = ct.strip_prefix('>') {
                     let body_line = rest.strip_prefix(' ').unwrap_or(rest);
+                    // Start a new block if a consecutive top-level sibling callout header appears
+                    if !quote_lines.is_empty()
+                        && quote_lines
+                            .first()
+                            .is_some_and(|first| parse_callout_header(first).is_some())
+                        && !body_line.trim_start().starts_with('>')
+                        && parse_callout_header(body_line).is_some()
+                    {
+                        break;
+                    }
                     quote_lines.push(body_line);
                     i += 1;
                 } else {
@@ -459,12 +572,22 @@ fn render_blocks(
                         opts,
                         depth,
                         embed_stack,
+                        fn_state,
                         &mut inner_html,
                     );
                     let title_html = if title.is_empty() {
                         capitalize(&ctype)
                     } else {
-                        render_inline(title, note, vault, resolver, opts, depth, embed_stack)
+                        render_inline(
+                            title,
+                            note,
+                            vault,
+                            resolver,
+                            opts,
+                            depth,
+                            embed_stack,
+                            fn_state,
+                        )
                     };
                     let ctype_esc = escape_html(&ctype);
                     match fold {
@@ -497,59 +620,98 @@ fn render_blocks(
                 opts,
                 depth,
                 embed_stack,
+                fn_state,
                 out,
             );
             out.push_str("</blockquote>\n");
             continue;
         }
 
-        // GFM Tables (`| a | b |` followed by `| --- | --- |`)
-        if trimmed.contains('|')
-            && i + 1 < n
-            && is_table_separator(lines.get(i + 1).copied().unwrap_or(""))
-        {
-            let headers = split_table_cells(trimmed);
-            i += 2; // skip header and separator
-            out.push_str("<table><thead><tr>");
-            for h in &headers {
-                out.push_str("<th>");
-                out.push_str(&render_inline(
-                    h,
-                    note,
-                    vault,
-                    resolver,
-                    opts,
-                    depth,
-                    embed_stack,
-                ));
-                out.push_str("</th>");
-            }
-            out.push_str("</tr></thead><tbody>");
-            while i < n {
-                let row_line = lines.get(i).copied().unwrap_or("").trim();
-                if row_line.is_empty() || !row_line.contains('|') {
-                    break;
+        // GFM Tables (`| a | b |` followed by `| :--- | :---: | ---: |`)
+        if trimmed.contains('|') && i + 1 < n {
+            if let Some(mut alignments) =
+                parse_table_separator_alignments(lines.get(i + 1).copied().unwrap_or(""))
+            {
+                let headers = split_table_cells(trimmed);
+                let col_count = headers.len();
+                alignments.resize(col_count, TableAlign::None);
+                i += 2; // skip header and separator
+
+                let mut body_rows: Vec<Vec<String>> = Vec::new();
+                while i < n {
+                    let row_line = lines.get(i).copied().unwrap_or("").trim();
+                    if row_line.is_empty() || !row_line.contains('|') {
+                        break;
+                    }
+                    let mut cells = split_table_cells(row_line);
+                    cells.resize(col_count, String::new());
+                    body_rows.push(cells);
+                    i += 1;
                 }
-                let cells = split_table_cells(row_line);
-                out.push_str("<tr>");
-                for cell in &cells {
-                    out.push_str("<td>");
+
+                let sort_types = if opts.include_table_sort_meta {
+                    infer_table_sort_types(col_count, &body_rows)
+                } else {
+                    Vec::new()
+                };
+
+                if opts.include_table_sort_meta {
+                    out.push_str("<table class=\"gfm-table\" data-sortable=\"true\"><thead><tr>");
+                } else {
+                    out.push_str("<table><thead><tr>");
+                }
+                for (col_idx, h) in headers.iter().enumerate() {
+                    let align_attr = table_align_attr(
+                        alignments.get(col_idx).copied().unwrap_or(TableAlign::None),
+                    );
+                    if opts.include_table_sort_meta {
+                        let st = sort_types
+                            .get(col_idx)
+                            .map(|s| s.as_str())
+                            .unwrap_or("string");
+                        out.push_str(&format!(
+                            "<th{align_attr} data-col-index=\"{col_idx}\" data-sort-type=\"{st}\">"
+                        ));
+                    } else {
+                        out.push_str(&format!("<th{align_attr}>"));
+                    }
                     out.push_str(&render_inline(
-                        cell,
+                        h,
                         note,
                         vault,
                         resolver,
                         opts,
                         depth,
                         embed_stack,
+                        fn_state,
                     ));
-                    out.push_str("</td>");
+                    out.push_str("</th>");
                 }
-                out.push_str("</tr>");
-                i += 1;
+                out.push_str("</tr></thead><tbody>");
+                for cells in &body_rows {
+                    out.push_str("<tr>");
+                    for (col_idx, cell) in cells.iter().enumerate() {
+                        let align_attr = table_align_attr(
+                            alignments.get(col_idx).copied().unwrap_or(TableAlign::None),
+                        );
+                        out.push_str(&format!("<td{align_attr}>"));
+                        out.push_str(&render_inline(
+                            cell,
+                            note,
+                            vault,
+                            resolver,
+                            opts,
+                            depth,
+                            embed_stack,
+                            fn_state,
+                        ));
+                        out.push_str("</td>");
+                    }
+                    out.push_str("</tr>");
+                }
+                out.push_str("</tbody></table>\n");
+                continue;
             }
-            out.push_str("</tbody></table>\n");
-            continue;
         }
 
         // Unordered / Task lists (`- `, `* `, `+ `)
@@ -575,6 +737,7 @@ fn render_blocks(
                                 opts,
                                 depth,
                                 embed_stack,
+                                fn_state,
                             )
                         ));
                         if let Some(b) = bid {
@@ -595,6 +758,7 @@ fn render_blocks(
                             opts,
                             depth,
                             embed_stack,
+                            fn_state,
                         ));
                         items_html.push_str("</li>");
                     }
@@ -628,6 +792,7 @@ fn render_blocks(
                         opts,
                         depth,
                         embed_stack,
+                        fn_state,
                     ));
                     out.push_str("</li>");
                     i += 1;
@@ -683,6 +848,7 @@ fn render_blocks(
             opts,
             depth,
             embed_stack,
+            fn_state,
         ));
         if let Some(b) = bid {
             out.push_str(&format!(
@@ -695,6 +861,15 @@ fn render_blocks(
     }
 }
 
+fn table_align_attr(align: TableAlign) -> &'static str {
+    match align {
+        TableAlign::None => "",
+        TableAlign::Left => " style=\"text-align:left\"",
+        TableAlign::Center => " style=\"text-align:center\"",
+        TableAlign::Right => " style=\"text-align:right\"",
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_inline(
     text: &str,
@@ -704,6 +879,7 @@ fn render_inline(
     opts: &RenderOptions,
     depth: usize,
     embed_stack: &mut Vec<(String, Option<String>)>,
+    fn_state: &mut FootnoteRenderState,
 ) -> String {
     let bytes = text.as_bytes();
     let len = bytes.len();
@@ -711,6 +887,13 @@ fn render_inline(
     let mut i = 0usize;
 
     while i < len {
+        // 0. Escaped dollar sign `\$` -> literal `$` (never starts math)
+        if bytes.get(i) == Some(&b'\\') && bytes.get(i + 1) == Some(&b'$') {
+            out.push('$');
+            i += 2;
+            continue;
+        }
+
         // 1. Inline code `` `...` ``
         if bytes.get(i) == Some(&b'`') {
             let mut ticks = 0usize;
@@ -749,7 +932,23 @@ fn render_inline(
             continue;
         }
 
-        // 2. Inline math `$...$` (not `$$`)
+        // 2a. Inline display math `$$...$$`
+        if bytes.get(i) == Some(&b'$') && bytes.get(i + 1) == Some(&b'$') {
+            if let Some(rel_end) = text.get(i + 2..).and_then(|s| s.find("$$")) {
+                let math_expr = text.get(i + 2..i + 2 + rel_end).unwrap_or("").trim();
+                if !math_expr.is_empty() {
+                    out.push_str(&format!(
+                        "<span class=\"math-block\" data-math=\"{}\">$${}$$</span>",
+                        escape_html(math_expr),
+                        escape_html(math_expr)
+                    ));
+                    i = i + 2 + rel_end + 2;
+                    continue;
+                }
+            }
+        }
+
+        // 2b. Inline math `$...$` (not `$$`)
         if bytes.get(i) == Some(&b'$') && bytes.get(i + 1) != Some(&b'$') {
             if let Some(end_rel) = find_closing_inline_math(text.get(i + 1..).unwrap_or("")) {
                 let math_expr = text.get(i + 1..i + 1 + end_rel).unwrap_or("");
@@ -794,19 +993,44 @@ fn render_inline(
             }
         }
 
-        // 5. Footnote ref `[^id]`
+        // 5a. Footnote ref `[^id]` with deterministic bi-directional anchor `fnref-*` -> `#fn-*`
         if bytes.get(i) == Some(&b'[') && bytes.get(i + 1) == Some(&b'^') {
             if let Some(rel_end) = text.get(i + 2..).and_then(|s| s.find(']')) {
                 let id = text.get(i + 2..i + 2 + rel_end).unwrap_or("");
                 if !id.is_empty() && !id.contains(char::is_whitespace) {
+                    let slug = footnote_id_slug(id);
+                    let cnt = fn_state.ref_counts.entry(id.to_string()).or_insert(0);
+                    *cnt += 1;
+                    let ref_id = if *cnt == 1 {
+                        format!("fnref-{slug}")
+                    } else {
+                        format!("fnref-{slug}-{}", *cnt)
+                    };
                     out.push_str(&format!(
-                        "<sup class=\"footnote-ref\"><a href=\"#fn-{}\">[{}]</a></sup>",
-                        escape_html(id),
+                        "<sup class=\"footnote-ref\" id=\"{}\"><a href=\"#fn-{}\">[{}]</a></sup>",
+                        escape_html(&ref_id),
+                        escape_html(&slug),
                         escape_html(id)
                     ));
                     i = i + 2 + rel_end + 1;
                     continue;
                 }
+            }
+        }
+
+        // 5b. Inline footnote `^[note text]`
+        if bytes.get(i) == Some(&b'^') && bytes.get(i + 1) == Some(&b'[') {
+            if let Some((body, end_idx)) = parse_inline_footnote_span(text, i) {
+                let idx_num = fn_state.inline_footnotes.len() + 1;
+                let inline_id = format!("inline-{idx_num}");
+                fn_state
+                    .inline_footnotes
+                    .push((inline_id.clone(), body.to_string()));
+                out.push_str(&format!(
+                    "<sup class=\"footnote-ref\" id=\"fnref-{inline_id}\"><a href=\"#fn-{inline_id}\">[{idx_num}]</a></sup>"
+                ));
+                i = end_idx;
+                continue;
             }
         }
 
@@ -849,6 +1073,7 @@ fn render_inline(
                         opts,
                         depth,
                         embed_stack,
+                        fn_state,
                     ));
                     out.push_str("</strong>");
                     i = i + 2 + rel_end + 2;
@@ -871,6 +1096,7 @@ fn render_inline(
                         opts,
                         depth,
                         embed_stack,
+                        fn_state,
                     ));
                     out.push_str("</mark>");
                     i = i + 2 + rel_end + 2;
@@ -893,6 +1119,7 @@ fn render_inline(
                         opts,
                         depth,
                         embed_stack,
+                        fn_state,
                     ));
                     out.push_str("</del>");
                     i = i + 2 + rel_end + 2;
@@ -915,6 +1142,7 @@ fn render_inline(
                         opts,
                         depth,
                         embed_stack,
+                        fn_state,
                     ));
                     out.push_str("</em>");
                     i = i + 1 + rel_end + 1;
@@ -1193,11 +1421,13 @@ fn render_embed_html(
                         String::new(),
                     )),
                     EmbedAnchor::Heading(h) => {
-                        let lines: Vec<&str> = target_note.content.lines().collect();
+                        let stripped = strip_obsidian_comments(&target_note.content);
+                        let lines: Vec<&str> = stripped.lines().collect();
                         let (_, body_start) = parse_frontmatter(&lines);
                         let body_lines = lines.get(body_start..).unwrap_or(&[]);
                         extract_heading_section_lines(body_lines, h).map(|slice| {
                             let mut html = String::new();
+                            let mut child_fn = FootnoteRenderState::default();
                             render_blocks(
                                 slice,
                                 target_note,
@@ -1206,6 +1436,7 @@ fn render_embed_html(
                                 &child_opts,
                                 depth + 1,
                                 embed_stack,
+                                &mut child_fn,
                                 &mut html,
                             );
                             let slug = heading_slug(h);
@@ -1218,11 +1449,13 @@ fn render_embed_html(
                         })
                     }
                     EmbedAnchor::Block(bid) => {
-                        let lines: Vec<&str> = target_note.content.lines().collect();
+                        let stripped = strip_obsidian_comments(&target_note.content);
+                        let lines: Vec<&str> = stripped.lines().collect();
                         let (_, body_start) = parse_frontmatter(&lines);
                         let body_lines = lines.get(body_start..).unwrap_or(&[]);
                         extract_block_lines(body_lines, bid).map(|slice| {
                             let mut html = String::new();
+                            let mut child_fn = FootnoteRenderState::default();
                             render_blocks(
                                 slice,
                                 target_note,
@@ -1231,6 +1464,7 @@ fn render_embed_html(
                                 &child_opts,
                                 depth + 1,
                                 embed_stack,
+                                &mut child_fn,
                                 &mut html,
                             );
                             (
@@ -1602,7 +1836,7 @@ fn split_alias(inner: &str) -> (&str, Option<&str>) {
 
 fn find_closing_inline_math(rest: &str) -> Option<usize> {
     let bytes = rest.as_bytes();
-    if bytes.is_empty() || bytes.first() == Some(&b' ') {
+    if bytes.is_empty() || matches!(bytes.first(), Some(&b' ') | Some(&b'\t')) {
         return None;
     }
     let mut i = 0usize;
@@ -1612,12 +1846,45 @@ fn find_closing_inline_math(rest: &str) -> Option<usize> {
             continue;
         }
         if bytes.get(i) == Some(&b'$') {
-            if i > 0 && bytes.get(i - 1) != Some(&b' ') {
+            let prev_ok = i > 0 && !matches!(bytes.get(i - 1), Some(&b' ') | Some(&b'\t'));
+            let next_not_digit = !bytes.get(i + 1).is_some_and(u8::is_ascii_digit);
+            if prev_ok && next_not_digit {
                 return Some(i);
             }
             return None;
         }
         i += 1;
+    }
+    None
+}
+
+fn parse_inline_footnote_span(text: &str, start: usize) -> Option<(&str, usize)> {
+    let bytes = text.as_bytes();
+    if bytes.get(start) != Some(&b'^') || bytes.get(start + 1) != Some(&b'[') {
+        return None;
+    }
+    let mut j = start + 2;
+    let mut depth = 1usize;
+    while j < bytes.len() {
+        match bytes.get(j) {
+            Some(&b'\\') => {
+                j += 2;
+                continue;
+            }
+            Some(&b'[') => depth += 1,
+            Some(&b']') => {
+                depth -= 1;
+                if depth == 0 {
+                    let body = text.get(start + 2..j)?.trim();
+                    if body.is_empty() {
+                        return None;
+                    }
+                    return Some((body, j + 1));
+                }
+            }
+            _ => {}
+        }
+        j += 1;
     }
     None
 }
@@ -2056,14 +2323,26 @@ fn parse_callout_header(line: &str) -> Option<(String, Option<char>, &str)> {
     let rest = trimmed.strip_prefix("[!")?;
     let end_bracket = rest.find(']')?;
     let ctype = rest.get(..end_bracket)?.trim().to_lowercase();
-    if ctype.is_empty() {
+    if ctype.is_empty()
+        || !ctype
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
         return None;
     }
     let after = rest.get(end_bracket + 1..)?;
     let (fold, title) = if let Some(r) = after.strip_prefix('-') {
-        (Some('-'), r.trim())
+        if r.is_empty() || r.starts_with(char::is_whitespace) {
+            (Some('-'), r.trim())
+        } else {
+            (None, after.trim())
+        }
     } else if let Some(r) = after.strip_prefix('+') {
-        (Some('+'), r.trim())
+        if r.is_empty() || r.starts_with(char::is_whitespace) {
+            (Some('+'), r.trim())
+        } else {
+            (None, after.trim())
+        }
     } else {
         (None, after.trim())
     };

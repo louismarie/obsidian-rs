@@ -1,0 +1,31 @@
+{
+  "files": {
+    "RichCallout.md": "> [!custom-check]+ Verification Matrix\n> - [x] Zero unsafe\n> - [ ] 150+ fixtures\n>\n> | Check | Status |\n> | :--- | ---: |\n> | Clippy | 100 |\n>\n> ```rust\n> assert!(true);\n> ```\n"
+  },
+  "expected_notes": 1,
+  "ofm_ast_checks": [
+    {
+      "path": "RichCallout.md",
+      "expected_flat_callouts": [
+        {
+          "type": "custom-check",
+          "depth": 1,
+          "title": "Verification Matrix",
+          "children_count": 0
+        }
+      ]
+    }
+  ],
+  "render_checks": [
+    {
+      "path": "RichCallout.md",
+      "expected_html_contains": [
+        "<details class=\"callout callout-custom-check\" data-callout=\"custom-check\" open>",
+        "<ul class=\"task-list\">",
+        "<th style=\"text-align:left\">Check</th>",
+        "<th style=\"text-align:right\">Status</th>",
+        "<pre><code class=\"language-rust\">assert!(true);</code></pre>"
+      ]
+    }
+  ]
+}

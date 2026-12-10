@@ -1,0 +1,10 @@
+{
+  "synthetic": {
+    "note_count": 1000
+  },
+  "expected_notes": 1000,
+  "pass8_e2e_check": {
+    "mode": "lint_scale_gate",
+    "max_lint_ms": 10.0
+  }
+}

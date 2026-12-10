@@ -1,0 +1,58 @@
+{
+  "files": {
+    "NestedCallouts.md": "> [!warning]+ Outer Collapsible\n> Outer summary text.\n> > [!note]- Nested Detail\n> > Nested paragraph.\n> > > [!tip] Deepest Tip\n> > > Deepest body.\n\n> [!info] Sibling One\n> First sibling.\n> [!success] Sibling Two\n> Second sibling.\n"
+  },
+  "expected_notes": 1,
+  "ofm_ast_checks": [
+    {
+      "path": "NestedCallouts.md",
+      "expected_flat_callouts": [
+        {
+          "type": "warning",
+          "depth": 1,
+          "title": "Outer Collapsible",
+          "children_count": 1
+        },
+        {
+          "type": "note",
+          "depth": 2,
+          "title": "Nested Detail",
+          "children_count": 1
+        },
+        {
+          "type": "tip",
+          "depth": 3,
+          "title": "Deepest Tip",
+          "children_count": 0
+        },
+        {
+          "type": "info",
+          "depth": 1,
+          "title": "Sibling One",
+          "children_count": 0
+        },
+        {
+          "type": "success",
+          "depth": 1,
+          "title": "Sibling Two",
+          "children_count": 0
+        }
+      ]
+    }
+  ],
+  "render_checks": [
+    {
+      "path": "NestedCallouts.md",
+      "expected_html_contains": [
+        "<details class=\"callout callout-warning\" data-callout=\"warning\" open>",
+        "<summary class=\"callout-title\">Outer Collapsible</summary>",
+        "<details class=\"callout callout-note\" data-callout=\"note\">",
+        "<summary class=\"callout-title\">Nested Detail</summary>",
+        "<div class=\"callout callout-tip\" data-callout=\"tip\">",
+        "Deepest body.",
+        "<div class=\"callout callout-info\" data-callout=\"info\">",
+        "<div class=\"callout callout-success\" data-callout=\"success\">"
+      ]
+    }
+  ]
+}

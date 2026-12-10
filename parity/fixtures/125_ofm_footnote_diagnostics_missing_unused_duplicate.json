@@ -1,0 +1,31 @@
+{
+  "files": {
+    "BrokenFootnotes.md": "Claim one[^ok] and missing[^ghost] and dup[^dup].\n\n[^ok]: Valid definition.\n[^orphan]: Never referenced anywhere.\n[^dup]: First definition.\n[^dup]: Second duplicate definition.\n"
+  },
+  "expected_notes": 1,
+  "ofm_ast_checks": [
+    {
+      "path": "BrokenFootnotes.md",
+      "expected_footnote_diagnostics": {
+        "missing": [
+          "ghost"
+        ],
+        "unused": [
+          "orphan"
+        ],
+        "duplicate": [
+          "dup"
+        ]
+      }
+    }
+  ],
+  "render_checks": [
+    {
+      "path": "BrokenFootnotes.md",
+      "expected_html_contains": [
+        "id=\"fn-orphan\" data-unused=\"true\"",
+        "id=\"fn-ok\""
+      ]
+    }
+  ]
+}

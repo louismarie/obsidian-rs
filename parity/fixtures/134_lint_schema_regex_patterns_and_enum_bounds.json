@@ -1,0 +1,59 @@
+{
+  "files": {
+    "RFC/001.md": "---\nrfc_id: BAD-99\nversion: 1.2\nstatus: maybe\nscore: 120\nsummary: Hi\nreviewers: []\n---\n"
+  },
+  "expected_notes": 1,
+  "lint_checks": [
+    {
+      "schema": {
+        "rules": [
+          {
+            "name": "rfc_rule",
+            "folder": "RFC",
+            "properties": {
+              "rfc_id": {
+                "type": "string",
+                "pattern": "^RFC-\\d{4}$"
+              },
+              "version": {
+                "type": "string",
+                "pattern": "^\\d+\\.\\d+\\.\\d+$"
+              },
+              "status": {
+                "type": "enum",
+                "enum_values": [
+                  "draft",
+                  "accepted",
+                  "rejected"
+                ]
+              },
+              "score": {
+                "type": "number",
+                "min": 0,
+                "max": 100
+              },
+              "summary": {
+                "type": "string",
+                "min_length": 10
+              },
+              "reviewers": {
+                "type": "list",
+                "min_length": 1
+              }
+            }
+          }
+        ]
+      },
+      "expected_passed": false,
+      "expected_error_count": 6,
+      "expected_violation_codes": [
+        "invalid_enum_value",
+        "invalid_property_type",
+        "length_out_of_bounds",
+        "length_out_of_bounds",
+        "number_out_of_bounds",
+        "pattern_mismatch"
+      ]
+    }
+  ]
+}

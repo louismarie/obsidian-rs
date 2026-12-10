@@ -1,0 +1,28 @@
+{
+  "files": {
+    "Placeholder.md": "# Placeholder\n"
+  },
+  "expected_notes": 1,
+  "crdt_merge_checks": [
+    {
+      "base": "# Notes\n```rust\nfn main() {}\n```\n",
+      "replicas": [
+        {
+          "id": "alice",
+          "content": "# Notes\n```rust\nfn main() {}\n```\n\n> [!note] Alice\n> Verified.\n"
+        },
+        {
+          "id": "bob",
+          "content": "# Notes\nSummary line.\n```rust\nfn main() {}\n```\n"
+        }
+      ],
+      "verify_sec_laws": true,
+      "expected_contains": [
+        "Summary line.",
+        "```rust",
+        "fn main() {}",
+        "> [!note] Alice"
+      ]
+    }
+  ]
+}

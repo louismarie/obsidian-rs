@@ -2319,7 +2319,11 @@ fn prepare_single_md(
             tags,
             links,
             tasks,
-            body: note.content,
+            body: if note.content.contains("%%") {
+                crate::parser::strip_obsidian_comments(&note.content)
+            } else {
+                note.content
+            },
         },
         fields,
         tasks: note.tasks,

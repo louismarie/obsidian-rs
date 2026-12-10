@@ -1,0 +1,9 @@
+{
+  "files": {
+    "Seed.md": "# Seed\n"
+  },
+  "expected_notes": 1,
+  "pass8_e2e_check": {
+    "mode": "workflow"
+  }
+}

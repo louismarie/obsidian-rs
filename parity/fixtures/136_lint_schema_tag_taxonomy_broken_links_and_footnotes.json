@@ -1,0 +1,27 @@
+{
+  "files": {
+    "Doc.md": "---\ntags: [allowed/sub, forbidden/tag]\n---\nLinks [[MissingA]] and [[MissingB]].\nFootnote[^missing-fn].\n\n[^unused-fn]: Unused text.\n"
+  },
+  "expected_notes": 1,
+  "lint_checks": [
+    {
+      "schema": {
+        "allowed_tags": [
+          "allowed"
+        ],
+        "allow_nested_tags": true,
+        "max_broken_links": 1,
+        "check_footnotes": true
+      },
+      "expected_passed": false,
+      "expected_error_count": 3,
+      "expected_warning_count": 1,
+      "expected_violation_codes": [
+        "broken_link_threshold_exceeded",
+        "disallowed_tag",
+        "missing_footnote_definition",
+        "unused_footnote_definition"
+      ]
+    }
+  ]
+}

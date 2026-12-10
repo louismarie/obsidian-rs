@@ -1,6 +1,7 @@
 use crate::error::VaultError;
-use crate::parser::Note;
+use crate::parser::{strip_obsidian_comments, Note};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,11 +63,16 @@ pub fn execute_search(
     let expr = parse_search_query(query)?;
     let mut hits = Vec::new();
     for note in notes.values() {
-        if eval_note(&expr, note) {
-            let matching_lines = collect_matching_lines(&expr, note);
+        let visible: Cow<'_, str> = if note.content.contains("%%") {
+            Cow::Owned(strip_obsidian_comments(&note.content))
+        } else {
+            Cow::Borrowed(note.content.as_str())
+        };
+        if eval_note(&expr, note, &visible) {
+            let matching_lines = collect_matching_lines(&expr, &visible);
             let snippet = matching_lines
                 .first()
-                .and_then(|&ln| note.content.lines().nth(ln.saturating_sub(1)))
+                .and_then(|&ln| visible.lines().nth(ln.saturating_sub(1)))
                 .map(|s| s.trim().to_string());
             hits.push(SearchHit {
                 path: note.path.clone(),
@@ -389,22 +395,24 @@ fn parse_line_terms(inner: &str) -> Result<Vec<LineTerm>, VaultError> {
     Ok(terms)
 }
 
-fn eval_note(expr: &SearchExpr, note: &Note) -> bool {
+fn eval_note(expr: &SearchExpr, note: &Note, visible_content: &str) -> bool {
     match expr {
         SearchExpr::All => true,
-        SearchExpr::And(parts) => parts.iter().all(|p| eval_note(p, note)),
-        SearchExpr::Or(parts) => parts.iter().any(|p| eval_note(p, note)),
-        SearchExpr::Not(inner) => !eval_note(inner, note),
+        SearchExpr::And(parts) => parts.iter().all(|p| eval_note(p, note, visible_content)),
+        SearchExpr::Or(parts) => parts.iter().any(|p| eval_note(p, note, visible_content)),
+        SearchExpr::Not(inner) => !eval_note(inner, note, visible_content),
         SearchExpr::Tag(tag) => note.has_tag(tag),
         SearchExpr::Path(needle) => note.path.to_lowercase().contains(needle),
         SearchExpr::File(needle) => note.name.to_lowercase().contains(needle),
-        SearchExpr::Line(terms) => note.content.lines().any(|line| line_matches(line, terms)),
+        SearchExpr::Line(terms) => visible_content
+            .lines()
+            .any(|line| line_matches(line, terms)),
         SearchExpr::Phrase(phrase) => {
-            note.content.to_lowercase().contains(phrase)
+            visible_content.to_lowercase().contains(phrase)
                 || note.name.to_lowercase().contains(phrase)
         }
         SearchExpr::Term(word) => {
-            note.content.to_lowercase().contains(word) || note.path.to_lowercase().contains(word)
+            visible_content.to_lowercase().contains(word) || note.path.to_lowercase().contains(word)
         }
     }
 }
@@ -420,9 +428,9 @@ fn line_matches(line: &str, terms: &[LineTerm]) -> bool {
     })
 }
 
-fn collect_matching_lines(expr: &SearchExpr, note: &Note) -> Vec<usize> {
+fn collect_matching_lines(expr: &SearchExpr, visible_content: &str) -> Vec<usize> {
     let mut lines = Vec::new();
-    for (idx, line) in note.content.lines().enumerate() {
+    for (idx, line) in visible_content.lines().enumerate() {
         if expr_matches_line(expr, line) {
             lines.push(idx + 1);
             if lines.len() >= 10 {

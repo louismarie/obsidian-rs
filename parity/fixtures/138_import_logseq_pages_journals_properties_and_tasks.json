@@ -1,0 +1,42 @@
+{
+  "files": {
+    "Placeholder.md": "# Placeholder\n"
+  },
+  "expected_notes": 1,
+  "logseq_import_checks": [
+    {
+      "input_files": {
+        "pages/Engine.md": "tags:: #rust, [[systems]]\nalias:: Core Engine, EngineV2\npriority:: 1\n- TODO Implement parser\n  DEADLINE: <2026-12-20 Sun>\n  :LOGBOOK:\n  CLOCK: [2026-12-10 Thu 09:00:00]\n  :END:\n- DOING Benchmark FTS5\n  SCHEDULED: <2026-12-11 Fri>\n- DONE Ship v1\n- CANCELLED Legacy sync\n  collapsed:: true\n",
+        "journals/2026_12_10.md": "- Worked on [[Engine]] and reviewed [[2026_12_09]]\n"
+      },
+      "expected_files": [
+        "Daily/2026-12-10.md",
+        "Engine.md"
+      ],
+      "expected_journals_converted": 1,
+      "expected_tasks_converted": 4,
+      "expected_file_contains": {
+        "Engine.md": [
+          "priority: 1",
+          "source: logseq",
+          "- [ ] Implement parser 📅 2026-12-20",
+          "- [/] Benchmark FTS5 ⏳ 2026-12-11",
+          "- [x] Ship v1",
+          "- [-] Legacy sync"
+        ],
+        "Daily/2026-12-10.md": [
+          "date: 2026-12-10",
+          "[[Engine]]",
+          "[[2026-12-09]]"
+        ]
+      },
+      "expected_file_not_contains": {
+        "Engine.md": [
+          ":LOGBOOK:",
+          "CLOCK:",
+          "collapsed::"
+        ]
+      }
+    }
+  ]
+}

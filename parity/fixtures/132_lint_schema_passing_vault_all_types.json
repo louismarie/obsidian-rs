@@ -1,0 +1,75 @@
+{
+  "files": {
+    "Projects/Core.md": "---\nid: ENG-1042\ntitle: Core Engine\npriority: 2\nactive: true\ndue: 2026-12-31\nstatus: in_progress\nowners: [Alice, Bob]\ntags: [project/rust, team/core]\n---\nSee [[Projects/Spec]] and cite[^1].\n\n[^1]: Spec reference.\n",
+    "Projects/Spec.md": "---\nid: ENG-1043\ntitle: Engine Spec\npriority: 1\nactive: false\ndue: 2026-12-20\nstatus: planned\nowners: [Carol]\ntags: [project/spec]\n---\nSpecification body.\n"
+  },
+  "expected_notes": 2,
+  "lint_checks": [
+    {
+      "schema": {
+        "allowed_tags": [
+          "project",
+          "team"
+        ],
+        "allow_nested_tags": true,
+        "max_broken_links": 0,
+        "check_footnotes": true,
+        "rules": [
+          {
+            "name": "projects_schema",
+            "folder": "Projects",
+            "required": [
+              "id",
+              "title",
+              "priority",
+              "active",
+              "due",
+              "status",
+              "owners"
+            ],
+            "forbid_unknown_properties": true,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^ENG-\\d{4}$"
+              },
+              "title": {
+                "type": "string",
+                "min_length": 3,
+                "max_length": 80
+              },
+              "priority": {
+                "type": "number",
+                "min": 1,
+                "max": 5
+              },
+              "active": {
+                "type": "boolean"
+              },
+              "due": {
+                "type": "date"
+              },
+              "status": {
+                "type": "enum",
+                "enum_values": [
+                  "planned",
+                  "in_progress",
+                  "done"
+                ]
+              },
+              "owners": {
+                "type": "list",
+                "item_type": "string",
+                "min_length": 1
+              }
+            }
+          }
+        ]
+      },
+      "expected_passed": true,
+      "expected_error_count": 0,
+      "expected_warning_count": 0,
+      "check_markdown_report": true
+    }
+  ]
+}

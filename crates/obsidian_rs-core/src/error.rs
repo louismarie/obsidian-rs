@@ -81,4 +81,10 @@ pub enum VaultError {
 
     #[error("multi-vault federation error: {0}")]
     Federation(String),
+
+    #[error("vault schema lint error: {0}")]
+    Lint(String),
+
+    #[error("CRDT sync merge error: {0}")]
+    Crdt(String),
 }
