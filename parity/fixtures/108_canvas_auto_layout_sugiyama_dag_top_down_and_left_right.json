@@ -1,0 +1,28 @@
+{
+  "files": {
+    "Notes/Root.md": "# Root\n",
+    "Diagrams/Pipeline.canvas": "{\n  \"nodes\": [\n    { \"id\": \"n1\", \"type\": \"text\", \"x\": 0, \"y\": 0, \"width\": 220, \"height\": 100, \"text\": \"Ingest\" },\n    { \"id\": \"n2\", \"type\": \"text\", \"x\": 10, \"y\": 10, \"width\": 240, \"height\": 100, \"text\": \"Parse\" },\n    { \"id\": \"n3\", \"type\": \"text\", \"x\": 20, \"y\": 20, \"width\": 220, \"height\": 110, \"text\": \"Index\" },\n    { \"id\": \"n4\", \"type\": \"file\", \"x\": 15, \"y\": 15, \"width\": 260, \"height\": 120, \"file\": \"Notes/Root.md\" }\n  ],\n  \"edges\": [\n    { \"id\": \"e1\", \"fromNode\": \"n1\", \"toNode\": \"n2\", \"label\": \"lex\" },\n    { \"id\": \"e2\", \"fromNode\": \"n1\", \"toNode\": \"n3\", \"label\": \"scan\" },\n    { \"id\": \"e3\", \"fromNode\": \"n2\", \"toNode\": \"n4\" },\n    { \"id\": \"e4\", \"fromNode\": \"n3\", \"toNode\": \"n4\" }\n  ]\n}"
+  },
+  "expected_notes": 1,
+  "expected_canvases": 1,
+  "canvas_layout_checks": [
+    {
+      "path": "Diagrams/Pipeline.canvas",
+      "algorithm": "hierarchical",
+      "direction": "top-down",
+      "expected_min_overlap_before": 4,
+      "expected_edges_preserved": 4,
+      "verify_dag_edge_monotonicity": true,
+      "verify_determinism": true
+    },
+    {
+      "path": "Diagrams/Pipeline.canvas",
+      "algorithm": "hierarchical",
+      "direction": "left-right",
+      "expected_min_overlap_before": 4,
+      "expected_edges_preserved": 4,
+      "verify_dag_edge_monotonicity": true,
+      "verify_determinism": true
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "files": {
+    "CoreSearch.md": "---\naliases: [Hybrid Engine]\ntags: [search, systems]\n---\n# Core Search\nReciprocal Rank Fusion combines SQLite FTS5 BM25, TF-IDF cosine, and fuzzy title matching.\n",
+    "Architecture.canvas": "{\n  \"nodes\": [\n    { \"id\": \"n1\", \"type\": \"file\", \"x\": 0, \"y\": 0, \"width\": 240, \"height\": 120, \"file\": \"CoreSearch.md\" },\n    { \"id\": \"n2\", \"type\": \"text\", \"x\": 10, \"y\": 10, \"width\": 220, \"height\": 100, \"text\": \"RRF Layer\" }\n  ],\n  \"edges\": [\n    { \"id\": \"e1\", \"fromNode\": \"n1\", \"toNode\": \"n2\", \"label\": \"ranks\" }\n  ]\n}"
+  },
+  "expected_notes": 1,
+  "expected_canvases": 1,
+  "pass7_e2e_check": {
+    "mode": "workflow"
+  }
+}

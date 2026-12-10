@@ -1,0 +1,37 @@
+{
+  "files": {
+    "Home.md": "# Primary Vault Home\n"
+  },
+  "extra_vaults": {
+    "work": {
+      "Specs/Design.md": "# Design Doc\nMulti-vault routed note.\n"
+    },
+    "personal": {
+      "Journal/Note.md": "# Personal Note\nIsolated personal content.\n"
+    }
+  },
+  "expected_notes": 1,
+  "uri_router_checks": [
+    {
+      "uri": "obsidian://open?vault=work&file=Specs/Design.md",
+      "multi_vault": true,
+      "expected_action": "open",
+      "expected_vault": "work",
+      "expected_path": "Specs/Design.md",
+      "expected_content_contains": ["Multi-vault routed note."]
+    },
+    {
+      "uri": "obsidian://open?vault=personal&file=Journal/Note.md",
+      "multi_vault": true,
+      "expected_action": "open",
+      "expected_vault": "personal",
+      "expected_path": "Journal/Note.md",
+      "expected_content_contains": ["Isolated personal content."]
+    },
+    {
+      "uri": "obsidian://open?vault=unregistered&file=Home.md",
+      "multi_vault": true,
+      "expected_error_contains": "unknown or unregistered vault"
+    }
+  ]
+}

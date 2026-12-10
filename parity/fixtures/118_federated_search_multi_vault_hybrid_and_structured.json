@@ -1,0 +1,43 @@
+{
+  "files": {},
+  "federation_checks": {
+    "vaults": {
+      "work": {
+        "Architecture/SearchEngine.md": "---\ntags: [rust, search]\n---\n# Hybrid Search Engine\nReciprocal Rank Fusion over BM25 and TF-IDF cosine.\n",
+        "Projects/Deploy.md": "---\ntags: [ops]\n---\nKubernetes deployment checklist.\n"
+      },
+      "personal": {
+        "Reading/IRNotes.md": "---\ntags: [books, search]\n---\n# Information Retrieval\nBM25 lexical scoring and Reciprocal Rank Fusion summary.\n"
+      },
+      "research": {
+        "Papers/SM2.md": "---\ntags: [memory, algorithms]\n---\n# SuperMemo SM-2\nSpaced repetition ease factor and interval growth.\n"
+      }
+    },
+    "queries": [
+      {
+        "query": "Reciprocal Rank Fusion",
+        "mode": "hybrid",
+        "expected_vaults_searched": ["personal", "research", "work"],
+        "expected_total_hits": 2,
+        "expected_absent_vaults": ["research"]
+      },
+      {
+        "query": "tag:#search",
+        "mode": "structured",
+        "expected_vaults_searched": ["personal", "research", "work"],
+        "expected_total_hits": 2,
+        "expected_absent_vaults": ["research"]
+      },
+      {
+        "query": "tag:#search",
+        "mode": "structured",
+        "vault_filter": ["work"],
+        "expected_vaults_searched": ["work"],
+        "expected_total_hits": 1,
+        "expected_top_vault": "work",
+        "expected_top_path": "Architecture/SearchEngine.md",
+        "expected_absent_vaults": ["personal", "research"]
+      }
+    ]
+  }
+}

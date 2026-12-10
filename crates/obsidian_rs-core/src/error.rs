@@ -69,4 +69,16 @@ pub enum VaultError {
 
     #[error("interop import/export error: {0}")]
     Interop(String),
+
+    #[error("obsidian:// URI parse error: {0}")]
+    UriParse(String),
+
+    #[error("obsidian:// URI security policy rejected request: {0}")]
+    UriSecurity(String),
+
+    #[error("flashcard error: {0}")]
+    Flashcard(String),
+
+    #[error("multi-vault federation error: {0}")]
+    Federation(String),
 }

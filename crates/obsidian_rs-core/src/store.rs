@@ -2,7 +2,12 @@ use crate::bases::{evaluate_base_yaml, is_base_path, parse_base, BaseDocument, B
 use crate::canvas::{is_canvas_path, parse_canvas, CanvasDocument};
 use crate::dataview::DataviewResult;
 use crate::error::VaultError;
+use crate::flashcards::{
+    parse_flashcards_from_markdown, FlashcardDeckStats, FlashcardDirection, FlashcardRecord,
+    FlashcardSyncStats, Sm2State,
+};
 use crate::parser::{normalize_vault_path, parse_note_owned, Note, Task};
+use crate::templates::parse_iso_date;
 use crate::{build_vault_index_from_vec, VaultIndex};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -1318,6 +1323,373 @@ impl VaultStore {
             &attachments,
         ))
     }
+
+    /// Synchronize flashcards parsed from all stored Markdown notes into the persistent SQLite WAL
+    /// `flashcard_reviews` table. Preserves existing SM-2 review schedules for unchanged cards,
+    /// inserts newly discovered cards due on `today` (`YYYY-MM-DD`), and prunes deleted cards.
+    pub fn sync_flashcards(&mut self, today: &str) -> Result<FlashcardSyncStats, VaultError> {
+        let initial_state = Sm2State::new(today)?;
+        let mut parsed_cards = Vec::new();
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT path, tags, body FROM notes ORDER BY path ASC")
+                .map_err(|e| VaultError::Store(format!("prepare flashcard scan failed: {e}")))?;
+            let rows = stmt
+                .query_map([], |row| {
+                    let path: String = row.get(0)?;
+                    let tags_str: String = row.get(1)?;
+                    let body: String = row.get(2)?;
+                    Ok((path, tags_str, body))
+                })
+                .map_err(|e| {
+                    VaultError::Store(format!("query notes for flashcards failed: {e}"))
+                })?;
+
+            for item in rows {
+                let (path, tags_str, body) =
+                    item.map_err(|e| VaultError::Store(format!("decode note row failed: {e}")))?;
+                let tags: Vec<String> = tags_str
+                    .split_whitespace()
+                    .map(ToString::to_string)
+                    .collect();
+                parsed_cards.extend(parse_flashcards_from_markdown(&path, &body, &tags));
+            }
+        }
+
+        // Deduplicate by card_id deterministically (first occurrence wins)
+        let mut by_id: BTreeMap<String, crate::flashcards::Flashcard> = BTreeMap::new();
+        for card in parsed_cards {
+            by_id.entry(card.card_id.clone()).or_insert(card);
+        }
+
+        let mut existing_ids: BTreeSet<String> = BTreeSet::new();
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT card_id FROM flashcard_reviews")
+                .map_err(|e| VaultError::Store(format!("load existing flashcards failed: {e}")))?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(|e| VaultError::Store(format!("query existing flashcards failed: {e}")))?;
+            for r in rows {
+                existing_ids.insert(
+                    r.map_err(|e| VaultError::Store(format!("decode card_id failed: {e}")))?,
+                );
+            }
+        }
+
+        let mut added = 0usize;
+        let mut updated = 0usize;
+        let mut pruned = 0usize;
+        let mut decks: BTreeSet<String> = BTreeSet::new();
+
+        let tx = self
+            .conn
+            .transaction()
+            .map_err(|e| VaultError::Store(format!("begin flashcard sync tx failed: {e}")))?;
+        {
+            let mut insert_stmt = tx
+                .prepare_cached(
+                    "INSERT INTO flashcard_reviews
+                     (card_id, note_path, deck, front, back, direction, repetitions, interval_days, ease_factor, due_date, last_reviewed, lapses)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, 0)",
+                )
+                .map_err(|e| VaultError::Store(format!("prepare insert flashcard failed: {e}")))?;
+            let mut update_stmt = tx
+                .prepare_cached(
+                    "UPDATE flashcard_reviews
+                     SET note_path = ?2, deck = ?3, front = ?4, back = ?5, direction = ?6
+                     WHERE card_id = ?1",
+                )
+                .map_err(|e| VaultError::Store(format!("prepare update flashcard failed: {e}")))?;
+            let mut delete_stmt = tx
+                .prepare_cached("DELETE FROM flashcard_reviews WHERE card_id = ?1")
+                .map_err(|e| VaultError::Store(format!("prepare delete flashcard failed: {e}")))?;
+
+            for (card_id, card) in &by_id {
+                decks.insert(card.deck.clone());
+                if existing_ids.contains(card_id) {
+                    update_stmt
+                        .execute(params![
+                            card_id,
+                            &card.note_path,
+                            &card.deck,
+                            &card.front,
+                            &card.back,
+                            card.direction.as_str(),
+                        ])
+                        .map_err(|e| VaultError::Store(format!("update flashcard failed: {e}")))?;
+                    updated += 1;
+                } else {
+                    insert_stmt
+                        .execute(params![
+                            card_id,
+                            &card.note_path,
+                            &card.deck,
+                            &card.front,
+                            &card.back,
+                            card.direction.as_str(),
+                            i64::from(initial_state.repetitions),
+                            i64::from(initial_state.interval_days),
+                            initial_state.ease_factor,
+                            &initial_state.due_date,
+                        ])
+                        .map_err(|e| VaultError::Store(format!("insert flashcard failed: {e}")))?;
+                    added += 1;
+                }
+            }
+
+            for old_id in &existing_ids {
+                if !by_id.contains_key(old_id) {
+                    delete_stmt
+                        .execute(params![old_id])
+                        .map_err(|e| VaultError::Store(format!("prune flashcard failed: {e}")))?;
+                    pruned += 1;
+                }
+            }
+        }
+        tx.commit()
+            .map_err(|e| VaultError::Store(format!("commit flashcard sync tx failed: {e}")))?;
+
+        Ok(FlashcardSyncStats {
+            total_cards: by_id.len(),
+            added,
+            updated,
+            pruned,
+            decks: decks.into_iter().collect(),
+        })
+    }
+
+    /// Return all flashcards due on or before `as_of_date` (`YYYY-MM-DD`), optionally filtered by
+    /// deck name, ordered deterministically by `(due_date ASC, note_path ASC, card_id ASC)`.
+    pub fn due_flashcards(
+        &self,
+        as_of_date: &str,
+        deck: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<FlashcardRecord>, VaultError> {
+        let (y, m, d) = parse_iso_date(as_of_date)
+            .map_err(|e| VaultError::Flashcard(format!("invalid as_of_date: {e}")))?;
+        let canonical = format!("{y:04}-{m:02}-{d:02}");
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+
+        let mut records = Vec::new();
+        if let Some(deck_filter) = deck {
+            let mut stmt = self
+                .conn
+                .prepare_cached(
+                    "SELECT card_id, note_path, deck, front, back, direction,
+                            repetitions, interval_days, ease_factor, due_date, last_reviewed, lapses
+                     FROM flashcard_reviews
+                     WHERE due_date <= ?1 AND deck = ?2
+                     ORDER BY due_date ASC, note_path ASC, card_id ASC
+                     LIMIT ?3",
+                )
+                .map_err(|e| VaultError::Store(format!("prepare due_flashcards failed: {e}")))?;
+            let rows = stmt
+                .query_map(
+                    params![&canonical, deck_filter, limit as i64],
+                    decode_flashcard_row,
+                )
+                .map_err(|e| VaultError::Store(format!("query due_flashcards failed: {e}")))?;
+            for r in rows {
+                records.push(
+                    r.map_err(|e| VaultError::Store(format!("decode flashcard failed: {e}")))?,
+                );
+            }
+        } else {
+            let mut stmt = self
+                .conn
+                .prepare_cached(
+                    "SELECT card_id, note_path, deck, front, back, direction,
+                            repetitions, interval_days, ease_factor, due_date, last_reviewed, lapses
+                     FROM flashcard_reviews
+                     WHERE due_date <= ?1
+                     ORDER BY due_date ASC, note_path ASC, card_id ASC
+                     LIMIT ?2",
+                )
+                .map_err(|e| VaultError::Store(format!("prepare due_flashcards failed: {e}")))?;
+            let rows = stmt
+                .query_map(params![&canonical, limit as i64], decode_flashcard_row)
+                .map_err(|e| VaultError::Store(format!("query due_flashcards failed: {e}")))?;
+            for r in rows {
+                records.push(
+                    r.map_err(|e| VaultError::Store(format!("decode flashcard failed: {e}")))?,
+                );
+            }
+        }
+        Ok(records)
+    }
+
+    /// Record an SM-2 review (`quality` in `0..=5`) for `card_id` on `review_date` (`YYYY-MM-DD`)
+    /// and persist the updated `ease_factor`, `interval_days`, `repetitions`, `lapses`, and
+    /// `due_date` atomically in SQLite WAL.
+    pub fn review_flashcard(
+        &mut self,
+        card_id: &str,
+        quality: u8,
+        review_date: &str,
+    ) -> Result<FlashcardRecord, VaultError> {
+        let mut current: FlashcardRecord = self
+            .conn
+            .query_row(
+                "SELECT card_id, note_path, deck, front, back, direction,
+                        repetitions, interval_days, ease_factor, due_date, last_reviewed, lapses
+                 FROM flashcard_reviews
+                 WHERE card_id = ?1",
+                params![card_id],
+                decode_flashcard_row,
+            )
+            .optional()
+            .map_err(|e| VaultError::Store(format!("lookup flashcard failed: {e}")))?
+            .ok_or_else(|| VaultError::Flashcard(format!("flashcard not found: '{card_id}'")))?;
+
+        let next_state = current.state.apply_review(quality, review_date)?;
+        self.conn
+            .execute(
+                "UPDATE flashcard_reviews
+                 SET repetitions = ?2,
+                     interval_days = ?3,
+                     ease_factor = ?4,
+                     due_date = ?5,
+                     last_reviewed = ?6,
+                     lapses = ?7
+                 WHERE card_id = ?1",
+                params![
+                    card_id,
+                    i64::from(next_state.repetitions),
+                    i64::from(next_state.interval_days),
+                    next_state.ease_factor,
+                    &next_state.due_date,
+                    next_state.last_reviewed.as_deref(),
+                    i64::from(next_state.lapses),
+                ],
+            )
+            .map_err(|e| VaultError::Store(format!("persist SM-2 review failed: {e}")))?;
+
+        current.state = next_state;
+        Ok(current)
+    }
+
+    /// List all persisted flashcards, optionally filtered by deck name.
+    pub fn list_flashcards(&self, deck: Option<&str>) -> Result<Vec<FlashcardRecord>, VaultError> {
+        let mut records = Vec::new();
+        if let Some(deck_filter) = deck {
+            let mut stmt = self
+                .conn
+                .prepare_cached(
+                    "SELECT card_id, note_path, deck, front, back, direction,
+                            repetitions, interval_days, ease_factor, due_date, last_reviewed, lapses
+                     FROM flashcard_reviews
+                     WHERE deck = ?1
+                     ORDER BY note_path ASC, card_id ASC",
+                )
+                .map_err(|e| VaultError::Store(format!("prepare list_flashcards failed: {e}")))?;
+            let rows = stmt
+                .query_map(params![deck_filter], decode_flashcard_row)
+                .map_err(|e| VaultError::Store(format!("query list_flashcards failed: {e}")))?;
+            for r in rows {
+                records.push(
+                    r.map_err(|e| VaultError::Store(format!("decode flashcard failed: {e}")))?,
+                );
+            }
+        } else {
+            let mut stmt = self
+                .conn
+                .prepare_cached(
+                    "SELECT card_id, note_path, deck, front, back, direction,
+                            repetitions, interval_days, ease_factor, due_date, last_reviewed, lapses
+                     FROM flashcard_reviews
+                     ORDER BY note_path ASC, card_id ASC",
+                )
+                .map_err(|e| VaultError::Store(format!("prepare list_flashcards failed: {e}")))?;
+            let rows = stmt
+                .query_map([], decode_flashcard_row)
+                .map_err(|e| VaultError::Store(format!("query list_flashcards failed: {e}")))?;
+            for r in rows {
+                records.push(
+                    r.map_err(|e| VaultError::Store(format!("decode flashcard failed: {e}")))?,
+                );
+            }
+        }
+        Ok(records)
+    }
+
+    /// Compute aggregate SM-2 deck statistics as of `as_of_date` (`YYYY-MM-DD`).
+    pub fn flashcard_stats(&self, as_of_date: &str) -> Result<FlashcardDeckStats, VaultError> {
+        let (y, m, d) = parse_iso_date(as_of_date)
+            .map_err(|e| VaultError::Flashcard(format!("invalid as_of_date: {e}")))?;
+        let canonical = format!("{y:04}-{m:02}-{d:02}");
+        let all = self.list_flashcards(None)?;
+        let mut due_cards = 0usize;
+        let mut new_cards = 0usize;
+        let mut mature_cards = 0usize;
+        let mut ef_sum = 0.0f64;
+        let mut per_deck_due: BTreeMap<String, usize> = BTreeMap::new();
+
+        for rec in &all {
+            ef_sum += rec.state.ease_factor;
+            if rec.state.repetitions == 0 && rec.state.last_reviewed.is_none() {
+                new_cards += 1;
+            }
+            if rec.state.interval_days >= 21 {
+                mature_cards += 1;
+            }
+            if rec.state.due_date <= canonical {
+                due_cards += 1;
+                *per_deck_due.entry(rec.deck.clone()).or_insert(0) += 1;
+            }
+        }
+        let avg_ef = if all.is_empty() {
+            0.0
+        } else {
+            ((ef_sum / all.len() as f64) * 10_000.0).round() / 10_000.0
+        };
+
+        Ok(FlashcardDeckStats {
+            as_of_date: canonical,
+            total_cards: all.len(),
+            due_cards,
+            new_cards,
+            mature_cards,
+            average_ease_factor: avg_ef,
+            per_deck_due,
+        })
+    }
+}
+
+fn decode_flashcard_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<FlashcardRecord> {
+    let card_id: String = row.get(0)?;
+    let note_path: String = row.get(1)?;
+    let deck: String = row.get(2)?;
+    let front: String = row.get(3)?;
+    let back: String = row.get(4)?;
+    let dir_str: String = row.get(5)?;
+    let reps: i64 = row.get(6)?;
+    let interval: i64 = row.get(7)?;
+    let ease_factor: f64 = row.get(8)?;
+    let due_date: String = row.get(9)?;
+    let last_reviewed: Option<String> = row.get(10)?;
+    let lapses: i64 = row.get(11)?;
+    Ok(FlashcardRecord {
+        card_id,
+        note_path,
+        deck,
+        front,
+        back,
+        direction: FlashcardDirection::parse_str(&dir_str),
+        state: Sm2State {
+            repetitions: reps.max(0) as u32,
+            interval_days: interval.max(0) as u32,
+            ease_factor,
+            due_date,
+            last_reviewed,
+            lapses: lapses.max(0) as u32,
+        },
+    })
 }
 
 fn configure_connection(conn: &Connection) -> Result<(), VaultError> {
@@ -1428,7 +1800,24 @@ fn init_schema(conn: &Connection) -> Result<(), VaultError> {
             base_yaml TEXT NOT NULL
         );
 
-        INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '3');",
+        CREATE TABLE IF NOT EXISTS flashcard_reviews (
+            card_id TEXT PRIMARY KEY,
+            note_path TEXT NOT NULL,
+            deck TEXT NOT NULL,
+            front TEXT NOT NULL,
+            back TEXT NOT NULL,
+            direction TEXT NOT NULL,
+            repetitions INTEGER NOT NULL,
+            interval_days INTEGER NOT NULL,
+            ease_factor REAL NOT NULL,
+            due_date TEXT NOT NULL,
+            last_reviewed TEXT,
+            lapses INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_flashcard_reviews_due ON flashcard_reviews(due_date);
+        CREATE INDEX IF NOT EXISTS idx_flashcard_reviews_deck ON flashcard_reviews(deck);
+
+        INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '4');",
     )
     .map_err(|e| VaultError::Store(format!("failed to initialize SQLite FTS5 schema: {e}")))?;
 

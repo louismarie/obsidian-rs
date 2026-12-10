@@ -1,0 +1,26 @@
+{
+  "files": {
+    "Home.md": "# Home\nSee board ![[System.canvas]]\n",
+    "Modules/Parser.md": "# Parser\nOFM parser.\n",
+    "Modules/Graph.md": "# Graph\nBidirectional graph.\n",
+    "System.canvas": "{\n  \"nodes\": [\n    { \"id\": \"f1\", \"type\": \"file\", \"x\": 0, \"y\": 0, \"width\": 240, \"height\": 120, \"file\": \"Modules/Parser.md\" },\n    { \"id\": \"f2\", \"type\": \"file\", \"x\": 320, \"y\": 0, \"width\": 240, \"height\": 120, \"file\": \"Modules/Graph.md\" },\n    { \"id\": \"f3\", \"type\": \"file\", \"x\": 640, \"y\": 0, \"width\": 240, \"height\": 120, \"file\": \"Modules/Deleted.md\" },\n    { \"id\": \"t1\", \"type\": \"text\", \"x\": 0, \"y\": 200, \"width\": 260, \"height\": 100, \"text\": \"Links [[GhostNote]]\" }\n  ],\n  \"edges\": [\n    { \"id\": \"e1\", \"fromNode\": \"f1\", \"toNode\": \"f2\", \"label\": \"feeds\" }\n  ]\n}"
+  },
+  "expected_notes": 3,
+  "expected_canvases": 1,
+  "expected_backlinks": {
+    "Modules/Parser.md": ["System.canvas"],
+    "Modules/Graph.md": ["System.canvas"],
+    "System.canvas": ["Home.md"]
+  },
+  "canvas_sync_checks": [
+    {
+      "path": "System.canvas",
+      "expected_resolved_count": 2,
+      "expected_dangling_targets": ["GhostNote", "Modules/Deleted.md"],
+      "expected_outgoing_notes": ["Modules/Graph.md", "Modules/Parser.md"],
+      "expected_incoming_notes": ["Home.md"],
+      "expected_implied_edges": [["Modules/Parser.md", "Modules/Graph.md"]],
+      "expected_vault_total_dangling": 2
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "files": {
+    "Templates/Note.md": "---\ntitle: {{title}}\ncreated: {{date}}\n---\n# {{title}}\n",
+    "Inbox/Log.md": "Initial entry.\n"
+  },
+  "expected_notes": 2,
+  "uri_router_checks": [
+    {
+      "uri": "obsidian://new?file=Inbox/Idea&content=First%20idea%20line",
+      "expected_action": "new",
+      "expected_path": "Inbox/Idea.md",
+      "expected_mode": "created",
+      "expected_content_contains": ["First idea line"]
+    },
+    {
+      "uri": "obsidian://new?file=Inbox/Log.md&content=Appended%20line&append=true",
+      "expected_action": "new",
+      "expected_path": "Inbox/Log.md",
+      "expected_mode": "appended",
+      "expected_content_contains": ["Initial entry.", "Appended line"]
+    },
+    {
+      "uri": "obsidian://new?file=Inbox/Log.md&content=Prepended%20header&prepend=true",
+      "expected_action": "new",
+      "expected_path": "Inbox/Log.md",
+      "expected_mode": "prepended",
+      "expected_content_contains": ["Prepended header", "Initial entry."]
+    },
+    {
+      "uri": "obsidian://new?file=Specs/RFC&template=Templates/Note.md&date=2026-12-10&time=09:30",
+      "expected_action": "new",
+      "expected_path": "Specs/RFC.md",
+      "expected_mode": "created",
+      "expected_content_contains": ["title: RFC", "created: 2026-12-10"]
+    },
+    {
+      "uri": "obsidian://daily?date=2026-12-10&time=08:15&content=-%20Review%20PR&append=true",
+      "expected_action": "daily",
+      "expected_path": "Daily/2026-12-10.md",
+      "expected_content_contains": ["2026-12-10", "- Review PR"]
+    }
+  ]
+}

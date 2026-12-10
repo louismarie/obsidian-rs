@@ -1,0 +1,33 @@
+{
+  "files": {},
+  "federation_checks": {
+    "on_disk": true,
+    "use_fts_stores": true,
+    "test_cross_vault_symlink_blocked": true,
+    "vaults": {
+      "alpha": {
+        "Core/FTS5.md": "---\ntags: [sqlite]\n---\n# SQLite FTS5\nFast BM25 indexing inside isolated vault alpha.\n"
+      },
+      "beta": {
+        "Core/FTS5Guide.md": "---\ntags: [sqlite]\n---\n# FTS5 Guide\nIsolated SQLite WAL database in vault beta.\n"
+      }
+    },
+    "queries": [
+      {
+        "query": "SQLite FTS5",
+        "mode": "hybrid",
+        "expected_vaults_searched": ["alpha", "beta"],
+        "expected_total_hits": 2
+      },
+      {
+        "query": "isolated vault alpha",
+        "mode": "hybrid",
+        "vault_filter": ["alpha"],
+        "expected_vaults_searched": ["alpha"],
+        "expected_top_vault": "alpha",
+        "expected_top_path": "Core/FTS5.md",
+        "expected_absent_vaults": ["beta"]
+      }
+    ]
+  }
+}

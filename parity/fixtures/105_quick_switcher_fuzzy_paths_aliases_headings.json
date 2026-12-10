@@ -1,0 +1,31 @@
+{
+  "files": {
+    "Projects/RustVaultEngine.md": "---\naliases: [OBRS, Core Engine]\n---\n# Architecture Overview\n## Incremental SQLite WAL\nNative engine.\n",
+    "Docs/QuickSwitcherSpec.md": "---\naliases: [Fuzzy Switcher]\n---\n# Quick Switcher\n## Boundary Bonus Scoring\nDetails.\n",
+    "Notes/Meeting2026.md": "# Weekly Sync\n## Action Items\n- Ship Pass 7\n"
+  },
+  "expected_notes": 3,
+  "quick_switch_checks": [
+    {
+      "query": "OBRS",
+      "expected_top_path": "Projects/RustVaultEngine.md",
+      "expected_matched_field": "alias",
+      "expected_matched_text": "OBRS"
+    },
+    {
+      "query": "rve",
+      "expected_top_path": "Projects/RustVaultEngine.md",
+      "expected_matched_field": "name"
+    },
+    {
+      "query": "Boundary Bonus",
+      "expected_top_path": "Docs/QuickSwitcherSpec.md",
+      "expected_matched_field": "heading",
+      "expected_matched_text": "Boundary Bonus Scoring"
+    },
+    {
+      "query": "pr/rve",
+      "expected_paths_contains": ["Projects/RustVaultEngine.md"]
+    }
+  ]
+}

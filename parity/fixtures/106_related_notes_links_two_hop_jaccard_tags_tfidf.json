@@ -1,0 +1,26 @@
+{
+  "files": {
+    "Graph/Hub.md": "---\ntags: [rust/graph, algorithms]\n---\n# Graph Hub\nPageRank Tarjan bridges articulation points [[DirectPeer]] [[BridgeNode]]\n",
+    "Graph/DirectPeer.md": "---\ntags: [rust/graph, algorithms]\n---\n# Direct Peer\nPageRank Tarjan bridges [[Hub]] [[BridgeNode]] [[TwoHopPeer]]\n",
+    "Graph/BridgeNode.md": "---\ntags: [rust]\n---\n# Bridge Node\nConnects [[TwoHopPeer]] to the core cluster.\n",
+    "Graph/TwoHopPeer.md": "---\ntags: [rust/graph]\n---\n# Two Hop Peer\nDiscusses PageRank convergence and Tarjan bridges in directed graphs.\n",
+    "Hobbies/Baking.md": "---\ntags: [cooking]\n---\n# Cinnamon Rolls\nYeast dough sugar butter cinnamon glaze oven.\n"
+  },
+  "expected_notes": 5,
+  "related_notes_checks": [
+    {
+      "note": "Graph/Hub.md",
+      "top": 5,
+      "expected_source_path": "Graph/Hub.md",
+      "expected_top_path": "Graph/DirectPeer.md",
+      "expected_absent_paths": ["Hobbies/Baking.md"],
+      "expected_direct_link_for": {
+        "Graph/DirectPeer.md": "mutual",
+        "Graph/TwoHopPeer.md": "none"
+      },
+      "expected_min_two_hop_jaccard_for": {
+        "Graph/TwoHopPeer.md": 0.2
+      }
+    }
+  ]
+}

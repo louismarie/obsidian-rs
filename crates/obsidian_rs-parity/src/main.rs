@@ -3,18 +3,25 @@
 use clap::{Parser, Subcommand};
 use obsidian_rs_core::{
     apply_refactor_prop_in_memory, apply_refactor_tag_in_memory, apply_rename_in_memory,
+    auto_layout_canvas, auto_layout_canvas_in_vault, canvas_group_contains_node,
     create_encrypted_snapshot, create_encrypted_snapshot_bytes, create_note_from_template,
-    create_or_open_daily_note, decrypt_snapshot_bytes, doctor_vault, encrypt_raw_archive_payload,
-    expand_template_with_metadata, export_hugo_in_memory, export_json_graph,
-    generate_synthetic_vault, generate_synthetic_vault_in_memory, import_roam_json_in_memory,
-    index_directory, index_vault, merge_markdown_three_way, pack_unvalidated_archive_for_test,
-    parse_base, parse_canvas, publish_vault, refactor_prop_in_vault, refactor_tag_in_vault,
+    create_or_open_daily_note, decrypt_snapshot_bytes, detect_dangling_canvas_refs,
+    dispatch_obsidian_uri, dispatch_obsidian_uri_multi_vault, doctor_vault,
+    encrypt_raw_archive_payload, expand_template_with_metadata, export_hugo_in_memory,
+    export_json_graph, extract_vault_flashcards, find_related_notes, generate_synthetic_vault,
+    generate_synthetic_vault_in_memory, hybrid_search, hybrid_search_with_store,
+    import_roam_json_in_memory, index_directory, index_vault, inspect_canvas_graph_sync,
+    merge_markdown_three_way, pack_unvalidated_archive_for_test, parse_base, parse_canvas,
+    parse_obsidian_uri, publish_vault, quick_switch, refactor_prop_in_vault, refactor_tag_in_vault,
     rename_note_in_vault, render_base_view_to_html, render_note_to_html, render_synthetic_note,
     restore_encrypted_snapshot, sanitize_html, start_server, start_vault_watch,
-    validate_safe_vault_rel_path, verify_encrypted_snapshot, DailyNoteConfig, DataviewResult,
-    FoldState, GraphAnalyticsConfig, HugoExportConfig, MergeOptions, NewNoteConfig, PublishConfig,
-    RenderOptions, RoamImportOptions, ServerConfig, SnapshotCreateOptions, SnapshotRestoreOptions,
-    TemplateContext, VaultIndex, VaultStore, WatchConfig, YamlValue,
+    validate_safe_vault_rel_path, verify_encrypted_snapshot, CanvasLayoutAlgorithm,
+    CanvasLayoutConfig, CanvasLayoutDirection, CanvasNodeKind, DailyNoteConfig, DataviewResult,
+    FederatedSearchConfig, FederatedSearchMode, FederatedVaults, FoldState, GraphAnalyticsConfig,
+    HugoExportConfig, HybridSearchConfig, MergeOptions, NewNoteConfig, PublishConfig,
+    RelatedNotesConfig, RenderOptions, RoamImportOptions, ServerConfig, SnapshotCreateOptions,
+    SnapshotRestoreOptions, TemplateContext, UriDispatchOptions, UriDispatchResult, VaultIndex,
+    VaultStore, WatchConfig, YamlValue,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -415,6 +422,19 @@ fn eval_fixture(
     check_refactor_cases(&files, fixture, &mut checks_run, &mut failures)?;
     check_interop_cases(&idx, &files, fixture, &mut checks_run, &mut failures)?;
     check_pass6_e2e_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_hybrid_search_and_quick_switch_cases(
+        &idx,
+        &files,
+        fixture,
+        &mut checks_run,
+        &mut failures,
+    )?;
+    check_related_notes_cases(&idx, fixture, &mut checks_run, &mut failures)?;
+    check_canvas_layout_and_sync_cases(&idx, &files, fixture, &mut checks_run, &mut failures)?;
+    check_uri_router_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_flashcard_sm2_cases(&idx, &files, fixture, &mut checks_run, &mut failures)?;
+    check_federation_cases(fixture, &mut checks_run, &mut failures)?;
+    check_pass7_e2e_cases(&files, fixture, &mut checks_run, &mut failures)?;
 
     // Optional latency gate (debug builds get 5x headroom vs release threshold)
     if let Some(max_ms) = fixture
@@ -4419,6 +4439,1361 @@ fn check_pass6_e2e_cases(
                     elapsed_ms, limit
                 ));
             }
+        }
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+fn check_hybrid_search_and_quick_switch_cases(
+    idx: &VaultIndex,
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(checks) = fixture
+        .get("hybrid_search_checks")
+        .and_then(serde_json::Value::as_array)
+    {
+        for check in checks {
+            *checks_run += 1;
+            let query = check
+                .get("query")
+                .and_then(serde_json::Value::as_str)
+                .ok_or("hybrid_search_check missing query")?;
+            let mut cfg = HybridSearchConfig::default();
+            if let Some(lim) = check.get("limit").and_then(serde_json::Value::as_u64) {
+                cfg.limit = lim as usize;
+            }
+            if let Some(k) = check.get("rrf_k").and_then(serde_json::Value::as_f64) {
+                cfg.rrf_k = k;
+            }
+            let use_fts = check
+                .get("use_fts_store")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
+
+            let t0 = Instant::now();
+            let hits = if use_fts {
+                let dir = make_temp_dir("hybrid_fts")?;
+                write_vault_files(&dir, files)?;
+                let mut store = VaultStore::open(&dir)?;
+                store.refresh()?;
+                let res = hybrid_search_with_store(idx, &store, query, &cfg)?;
+                drop(store);
+                let _ = fs::remove_dir_all(&dir);
+                res
+            } else {
+                hybrid_search(idx, query, &cfg)
+            };
+            let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+            if let Some(exp_top) = check
+                .get("expected_top_path")
+                .and_then(serde_json::Value::as_str)
+            {
+                let got = hits.first().map(|h| h.path.as_str());
+                if got != Some(exp_top) {
+                    failures.push(format!(
+                        "hybrid_search('{query}') top: got {got:?}, expected Some({exp_top:?})"
+                    ));
+                }
+            }
+            if let Some(exp_order) = check
+                .get("expected_paths_order")
+                .and_then(serde_json::Value::as_array)
+            {
+                let expected: Vec<String> = exp_order
+                    .iter()
+                    .filter_map(|v| v.as_str().map(ToString::to_string))
+                    .collect();
+                let got: Vec<String> = hits
+                    .iter()
+                    .take(expected.len())
+                    .map(|h| h.path.clone())
+                    .collect();
+                if got != expected {
+                    failures.push(format!(
+                        "hybrid_search('{query}') order: got {got:?}, expected {expected:?}"
+                    ));
+                }
+            }
+            if let Some(absent) = check
+                .get("expected_absent_paths")
+                .and_then(serde_json::Value::as_array)
+            {
+                for p in absent.iter().filter_map(serde_json::Value::as_str) {
+                    if hits.iter().any(|h| h.path == p) {
+                        failures.push(format!(
+                            "hybrid_search('{query}') unexpectedly included '{p}'"
+                        ));
+                    }
+                }
+            }
+            if check
+                .get("expect_all_three_rankers_on_top")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false)
+            {
+                if let Some(top) = hits.first() {
+                    if top.bm25_rank.is_none()
+                        || top.tfidf_rank.is_none()
+                        || top.fuzzy_rank.is_none()
+                    {
+                        failures.push(format!(
+                            "hybrid_search('{query}') top hit missing one of bm25/tfidf/fuzzy ranks: bm25={:?} tfidf={:?} fuzzy={:?}",
+                            top.bm25_rank, top.tfidf_rank, top.fuzzy_rank
+                        ));
+                    }
+                } else {
+                    failures.push(format!("hybrid_search('{query}') returned 0 hits"));
+                }
+            }
+            if let Some(max_ms) = check
+                .get("max_latency_ms")
+                .and_then(serde_json::Value::as_f64)
+            {
+                let limit = if cfg!(debug_assertions) {
+                    max_ms * 10.0
+                } else {
+                    max_ms
+                };
+                if elapsed_ms > limit {
+                    failures.push(format!(
+                        "hybrid_search('{query}') took {elapsed_ms:.2}ms > {limit:.2}ms"
+                    ));
+                }
+            }
+        }
+    }
+
+    if let Some(checks) = fixture
+        .get("quick_switch_checks")
+        .and_then(serde_json::Value::as_array)
+    {
+        for check in checks {
+            *checks_run += 1;
+            let query = check
+                .get("query")
+                .and_then(serde_json::Value::as_str)
+                .ok_or("quick_switch_check missing query")?;
+            let limit = check
+                .get("limit")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(15) as usize;
+
+            let t0 = Instant::now();
+            let hits = quick_switch(idx, query, limit);
+            let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+            if let Some(exp_top) = check
+                .get("expected_top_path")
+                .and_then(serde_json::Value::as_str)
+            {
+                let got = hits.first().map(|h| h.path.as_str());
+                if got != Some(exp_top) {
+                    failures.push(format!(
+                        "quick_switch('{query}') top: got {got:?}, expected Some({exp_top:?})"
+                    ));
+                }
+            }
+            if let Some(exp_field) = check
+                .get("expected_matched_field")
+                .and_then(serde_json::Value::as_str)
+            {
+                let got = hits.first().map(|h| h.matched_field.as_str());
+                if got != Some(exp_field) {
+                    failures.push(format!(
+                        "quick_switch('{query}') matched_field: got {got:?}, expected Some({exp_field:?})"
+                    ));
+                }
+            }
+            if let Some(exp_text) = check
+                .get("expected_matched_text")
+                .and_then(serde_json::Value::as_str)
+            {
+                let got = hits.first().map(|h| h.matched_text.as_str());
+                if got != Some(exp_text) {
+                    failures.push(format!(
+                        "quick_switch('{query}') matched_text: got {got:?}, expected Some({exp_text:?})"
+                    ));
+                }
+            }
+            if let Some(must_contain) = check
+                .get("expected_paths_contains")
+                .and_then(serde_json::Value::as_array)
+            {
+                for p in must_contain.iter().filter_map(serde_json::Value::as_str) {
+                    if !hits.iter().any(|h| h.path == p) {
+                        failures.push(format!("quick_switch('{query}') missing expected '{p}'"));
+                    }
+                }
+            }
+            if let Some(max_ms) = check
+                .get("max_latency_ms")
+                .and_then(serde_json::Value::as_f64)
+            {
+                let eff_limit = if cfg!(debug_assertions) {
+                    max_ms * 10.0
+                } else {
+                    max_ms
+                };
+                if elapsed_ms > eff_limit {
+                    failures.push(format!(
+                        "quick_switch('{query}') took {elapsed_ms:.2}ms > {eff_limit:.2}ms"
+                    ));
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn check_related_notes_cases(
+    idx: &VaultIndex,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("related_notes_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+    for check in checks {
+        *checks_run += 1;
+        let target = check
+            .get("note")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("related_notes_check missing note")?;
+        let mut cfg = RelatedNotesConfig::default();
+        if let Some(top) = check.get("top").and_then(serde_json::Value::as_u64) {
+            cfg.top = top as usize;
+        }
+
+        let res = find_related_notes(idx, target, &cfg);
+        if let Some(exp_err) = check
+            .get("expected_error_contains")
+            .and_then(serde_json::Value::as_str)
+        {
+            match res {
+                Ok(_) => failures.push(format!(
+                    "related_notes('{target}') expected error '{exp_err}', got Ok"
+                )),
+                Err(e) => {
+                    if !e.to_string().contains(exp_err) {
+                        failures.push(format!(
+                            "related_notes('{target}') error '{e}' missing '{exp_err}'"
+                        ));
+                    }
+                }
+            }
+            continue;
+        }
+
+        let report = match res {
+            Ok(r) => r,
+            Err(e) => {
+                failures.push(format!("related_notes('{target}') failed: {e}"));
+                continue;
+            }
+        };
+
+        if let Some(exp_src) = check
+            .get("expected_source_path")
+            .and_then(serde_json::Value::as_str)
+        {
+            if report.source_path != exp_src {
+                failures.push(format!(
+                    "related_notes('{target}') source_path: got '{}', expected '{exp_src}'",
+                    report.source_path
+                ));
+            }
+        }
+        if let Some(exp_top) = check
+            .get("expected_top_path")
+            .and_then(serde_json::Value::as_str)
+        {
+            let got = report.related.first().map(|h| h.path.as_str());
+            if got != Some(exp_top) {
+                failures.push(format!(
+                    "related_notes('{target}') top: got {got:?}, expected Some({exp_top:?})"
+                ));
+            }
+        }
+        if let Some(exp_order) = check
+            .get("expected_paths_order")
+            .and_then(serde_json::Value::as_array)
+        {
+            let expected: Vec<String> = exp_order
+                .iter()
+                .filter_map(|v| v.as_str().map(ToString::to_string))
+                .collect();
+            let got: Vec<String> = report
+                .related
+                .iter()
+                .take(expected.len())
+                .map(|h| h.path.clone())
+                .collect();
+            if got != expected {
+                failures.push(format!(
+                    "related_notes('{target}') order: got {got:?}, expected {expected:?}"
+                ));
+            }
+        }
+        if let Some(absent) = check
+            .get("expected_absent_paths")
+            .and_then(serde_json::Value::as_array)
+        {
+            for p in absent.iter().filter_map(serde_json::Value::as_str) {
+                if report.related.iter().any(|h| h.path == p) {
+                    failures.push(format!(
+                        "related_notes('{target}') unexpectedly included '{p}'"
+                    ));
+                }
+            }
+        }
+        if let Some(two_hop_map) = check
+            .get("expected_min_two_hop_jaccard_for")
+            .and_then(serde_json::Value::as_object)
+        {
+            for (path, min_val) in two_hop_map {
+                let min_v = min_val.as_f64().unwrap_or(0.0);
+                let got = report
+                    .related
+                    .iter()
+                    .find(|h| &h.path == path)
+                    .map(|h| h.two_hop_jaccard);
+                if got.is_none_or(|v| v < min_v) {
+                    failures.push(format!(
+                        "related_notes('{target}')[{path}] two_hop_jaccard: got {got:?}, expected >= {min_v}"
+                    ));
+                }
+            }
+        }
+        if let Some(direct_map) = check
+            .get("expected_direct_link_for")
+            .and_then(serde_json::Value::as_object)
+        {
+            for (path, exp_val) in direct_map {
+                let exp_str = exp_val.as_str().unwrap_or("");
+                let got = report
+                    .related
+                    .iter()
+                    .find(|h| &h.path == path)
+                    .map(|h| h.direct_link.as_str());
+                if got != Some(exp_str) {
+                    failures.push(format!(
+                        "related_notes('{target}')[{path}] direct_link: got {got:?}, expected Some({exp_str:?})"
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_canvas_layout_and_sync_cases(
+    idx: &VaultIndex,
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(checks) = fixture
+        .get("canvas_layout_checks")
+        .and_then(serde_json::Value::as_array)
+    {
+        for check in checks {
+            *checks_run += 1;
+            let cpath = check
+                .get("path")
+                .and_then(serde_json::Value::as_str)
+                .ok_or("canvas_layout_check missing path")?;
+            let algo = match check
+                .get("algorithm")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("hierarchical")
+            {
+                "grid" => CanvasLayoutAlgorithm::Grid,
+                _ => CanvasLayoutAlgorithm::Hierarchical,
+            };
+            let dir = match check
+                .get("direction")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("top-down")
+            {
+                "left-right" => CanvasLayoutDirection::LeftRight,
+                _ => CanvasLayoutDirection::TopDown,
+            };
+            let mut cfg = CanvasLayoutConfig {
+                algorithm: algo,
+                direction: dir,
+                ..CanvasLayoutConfig::default()
+            };
+            if let Some(cols) = check.get("columns").and_then(serde_json::Value::as_u64) {
+                cfg.grid_columns = Some(cols as usize);
+            }
+
+            let on_disk = check
+                .get("on_disk")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
+
+            let res = if on_disk {
+                let dir_tmp = make_temp_dir("canvas_layout")?;
+                write_vault_files(&dir_tmp, files)?;
+                let laid = auto_layout_canvas_in_vault(&dir_tmp, cpath, &cfg, false)?;
+                let reloaded = fs::read_to_string(dir_tmp.join(cpath))?;
+                let reparsed = parse_canvas(cpath, &reloaded)?;
+                let _ = fs::remove_dir_all(&dir_tmp);
+                if reparsed.nodes.len() != laid.canvas.nodes.len()
+                    || reparsed.edges.len() != laid.canvas.edges.len()
+                {
+                    failures.push(format!(
+                        "canvas_layout({cpath}) on-disk roundtrip node/edge mismatch"
+                    ));
+                }
+                laid
+            } else {
+                let Some(doc) = idx.canvases.get(cpath) else {
+                    failures.push(format!("canvas_layout({cpath}): canvas not indexed"));
+                    continue;
+                };
+                auto_layout_canvas(doc, &cfg)?
+            };
+
+            if res.overlap_pairs_after != 0 {
+                failures.push(format!(
+                    "canvas_layout({cpath}) left {} overlapping pairs",
+                    res.overlap_pairs_after
+                ));
+            }
+            if let Some(min_before) = check
+                .get("expected_min_overlap_before")
+                .and_then(serde_json::Value::as_u64)
+            {
+                if res.overlap_pairs_before < min_before as usize {
+                    failures.push(format!(
+                        "canvas_layout({cpath}) overlap_pairs_before: got {}, expected >= {min_before}",
+                        res.overlap_pairs_before
+                    ));
+                }
+            }
+            if let Some(exp_edges) = check
+                .get("expected_edges_preserved")
+                .and_then(serde_json::Value::as_u64)
+            {
+                if res.edges_preserved != exp_edges as usize
+                    || res.canvas.edges.len() != exp_edges as usize
+                {
+                    failures.push(format!(
+                        "canvas_layout({cpath}) edges_preserved: got {}, expected {exp_edges}",
+                        res.edges_preserved
+                    ));
+                }
+            }
+            if let Some(exp_groups) = check
+                .get("expected_groups_resized")
+                .and_then(serde_json::Value::as_u64)
+            {
+                if res.groups_resized != exp_groups as usize {
+                    failures.push(format!(
+                        "canvas_layout({cpath}) groups_resized: got {}, expected {exp_groups}",
+                        res.groups_resized
+                    ));
+                }
+            }
+            if let Some(group_map) = check
+                .get("expected_group_members")
+                .and_then(serde_json::Value::as_object)
+            {
+                for (gid, members_val) in group_map {
+                    let Some(g_node) = res.canvas.nodes.iter().find(|n| &n.id == gid) else {
+                        failures.push(format!("canvas_layout({cpath}) missing group '{gid}'"));
+                        continue;
+                    };
+                    if let Some(arr) = members_val.as_array() {
+                        for mid in arr.iter().filter_map(serde_json::Value::as_str) {
+                            let Some(m_node) = res.canvas.nodes.iter().find(|n| n.id == mid) else {
+                                failures
+                                    .push(format!("canvas_layout({cpath}) missing member '{mid}'"));
+                                continue;
+                            };
+                            if !canvas_group_contains_node(g_node, m_node) {
+                                failures.push(format!(
+                                    "canvas_layout({cpath}) group '{gid}' does not enclose member '{mid}'"
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+            if check
+                .get("verify_dag_edge_monotonicity")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false)
+            {
+                for edge in &res.canvas.edges {
+                    let from_n = res.canvas.nodes.iter().find(|n| n.id == edge.from_node);
+                    let to_n = res.canvas.nodes.iter().find(|n| n.id == edge.to_node);
+                    if let (Some(u), Some(v)) = (from_n, to_n) {
+                        if matches!(u.kind, CanvasNodeKind::Group { .. })
+                            || matches!(v.kind, CanvasNodeKind::Group { .. })
+                        {
+                            continue;
+                        }
+                        match dir {
+                            CanvasLayoutDirection::TopDown => {
+                                if u.y + u.height > v.y {
+                                    failures.push(format!(
+                                        "canvas_layout({cpath}) edge {} -> {} violates top-down order ({} > {})",
+                                        u.id, v.id, u.y + u.height, v.y
+                                    ));
+                                }
+                            }
+                            CanvasLayoutDirection::LeftRight => {
+                                if u.x + u.width > v.x {
+                                    failures.push(format!(
+                                        "canvas_layout({cpath}) edge {} -> {} violates left-right order ({} > {})",
+                                        u.id, v.id, u.x + u.width, v.x
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if check
+                .get("verify_determinism")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(true)
+            {
+                if let Some(doc) = idx.canvases.get(cpath) {
+                    let res2 = auto_layout_canvas(doc, &cfg)?;
+                    if res.json != res2.json {
+                        failures.push(format!(
+                            "canvas_layout({cpath}) output was non-deterministic"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(checks) = fixture
+        .get("canvas_sync_checks")
+        .and_then(serde_json::Value::as_array)
+    {
+        for check in checks {
+            *checks_run += 1;
+            let cpath = check
+                .get("path")
+                .and_then(serde_json::Value::as_str)
+                .ok_or("canvas_sync_check missing path")?;
+            let rep = inspect_canvas_graph_sync(idx, cpath)?;
+
+            if let Some(exp) = check
+                .get("expected_resolved_count")
+                .and_then(serde_json::Value::as_u64)
+            {
+                if rep.resolved_refs.len() != exp as usize {
+                    failures.push(format!(
+                        "canvas_sync({cpath}) resolved_refs: got {}, expected {exp}",
+                        rep.resolved_refs.len()
+                    ));
+                }
+            }
+            if let Some(exp_dangling) = check
+                .get("expected_dangling_targets")
+                .and_then(sorted_string_array)
+            {
+                let mut got: Vec<String> = rep
+                    .dangling_refs
+                    .iter()
+                    .map(|d| d.raw_target.clone())
+                    .collect();
+                got.sort();
+                if got != exp_dangling {
+                    failures.push(format!(
+                        "canvas_sync({cpath}) dangling_targets: got {got:?}, expected {exp_dangling:?}"
+                    ));
+                }
+            }
+            if let Some(exp_out) = check
+                .get("expected_outgoing_notes")
+                .and_then(sorted_string_array)
+            {
+                let mut got = rep.outgoing_notes.clone();
+                got.sort();
+                if got != exp_out {
+                    failures.push(format!(
+                        "canvas_sync({cpath}) outgoing_notes: got {got:?}, expected {exp_out:?}"
+                    ));
+                }
+            }
+            if let Some(exp_in) = check
+                .get("expected_incoming_notes")
+                .and_then(sorted_string_array)
+            {
+                let mut got = rep.incoming_notes.clone();
+                got.sort();
+                if got != exp_in {
+                    failures.push(format!(
+                        "canvas_sync({cpath}) incoming_notes: got {got:?}, expected {exp_in:?}"
+                    ));
+                }
+            }
+            if let Some(exp_edges) = check
+                .get("expected_implied_edges")
+                .and_then(serde_json::Value::as_array)
+            {
+                let mut expected: Vec<(String, String)> = exp_edges
+                    .iter()
+                    .filter_map(|v| {
+                        let a = v.as_array()?;
+                        Some((
+                            a.first()?.as_str()?.to_string(),
+                            a.get(1)?.as_str()?.to_string(),
+                        ))
+                    })
+                    .collect();
+                expected.sort();
+                if rep.implied_note_edges != expected {
+                    failures.push(format!(
+                        "canvas_sync({cpath}) implied_note_edges: got {:?}, expected {expected:?}",
+                        rep.implied_note_edges
+                    ));
+                }
+            }
+            if let Some(exp_total_dangling) = check
+                .get("expected_vault_total_dangling")
+                .and_then(serde_json::Value::as_u64)
+            {
+                let all_dangling = detect_dangling_canvas_refs(idx);
+                if all_dangling.len() != exp_total_dangling as usize {
+                    failures.push(format!(
+                        "vault detect_dangling_canvas_refs: got {}, expected {exp_total_dangling}",
+                        all_dangling.len()
+                    ));
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn check_uri_router_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("uri_router_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+
+    let dir = make_temp_dir("uri_router")?;
+    let primary_vault = dir.join("primary");
+    fs::create_dir_all(&primary_vault)?;
+    write_vault_files(&primary_vault, files)?;
+
+    let mut registry: BTreeMap<String, PathBuf> = BTreeMap::new();
+    registry.insert("primary".into(), primary_vault.clone());
+
+    if let Some(extra_vaults) = fixture
+        .get("extra_vaults")
+        .and_then(serde_json::Value::as_object)
+    {
+        for (vname, vfiles_val) in extra_vaults {
+            let vdir = dir.join(format!("vault_{vname}"));
+            fs::create_dir_all(&vdir)?;
+            let vfiles: BTreeMap<String, String> = serde_json::from_value(vfiles_val.clone())?;
+            write_vault_files(&vdir, &vfiles)?;
+            registry.insert(vname.clone(), vdir);
+        }
+    }
+
+    for check in checks {
+        *checks_run += 1;
+        let raw_uri = check
+            .get("uri")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("uri_router_check missing uri")?;
+        let parse_only = check
+            .get("parse_only")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let use_multi = check
+            .get("multi_vault")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let opts = UriDispatchOptions {
+            dry_run: check
+                .get("dry_run")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false),
+            default_date: check
+                .get("default_date")
+                .and_then(serde_json::Value::as_str)
+                .map(ToString::to_string),
+            default_time: check
+                .get("default_time")
+                .and_then(serde_json::Value::as_str)
+                .map(ToString::to_string),
+            default_daily_folder: None,
+        };
+
+        if let Some(exp_err) = check
+            .get("expected_error_contains")
+            .and_then(serde_json::Value::as_str)
+        {
+            let err_opt = if parse_only {
+                parse_obsidian_uri(raw_uri).err()
+            } else if use_multi {
+                dispatch_obsidian_uri_multi_vault(&registry, Some("primary"), raw_uri, &opts).err()
+            } else {
+                dispatch_obsidian_uri(&primary_vault, raw_uri, &opts).err()
+            };
+            match err_opt {
+                None => failures.push(format!(
+                    "uri('{raw_uri}') expected error containing '{exp_err}', got Ok"
+                )),
+                Some(e) => {
+                    if !e
+                        .to_string()
+                        .to_lowercase()
+                        .contains(&exp_err.to_lowercase())
+                    {
+                        failures.push(format!(
+                            "uri('{raw_uri}') error '{e}' did not contain '{exp_err}'"
+                        ));
+                    }
+                }
+            }
+            continue;
+        }
+
+        let res = if use_multi {
+            dispatch_obsidian_uri_multi_vault(&registry, Some("primary"), raw_uri, &opts)?
+        } else {
+            dispatch_obsidian_uri(&primary_vault, raw_uri, &opts)?
+        };
+
+        let val = serde_json::to_value(&res)?;
+        if let Some(exp_action) = check
+            .get("expected_action")
+            .and_then(serde_json::Value::as_str)
+        {
+            let got = val.get("action").and_then(serde_json::Value::as_str);
+            if got != Some(exp_action) {
+                failures.push(format!(
+                    "uri('{raw_uri}') action: got {got:?}, expected Some({exp_action:?})"
+                ));
+            }
+        }
+        if let Some(exp_path) = check
+            .get("expected_path")
+            .and_then(serde_json::Value::as_str)
+        {
+            let got = val.get("path").and_then(serde_json::Value::as_str);
+            if got != Some(exp_path) {
+                failures.push(format!(
+                    "uri('{raw_uri}') path: got {got:?}, expected Some({exp_path:?})"
+                ));
+            }
+        }
+        if let Some(exp_mode) = check
+            .get("expected_mode")
+            .and_then(serde_json::Value::as_str)
+        {
+            let got = val.get("mode").and_then(serde_json::Value::as_str);
+            if got != Some(exp_mode) {
+                failures.push(format!(
+                    "uri('{raw_uri}') mode: got {got:?}, expected Some({exp_mode:?})"
+                ));
+            }
+        }
+        if let Some(exp_line) = check
+            .get("expected_matched_line")
+            .and_then(serde_json::Value::as_u64)
+        {
+            let got = val.get("matched_line").and_then(serde_json::Value::as_u64);
+            if got != Some(exp_line) {
+                failures.push(format!(
+                    "uri('{raw_uri}') matched_line: got {got:?}, expected Some({exp_line})"
+                ));
+            }
+        }
+        if let Some(exp_vault) = check
+            .get("expected_vault")
+            .and_then(serde_json::Value::as_str)
+        {
+            let got = val.get("vault").and_then(serde_json::Value::as_str);
+            if got != Some(exp_vault) {
+                failures.push(format!(
+                    "uri('{raw_uri}') vault: got {got:?}, expected Some({exp_vault:?})"
+                ));
+            }
+        }
+        if let Some(exp_hits) = check
+            .get("expected_min_hits")
+            .and_then(serde_json::Value::as_u64)
+        {
+            let got = val
+                .get("total_hits")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0);
+            if got < exp_hits {
+                failures.push(format!(
+                    "uri('{raw_uri}') total_hits: got {got}, expected >= {exp_hits}"
+                ));
+            }
+        }
+        if let Some(needles) = check
+            .get("expected_content_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            let content = val
+                .get("content")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            for n in needles.iter().filter_map(serde_json::Value::as_str) {
+                if !content.contains(n) {
+                    failures.push(format!(
+                        "uri('{raw_uri}') content missing '{n}' in:\n{content}"
+                    ));
+                }
+            }
+        }
+        match res {
+            UriDispatchResult::Open { .. }
+            | UriDispatchResult::New { .. }
+            | UriDispatchResult::Search { .. }
+            | UriDispatchResult::Daily { .. } => {}
+        }
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+fn check_flashcard_sm2_cases(
+    idx: &VaultIndex,
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(fc_check) = fixture.get("flashcard_checks") else {
+        return Ok(());
+    };
+    *checks_run += 1;
+
+    let parsed = extract_vault_flashcards(idx);
+    if let Some(exp_count) = fc_check
+        .get("expected_parsed_count")
+        .and_then(serde_json::Value::as_u64)
+    {
+        if parsed.len() != exp_count as usize {
+            failures.push(format!(
+                "flashcards parsed_count: got {}, expected {exp_count}",
+                parsed.len()
+            ));
+        }
+    }
+    if let Some(exp_decks) = fc_check.get("expected_decks").and_then(sorted_string_array) {
+        let mut got: Vec<String> = parsed
+            .iter()
+            .map(|c| c.deck.clone())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        got.sort();
+        if got != exp_decks {
+            failures.push(format!(
+                "flashcards decks: got {got:?}, expected {exp_decks:?}"
+            ));
+        }
+    }
+    if let Some(exp_fronts) = fc_check
+        .get("expected_fronts_contains")
+        .and_then(serde_json::Value::as_array)
+    {
+        for f in exp_fronts.iter().filter_map(serde_json::Value::as_str) {
+            if !parsed.iter().any(|c| c.front == f) {
+                failures.push(format!("flashcards missing expected front '{f}'"));
+            }
+        }
+    }
+    if let Some(forbidden_fronts) = fc_check
+        .get("expected_fronts_absent")
+        .and_then(serde_json::Value::as_array)
+    {
+        for f in forbidden_fronts
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+        {
+            if parsed.iter().any(|c| c.front.contains(f)) {
+                failures.push(format!("flashcards unexpectedly parsed '{f}'"));
+            }
+        }
+    }
+
+    if let Some(sqlite_spec) = fc_check.get("sqlite_sm2") {
+        let dir = make_temp_dir("flashcards_sm2")?;
+        write_vault_files(&dir, files)?;
+        let initial_date = sqlite_spec
+            .get("initial_date")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("2026-12-10");
+
+        let mut store = VaultStore::open(&dir)?;
+        store.refresh()?;
+        let sync_stats = store.sync_flashcards(initial_date)?;
+        if let Some(exp_added) = sqlite_spec
+            .get("expected_added")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if sync_stats.added != exp_added as usize {
+                failures.push(format!(
+                    "flashcards sync added: got {}, expected {exp_added}",
+                    sync_stats.added
+                ));
+            }
+        }
+
+        if let Some(steps) = sqlite_spec
+            .get("review_steps")
+            .and_then(serde_json::Value::as_array)
+        {
+            for step in steps {
+                let front_match = step
+                    .get("front")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or("sm2 review_step missing front")?;
+                let quality = step
+                    .get("quality")
+                    .and_then(serde_json::Value::as_u64)
+                    .ok_or("sm2 review_step missing quality")? as u8;
+                let date = step
+                    .get("date")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or("sm2 review_step missing date")?;
+
+                let cards = store.list_flashcards(None)?;
+                let Some(card) = cards.iter().find(|c| c.front == front_match) else {
+                    failures.push(format!("sm2 review_step: card '{front_match}' not found"));
+                    continue;
+                };
+                let updated = store.review_flashcard(&card.card_id, quality, date)?;
+                if let Some(exp_reps) = step
+                    .get("expected_repetitions")
+                    .and_then(serde_json::Value::as_u64)
+                {
+                    if updated.state.repetitions != exp_reps as u32 {
+                        failures.push(format!(
+                            "sm2('{front_match}', q={quality}) reps: got {}, expected {exp_reps}",
+                            updated.state.repetitions
+                        ));
+                    }
+                }
+                if let Some(exp_int) = step
+                    .get("expected_interval_days")
+                    .and_then(serde_json::Value::as_u64)
+                {
+                    if updated.state.interval_days != exp_int as u32 {
+                        failures.push(format!(
+                            "sm2('{front_match}', q={quality}) interval_days: got {}, expected {exp_int}",
+                            updated.state.interval_days
+                        ));
+                    }
+                }
+                if let Some(exp_due) = step
+                    .get("expected_due_date")
+                    .and_then(serde_json::Value::as_str)
+                {
+                    if updated.state.due_date != exp_due {
+                        failures.push(format!(
+                            "sm2('{front_match}', q={quality}) due_date: got '{}', expected '{exp_due}'",
+                            updated.state.due_date
+                        ));
+                    }
+                }
+                if let Some(exp_lapses) = step
+                    .get("expected_lapses")
+                    .and_then(serde_json::Value::as_u64)
+                {
+                    if updated.state.lapses != exp_lapses as u32 {
+                        failures.push(format!(
+                            "sm2('{front_match}', q={quality}) lapses: got {}, expected {exp_lapses}",
+                            updated.state.lapses
+                        ));
+                    }
+                }
+                if let Some(min_ef) = step
+                    .get("expected_min_ease_factor")
+                    .and_then(serde_json::Value::as_f64)
+                {
+                    if updated.state.ease_factor < min_ef {
+                        failures.push(format!(
+                            "sm2('{front_match}', q={quality}) ease_factor {} < {min_ef}",
+                            updated.state.ease_factor
+                        ));
+                    }
+                }
+            }
+        }
+
+        drop(store);
+        let reopened = VaultStore::open(&dir)?;
+        if let Some(due_checks) = sqlite_spec
+            .get("due_checks")
+            .and_then(serde_json::Value::as_array)
+        {
+            for dc in due_checks {
+                let date = dc
+                    .get("date")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or(initial_date);
+                let deck = dc.get("deck").and_then(serde_json::Value::as_str);
+                let due = reopened.due_flashcards(date, deck, 100)?;
+                if let Some(exp_due_cnt) = dc
+                    .get("expected_due_count")
+                    .and_then(serde_json::Value::as_u64)
+                {
+                    if due.len() != exp_due_cnt as usize {
+                        failures.push(format!(
+                            "flashcards due(date={date}, deck={deck:?}): got {}, expected {exp_due_cnt}",
+                            due.len()
+                        ));
+                    }
+                }
+            }
+        }
+
+        if let Some(remove_note) = sqlite_spec
+            .get("delete_note_and_resync")
+            .and_then(serde_json::Value::as_str)
+        {
+            drop(reopened);
+            let _ = fs::remove_file(dir.join(remove_note));
+            let mut store2 = VaultStore::open(&dir)?;
+            store2.refresh()?;
+            let s2 = store2.sync_flashcards(initial_date)?;
+            if let Some(exp_pruned) = sqlite_spec
+                .get("expected_pruned")
+                .and_then(serde_json::Value::as_u64)
+            {
+                if s2.pruned != exp_pruned as usize {
+                    failures.push(format!(
+                        "flashcards resync pruned: got {}, expected {exp_pruned}",
+                        s2.pruned
+                    ));
+                }
+            }
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    Ok(())
+}
+
+fn check_federation_cases(
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(fed_spec) = fixture.get("federation_checks") else {
+        return Ok(());
+    };
+    *checks_run += 1;
+
+    let vaults_obj = fed_spec
+        .get("vaults")
+        .and_then(serde_json::Value::as_object)
+        .ok_or("federation_checks missing vaults map")?;
+
+    let mut vaults_map: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    for (vname, vfiles_val) in vaults_obj {
+        let vfiles: BTreeMap<String, String> = serde_json::from_value(vfiles_val.clone())?;
+        vaults_map.insert(vname.clone(), vfiles);
+    }
+
+    let on_disk = fed_spec
+        .get("on_disk")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    let use_fts = fed_spec
+        .get("use_fts_stores")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+
+    let tmp_dir = if on_disk || use_fts {
+        Some(make_temp_dir("federation")?)
+    } else {
+        None
+    };
+
+    let fed = if let Some(ref base_dir) = tmp_dir {
+        let mut specs: Vec<(String, PathBuf)> = Vec::new();
+        for (vname, vfiles) in &vaults_map {
+            let vdir = base_dir.join(vname);
+            fs::create_dir_all(&vdir)?;
+            write_vault_files(&vdir, vfiles)?;
+            specs.push((vname.clone(), vdir));
+        }
+
+        if fed_spec
+            .get("test_cross_vault_symlink_blocked")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+        {
+            #[cfg(unix)]
+            {
+                if let (Some((_, dir_a)), Some((_, dir_b))) = (specs.first(), specs.get(1)) {
+                    let secret = dir_b.join("Secret.md");
+                    fs::write(&secret, "# Top Secret\nDo not leak across vaults.\n")?;
+                    let escape_link = dir_a.join("Leak.md");
+                    std::os::unix::fs::symlink(&secret, &escape_link)?;
+                    let attempt = FederatedVaults::open_dirs(&specs);
+                    let _ = fs::remove_file(&escape_link);
+                    if attempt.is_ok() {
+                        failures.push(
+                            "federation failed to block cross-vault escaping symlink!".into(),
+                        );
+                    }
+                }
+            }
+        }
+
+        FederatedVaults::open_dirs(&specs)?
+    } else {
+        FederatedVaults::from_in_memory(&vaults_map)?
+    };
+
+    if let Some(queries) = fed_spec
+        .get("queries")
+        .and_then(serde_json::Value::as_array)
+    {
+        for qspec in queries {
+            let query = qspec
+                .get("query")
+                .and_then(serde_json::Value::as_str)
+                .ok_or("federation query missing query")?;
+            let mode = match qspec
+                .get("mode")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("hybrid")
+            {
+                "structured" => FederatedSearchMode::Structured,
+                _ => FederatedSearchMode::Hybrid,
+            };
+            let mut cfg = FederatedSearchConfig {
+                mode,
+                ..FederatedSearchConfig::default()
+            };
+            if let Some(lim) = qspec.get("limit").and_then(serde_json::Value::as_u64) {
+                cfg.limit = lim as usize;
+            }
+            if let Some(vf) = qspec
+                .get("vault_filter")
+                .and_then(serde_json::Value::as_array)
+            {
+                for v in vf.iter().filter_map(serde_json::Value::as_str) {
+                    cfg.vault_filter.insert(v.to_string());
+                }
+            }
+
+            let rep = if use_fts {
+                fed.search_with_fts_stores(query, &cfg)?
+            } else {
+                fed.search(query, &cfg)?
+            };
+
+            if let Some(exp_vaults) = qspec
+                .get("expected_vaults_searched")
+                .and_then(sorted_string_array)
+            {
+                let mut got = rep.vaults_searched.clone();
+                got.sort();
+                if got != exp_vaults {
+                    failures.push(format!(
+                        "federation('{query}') vaults_searched: got {got:?}, expected {exp_vaults:?}"
+                    ));
+                }
+            }
+            if let Some(exp_top_vault) = qspec
+                .get("expected_top_vault")
+                .and_then(serde_json::Value::as_str)
+            {
+                let got = rep.hits.first().map(|h| h.vault.as_str());
+                if got != Some(exp_top_vault) {
+                    failures.push(format!(
+                        "federation('{query}') top_vault: got {got:?}, expected Some({exp_top_vault:?})"
+                    ));
+                }
+            }
+            if let Some(exp_top_path) = qspec
+                .get("expected_top_path")
+                .and_then(serde_json::Value::as_str)
+            {
+                let got = rep.hits.first().map(|h| h.path.as_str());
+                if got != Some(exp_top_path) {
+                    failures.push(format!(
+                        "federation('{query}') top_path: got {got:?}, expected Some({exp_top_path:?})"
+                    ));
+                }
+            }
+            if let Some(exp_total) = qspec
+                .get("expected_total_hits")
+                .and_then(serde_json::Value::as_u64)
+            {
+                if rep.total_hits != exp_total as usize {
+                    failures.push(format!(
+                        "federation('{query}') total_hits: got {}, expected {exp_total}",
+                        rep.total_hits
+                    ));
+                }
+            }
+            if let Some(absent_vaults) = qspec
+                .get("expected_absent_vaults")
+                .and_then(serde_json::Value::as_array)
+            {
+                for v in absent_vaults.iter().filter_map(serde_json::Value::as_str) {
+                    if rep.hits.iter().any(|h| h.vault == v) {
+                        failures.push(format!(
+                            "federation('{query}') unexpectedly returned hits from vault '{v}'"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(base_dir) = tmp_dir {
+        let _ = fs::remove_dir_all(&base_dir);
+    }
+    Ok(())
+}
+
+fn check_pass7_e2e_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(e2e) = fixture.get("pass7_e2e_check") else {
+        return Ok(());
+    };
+    *checks_run += 1;
+    let mode = e2e
+        .get("mode")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("workflow");
+
+    let dir = make_temp_dir("pass7_e2e")?;
+    let vault = dir.join("vault");
+    fs::create_dir_all(&vault)?;
+    write_vault_files(&vault, files)?;
+
+    if mode == "workflow" {
+        let uri_new = "obsidian://new?file=Study/SpacedRep.md&content=%23flashcards%2Fsystems%0AWhat%20does%20RRF%20stand%20for%3F%20%3A%3A%20Reciprocal%20Rank%20Fusion%0ASee%20%5B%5BCoreSearch%5D%5D%0A";
+        let _ = dispatch_obsidian_uri(&vault, uri_new, &UriDispatchOptions::default())?;
+
+        let mut store = VaultStore::open(&vault)?;
+        store.refresh()?;
+        let fc_stats = store.sync_flashcards("2026-12-10")?;
+        if fc_stats.total_cards == 0 {
+            failures.push("pass7_e2e expected >= 1 synced flashcard".into());
+        }
+        let due = store.due_flashcards("2026-12-10", Some("systems"), 10)?;
+        if let Some(first_card) = due.first() {
+            let reviewed = store.review_flashcard(&first_card.card_id, 5, "2026-12-10")?;
+            if reviewed.state.due_date != "2026-12-11" {
+                failures.push(format!(
+                    "pass7_e2e SM-2 due_date: got '{}', expected '2026-12-11'",
+                    reviewed.state.due_date
+                ));
+            }
+        } else {
+            failures.push("pass7_e2e expected due card in deck 'systems'".into());
+        }
+
+        let laid = auto_layout_canvas_in_vault(
+            &vault,
+            "Architecture.canvas",
+            &CanvasLayoutConfig::default(),
+            false,
+        )?;
+        if laid.overlap_pairs_after != 0 {
+            failures.push("pass7_e2e canvas auto-layout left overlaps".into());
+        }
+
+        let idx = index_directory(&vault)?;
+        let h_hits = hybrid_search_with_store(
+            &idx,
+            &store,
+            "Reciprocal Rank Fusion",
+            &HybridSearchConfig::default(),
+        )?;
+        if h_hits.is_empty() {
+            failures.push("pass7_e2e hybrid FTS5+RRF search returned 0 hits".into());
+        }
+        let qs_hits = quick_switch(&idx, "SpRep", 5);
+        if !qs_hits.iter().any(|h| h.path == "Study/SpacedRep.md") {
+            failures.push("pass7_e2e quick_switch missed Study/SpacedRep.md".into());
+        }
+        let rel = find_related_notes(&idx, "Study/SpacedRep.md", &RelatedNotesConfig::default())?;
+        if !rel.related.iter().any(|r| r.path == "CoreSearch.md") {
+            failures.push("pass7_e2e related notes missed CoreSearch.md".into());
+        }
+        let csync = inspect_canvas_graph_sync(&idx, "Architecture.canvas")?;
+        if csync.outgoing_notes.is_empty() {
+            failures.push("pass7_e2e canvas graph sync missed outgoing notes".into());
+        }
+    } else if mode == "scale_gate" {
+        let idx = index_directory(&vault)?;
+        let qs_t0 = Instant::now();
+        let qs_hits = quick_switch(&idx, "Note_00420", 10);
+        let qs_ms = qs_t0.elapsed().as_secs_f64() * 1000.0;
+        if qs_hits.first().map(|h| h.name.as_str()) != Some("Note_00420") {
+            failures.push(format!(
+                "pass7_scale_gate quick_switch top mismatch: {:?}",
+                qs_hits.first().map(|h| &h.name)
+            ));
+        }
+        let max_qs_ms = e2e
+            .get("max_quick_switch_ms")
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(5.0);
+        let eff_qs_limit = if cfg!(debug_assertions) {
+            max_qs_ms * 12.0
+        } else {
+            max_qs_ms
+        };
+        if qs_ms > eff_qs_limit {
+            failures.push(format!(
+                "pass7_scale_gate quick_switch {qs_ms:.2}ms > {eff_qs_limit:.2}ms"
+            ));
+        }
+
+        let h_hits = hybrid_search(&idx, "Note_00420 Synthetic", &HybridSearchConfig::default());
+        if h_hits.first().map(|h| h.name.as_str()) != Some("Note_00420") {
+            failures.push("pass7_scale_gate hybrid_search top mismatch".into());
+        }
+        let rel = find_related_notes(&idx, "Note_00420", &RelatedNotesConfig::default())?;
+        if rel.related.is_empty() {
+            failures.push("pass7_scale_gate related_notes returned empty".into());
         }
     }
 

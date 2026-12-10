@@ -1,0 +1,10 @@
+{
+  "synthetic": {
+    "note_count": 1000
+  },
+  "expected_notes": 1000,
+  "pass7_e2e_check": {
+    "mode": "scale_gate",
+    "max_quick_switch_ms": 5.0
+  }
+}

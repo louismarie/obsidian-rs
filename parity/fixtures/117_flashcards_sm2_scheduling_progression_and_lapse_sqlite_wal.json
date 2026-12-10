@@ -1,0 +1,72 @@
+{
+  "files": {
+    "Study/Core.md": "---\ntags: [flashcards/core]\n---\nWhat is RRF? :: Reciprocal Rank Fusion\nWhat is WAL? :: Write-Ahead Logging\n",
+    "Study/Temp.md": "---\ntags: [flashcards/temp]\n---\nTemporary card? :: Will be pruned\n"
+  },
+  "expected_notes": 2,
+  "flashcard_checks": {
+    "expected_parsed_count": 3,
+    "sqlite_sm2": {
+      "initial_date": "2026-12-10",
+      "expected_added": 3,
+      "review_steps": [
+        {
+          "front": "What is RRF?",
+          "quality": 5,
+          "date": "2026-12-10",
+          "expected_repetitions": 1,
+          "expected_interval_days": 1,
+          "expected_due_date": "2026-12-11",
+          "expected_lapses": 0,
+          "expected_min_ease_factor": 2.59
+        },
+        {
+          "front": "What is RRF?",
+          "quality": 4,
+          "date": "2026-12-11",
+          "expected_repetitions": 2,
+          "expected_interval_days": 6,
+          "expected_due_date": "2026-12-17",
+          "expected_lapses": 0
+        },
+        {
+          "front": "What is RRF?",
+          "quality": 4,
+          "date": "2026-12-17",
+          "expected_repetitions": 3,
+          "expected_interval_days": 16,
+          "expected_due_date": "2027-01-02",
+          "expected_lapses": 0
+        },
+        {
+          "front": "What is WAL?",
+          "quality": 1,
+          "date": "2026-12-10",
+          "expected_repetitions": 0,
+          "expected_interval_days": 1,
+          "expected_due_date": "2026-12-11",
+          "expected_lapses": 1,
+          "expected_min_ease_factor": 1.3
+        }
+      ],
+      "due_checks": [
+        {
+          "date": "2026-12-10",
+          "expected_due_count": 1
+        },
+        {
+          "date": "2026-12-11",
+          "deck": "core",
+          "expected_due_count": 1
+        },
+        {
+          "date": "2027-01-02",
+          "deck": "core",
+          "expected_due_count": 2
+        }
+      ],
+      "delete_note_and_resync": "Study/Temp.md",
+      "expected_pruned": 1
+    }
+  }
+}

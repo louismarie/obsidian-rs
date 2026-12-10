@@ -1,0 +1,34 @@
+{
+  "files": {
+    "Projects/Alpha.md": "# Alpha Overview\nIntro line.\n## Milestones\nLaunch target ^m1\n#rust\n",
+    "Projects/Beta.md": "Links back to [[Alpha]].\n"
+  },
+  "expected_notes": 2,
+  "uri_router_checks": [
+    {
+      "uri": "obsidian://open?file=Projects%2FAlpha.md%23Milestones",
+      "expected_action": "open",
+      "expected_path": "Projects/Alpha.md",
+      "expected_matched_line": 3,
+      "expected_content_contains": ["Launch target"]
+    },
+    {
+      "uri": "obsidian://open?file=Alpha&block=m1",
+      "expected_action": "open",
+      "expected_path": "Projects/Alpha.md",
+      "expected_matched_line": 4
+    },
+    {
+      "uri": "obsidian://search?query=tag%3A%23rust",
+      "expected_action": "search",
+      "expected_mode": "structured",
+      "expected_min_hits": 1
+    },
+    {
+      "uri": "obsidian://search?query=Alpha%20Milestones&hybrid=true&limit=5",
+      "expected_action": "search",
+      "expected_mode": "hybrid",
+      "expected_min_hits": 1
+    }
+  ]
+}

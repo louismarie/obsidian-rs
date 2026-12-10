@@ -1,0 +1,58 @@
+{
+  "files": {
+    "Safe.md": "# Safe Note\n"
+  },
+  "expected_notes": 1,
+  "uri_router_checks": [
+    {
+      "uri": "obsidian://open?file=../../etc/passwd",
+      "parse_only": true,
+      "expected_error_contains": "traversal"
+    },
+    {
+      "uri": "obsidian://open?file=%2e%2e%2fsecret.md",
+      "parse_only": true,
+      "expected_error_contains": "traversal"
+    },
+    {
+      "uri": "obsidian://open?file=Safe%00.md",
+      "parse_only": true,
+      "expected_error_contains": "NUL"
+    },
+    {
+      "uri": "obsidian://open?vault=../escape&file=Safe.md",
+      "parse_only": true,
+      "expected_error_contains": "vault"
+    },
+    {
+      "uri": "obsidian://open?file=/etc/shadow",
+      "parse_only": true,
+      "expected_error_contains": "absolute"
+    },
+    {
+      "uri": "obsidian://new?file=Safe2.md&content=%3Cscript%3Ealert(1)%3C/script%3E",
+      "parse_only": true,
+      "expected_error_contains": "XSS"
+    },
+    {
+      "uri": "obsidian://search?query=javascript:alert(document.cookie)",
+      "parse_only": true,
+      "expected_error_contains": "XSS"
+    },
+    {
+      "uri": "obsidian://open?file=Safe.md&heading=Intro%3Cimg%20onerror%3Dalert(1)%3E",
+      "parse_only": true,
+      "expected_error_contains": "XSS"
+    },
+    {
+      "uri": "javascript://open?file=Safe.md",
+      "parse_only": true,
+      "expected_error_contains": "scheme"
+    },
+    {
+      "uri": "obsidian://daily?folder=..%2Foutside&date=2026-12-10",
+      "parse_only": true,
+      "expected_error_contains": "traversal"
+    }
+  ]
+}

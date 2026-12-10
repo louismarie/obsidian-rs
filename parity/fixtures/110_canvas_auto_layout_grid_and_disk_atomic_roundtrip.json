@@ -1,0 +1,18 @@
+{
+  "files": {
+    "Boards/Cards.canvas": "{\n  \"nodes\": [\n    { \"id\": \"c1\", \"type\": \"text\", \"x\": 0, \"y\": 0, \"width\": 180, \"height\": 80, \"text\": \"Card 1\" },\n    { \"id\": \"c2\", \"type\": \"text\", \"x\": 5, \"y\": 5, \"width\": 320, \"height\": 160, \"text\": \"Card 2 Wide\" },\n    { \"id\": \"c3\", \"type\": \"text\", \"x\": 10, \"y\": 10, \"width\": 200, \"height\": 120, \"text\": \"Card 3\" },\n    { \"id\": \"c4\", \"type\": \"text\", \"x\": 15, \"y\": 15, \"width\": 240, \"height\": 90, \"text\": \"Card 4\" },\n    { \"id\": \"c5\", \"type\": \"text\", \"x\": 20, \"y\": 20, \"width\": 210, \"height\": 110, \"text\": \"Card 5\" }\n  ],\n  \"edges\": [\n    { \"id\": \"e1\", \"fromNode\": \"c1\", \"toNode\": \"c2\" }\n  ]\n}"
+  },
+  "expected_notes": 0,
+  "expected_canvases": 1,
+  "canvas_layout_checks": [
+    {
+      "path": "Boards/Cards.canvas",
+      "algorithm": "grid",
+      "columns": 2,
+      "on_disk": true,
+      "expected_min_overlap_before": 6,
+      "expected_edges_preserved": 1,
+      "verify_determinism": true
+    }
+  ]
+}

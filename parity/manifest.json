@@ -512,6 +512,106 @@
       "id": "102_pass6_scale_refactor_and_snapshot_500_notes_gate",
       "description": "500-note scale gate verifying vault-wide tag/prop refactoring, AES-256-GCM snapshot create & restore, and analytics JSON graph export latency & integrity",
       "fixture": "fixtures/102_pass6_scale_refactor_and_snapshot_500_notes_gate.json"
+    },
+    {
+      "id": "103_hybrid_search_rrf_bm25_tfidf_fuzzy_ranking",
+      "description": "Hybrid Reciprocal Rank Fusion (RRF) search combining Okapi BM25, TF-IDF cosine similarity, and fuzzy subsequence title/alias scoring",
+      "fixture": "fixtures/103_hybrid_search_rrf_bm25_tfidf_fuzzy_ranking.json"
+    },
+    {
+      "id": "104_hybrid_search_sqlite_fts5_rrf_disk_fusion",
+      "description": "Disk-backed SQLite WAL FTS5 BM25 + TF-IDF cosine + fuzzy subsequence RRF search with snippet extraction",
+      "fixture": "fixtures/104_hybrid_search_sqlite_fts5_rrf_disk_fusion.json"
+    },
+    {
+      "id": "105_quick_switcher_fuzzy_paths_aliases_headings",
+      "description": "Sub-5ms fuzzy Quick Switcher matching note stems, YAML aliases, vault-relative paths, camelCase/boundary subsequences, and headings",
+      "fixture": "fixtures/105_quick_switcher_fuzzy_paths_aliases_headings.json"
+    },
+    {
+      "id": "106_related_notes_links_two_hop_jaccard_tags_tfidf",
+      "description": "Related Notes ranking combining direct/shared links, 2-hop undirected Jaccard graph similarity, hierarchical tags, and TF-IDF cosine overlap",
+      "fixture": "fixtures/106_related_notes_links_two_hop_jaccard_tags_tfidf.json"
+    },
+    {
+      "id": "107_related_notes_alias_resolution_and_missing_target_error",
+      "description": "Related Notes flexible lookup by YAML alias and shortest-path stem with typed error on missing target",
+      "fixture": "fixtures/107_related_notes_alias_resolution_and_missing_target_error.json"
+    },
+    {
+      "id": "108_canvas_auto_layout_sugiyama_dag_top_down_and_left_right",
+      "description": "Deterministic Canvas hierarchical Sugiyama DAG auto-layout (top-down & left-right) eliminating overlaps, preserving edges, and enforcing layer monotonicity",
+      "fixture": "fixtures/108_canvas_auto_layout_sugiyama_dag_top_down_and_left_right.json"
+    },
+    {
+      "id": "109_canvas_auto_layout_groups_bounding_box_and_cyclic_graph",
+      "description": "Canvas auto-layout preserving and resizing group bounding boxes around member nodes while deterministically breaking feedback cycles with zero overlap",
+      "fixture": "fixtures/109_canvas_auto_layout_groups_bounding_box_and_cyclic_graph.json"
+    },
+    {
+      "id": "110_canvas_auto_layout_grid_and_disk_atomic_roundtrip",
+      "description": "Deterministic Canvas grid layout with heterogeneous node sizes and atomic on-disk roundtrip verification",
+      "fixture": "fixtures/110_canvas_auto_layout_grid_and_disk_atomic_roundtrip.json"
+    },
+    {
+      "id": "111_canvas_bidirectional_graph_sync_and_dangling_file_nodes",
+      "description": "Bidirectional .canvas <-> Markdown backlink graph sync, implied file-to-file edges, and dangling file-node / text-wikilink detection",
+      "fixture": "fixtures/111_canvas_bidirectional_graph_sync_and_dangling_file_nodes.json"
+    },
+    {
+      "id": "112_obsidian_uri_open_heading_block_and_search_dispatch",
+      "description": "obsidian://open (percent-encoded path, #heading, #^block) and obsidian://search (structured & hybrid RRF) URI dispatch",
+      "fixture": "fixtures/112_obsidian_uri_open_heading_block_and_search_dispatch.json"
+    },
+    {
+      "id": "113_obsidian_uri_new_append_prepend_template_and_daily",
+      "description": "obsidian://new (create, append, prepend, template) and obsidian://daily URI dispatch with atomic writes",
+      "fixture": "fixtures/113_obsidian_uri_new_append_prepend_template_and_daily.json"
+    },
+    {
+      "id": "114_obsidian_uri_security_traversal_nul_xss_vault_escape",
+      "description": "Adversarial obsidian:// URI security rejection for ../, %2e%2e%2f, %00 NUL bytes, absolute paths, XSS payloads, non-obsidian schemes, and vault escapes",
+      "fixture": "fixtures/114_obsidian_uri_security_traversal_nul_xss_vault_escape.json"
+    },
+    {
+      "id": "115_obsidian_uri_multi_vault_routing_and_unknown_vault_rejection",
+      "description": "Multi-vault obsidian:// URI registry routing with strict named vault isolation and unknown vault rejection",
+      "fixture": "fixtures/115_obsidian_uri_multi_vault_routing_and_unknown_vault_rejection.json"
+    },
+    {
+      "id": "116_flashcards_inline_bidirectional_and_multiline_blocks",
+      "description": "Flashcard parser extracting inline :: / bidirectional ::: and #flashcards multiline ? / ?? blocks while skipping frontmatter, code fences, and Dataview fields",
+      "fixture": "fixtures/116_flashcards_inline_bidirectional_and_multiline_blocks.json"
+    },
+    {
+      "id": "117_flashcards_sm2_scheduling_progression_and_lapse_sqlite_wal",
+      "description": "Deterministic SM-2 spaced-repetition scheduling progression, lapse reset with 1.3 ease floor, SQLite WAL persistence across reopen, and deletion pruning",
+      "fixture": "fixtures/117_flashcards_sm2_scheduling_progression_and_lapse_sqlite_wal.json"
+    },
+    {
+      "id": "118_federated_search_multi_vault_hybrid_and_structured",
+      "description": "Multi-vault federated search across isolated vaults in hybrid RRF and structured Obsidian modes with vault_filter confinement",
+      "fixture": "fixtures/118_federated_search_multi_vault_hybrid_and_structured.json"
+    },
+    {
+      "id": "119_federated_search_disk_fts5_and_cross_vault_symlink_confinement",
+      "description": "Disk-backed multi-vault federation with per-vault isolated SQLite WAL FTS5 caches and cross-vault escaping-symlink blocking",
+      "fixture": "fixtures/119_federated_search_disk_fts5_and_cross_vault_symlink_confinement.json"
+    },
+    {
+      "id": "120_pass7_e2e_uri_flashcards_canvas_hybrid_related_workflow",
+      "description": "End-to-end Pass 7 workflow: obsidian://new -> SQLite WAL SM-2 flashcard review -> Canvas DAG auto-layout -> FTS5+RRF hybrid search -> Quick Switcher -> Related Notes -> Canvas graph sync",
+      "fixture": "fixtures/120_pass7_e2e_uri_flashcards_canvas_hybrid_related_workflow.json"
+    },
+    {
+      "id": "121_pass7_scale_quick_switch_sub5ms_and_rrf_1000_notes_gate",
+      "description": "1,000-note synthetic vault scale gate verifying sub-5ms fuzzy Quick Switcher, Hybrid RRF search, and Related Notes ranking",
+      "fixture": "fixtures/121_pass7_scale_quick_switch_sub5ms_and_rrf_1000_notes_gate.json"
+    },
+    {
+      "id": "122_flashcards_deck_filtering_and_bidirectional_sm2_independence",
+      "description": "Bidirectional flashcard forward/reverse independent card IDs and independent SM-2 review schedules persisted in SQLite WAL",
+      "fixture": "fixtures/122_flashcards_deck_filtering_and_bidirectional_sm2_independence.json"
     }
   ]
 }

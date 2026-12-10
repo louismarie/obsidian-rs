@@ -1,0 +1,22 @@
+{
+  "files": {
+    "GroupedCycle.canvas": "{\n  \"nodes\": [\n    { \"id\": \"g_core\", \"type\": \"group\", \"x\": -20, \"y\": -20, \"width\": 300, \"height\": 220, \"label\": \"Core\" },\n    { \"id\": \"a\", \"type\": \"text\", \"x\": 10, \"y\": 10, \"width\": 200, \"height\": 90, \"text\": \"A\" },\n    { \"id\": \"b\", \"type\": \"text\", \"x\": 20, \"y\": 20, \"width\": 200, \"height\": 90, \"text\": \"B\" },\n    { \"id\": \"c\", \"type\": \"text\", \"x\": 30, \"y\": 30, \"width\": 200, \"height\": 90, \"text\": \"C\" },\n    { \"id\": \"g_ui\", \"type\": \"group\", \"x\": 400, \"y\": -20, \"width\": 260, \"height\": 180, \"label\": \"UI\" },\n    { \"id\": \"u1\", \"type\": \"text\", \"x\": 420, \"y\": 10, \"width\": 200, \"height\": 90, \"text\": \"View\" }\n  ],\n  \"edges\": [\n    { \"id\": \"e1\", \"fromNode\": \"a\", \"toNode\": \"b\" },\n    { \"id\": \"e2\", \"fromNode\": \"b\", \"toNode\": \"c\" },\n    { \"id\": \"e3\", \"fromNode\": \"c\", \"toNode\": \"a\", \"label\": \"feedback\" },\n    { \"id\": \"e4\", \"fromNode\": \"b\", \"toNode\": \"u1\" }\n  ]\n}"
+  },
+  "expected_notes": 0,
+  "expected_canvases": 1,
+  "canvas_layout_checks": [
+    {
+      "path": "GroupedCycle.canvas",
+      "algorithm": "hierarchical",
+      "direction": "top-down",
+      "expected_min_overlap_before": 3,
+      "expected_edges_preserved": 4,
+      "expected_groups_resized": 2,
+      "expected_group_members": {
+        "g_core": ["a", "b", "c"],
+        "g_ui": ["u1"]
+      },
+      "verify_determinism": true
+    }
+  ]
+}

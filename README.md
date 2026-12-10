@@ -3,9 +3,9 @@
 > **Independent clean-room Rust reimplementation targeting compatibility with Obsidian (Electron / Markdown Vault Format).**
 > Not affiliated with or endorsed by the upstream project or trademark holders.
 
-Native Rust Markdown vault engine, **3-way semantic YAML frontmatter & section-aware Markdown merge** (`merge`), **AES-256-GCM encrypted vault snapshots** with zip-bomb & path-traversal confinement (`snapshot create`/`restore`/`verify`), **Templater-compatible template macro engine** (`new --template`), **atomic vault-wide tag & property refactorer** with unified diff preview (`refactor tag`/`prop`), **ecosystem interop** (`import-roam`, `export-hugo`, `export-json-graph`), **Obsidian `.base` database views & computed formulas engine** (`base` CLI, `/api/bases`, static `publish` rendering), **Knowledge Graph analytics engine** (deterministic power-iteration PageRank, connected-component topic clusters, shortest path, hubs, Tarjan bridges & articulation points, orphans, unresolved-link reports), **live incremental OS `notify` filesystem `watch` daemon** (`watch` & `serve --watch` syncing SQLite WAL + pushing granular SSE events `note_updated`/`note_deleted`/`base_updated`), persistent incremental SQLite FTS5 + indexed inline-fields/tasks store, Dataview DQL runtime (`TABLE`/`LIST`/`TASK`, inline `key:: val` fields, Obsidian Tasks emoji metadata `📅 ⏫ 🔁`), exact heading/block transclusions with strict cycle detection, XSS-sanitized HTML & Obsidian Publish static site generator (`publish`), path/symlink-confined live HTTP wiki editor with RFC 9110 `412`/`413` & real-time SSE hot-reload (`serve`), Daily Notes & template engine (`daily`), Vault Health Linter (`doctor`), JSON Canvas 1.0 parser, and atomic vault-wide link refactoring (`rename`) compatible with Obsidian vaults.
+Native Rust Markdown vault engine, **Hybrid BM25/FTS5 + TF-IDF cosine + fuzzy subsequence Reciprocal Rank Fusion (`RRF`) search** (`hybrid-search`), **sub-5ms fuzzy Quick Switcher** matching note names, paths, headings & YAML `aliases` (`quick-switch`), **Related Notes ranking** combining shared links, 2-hop Jaccard graph similarity, shared tags & TF-IDF term overlap (`related`), **Obsidian JSON Canvas 1.0 Sugiyama hierarchical DAG & grid auto-layout + bidirectional backlink/dangling-node graph sync** (`canvas auto-layout`/`sync`), **hardened `obsidian://` URI router** (`open`/`new`/`search`/`daily` with strict path-confinement & XSS/NUL/vault-escape defense), **Spaced-Repetition SM-2 Flashcards** (`::` / `:::` bidirectional & `#flashcards` multiline blocks persisted in SQLite WAL), **Multi-Vault Federation** (`federated-search` across isolated vault roots with per-vault symlink confinement), **3-way semantic YAML frontmatter & section-aware Markdown merge** (`merge`), **AES-256-GCM encrypted vault snapshots** with zip-bomb & path-traversal confinement (`snapshot create`/`restore`/`verify`), **Templater-compatible template macro engine** (`new --template`), **atomic vault-wide tag & property refactorer** with unified diff preview (`refactor tag`/`prop`), **ecosystem interop** (`import-roam`, `export-hugo`, `export-json-graph`), **Obsidian `.base` database views & computed formulas engine** (`base` CLI, `/api/bases`, static `publish` rendering), **Knowledge Graph analytics engine** (deterministic power-iteration PageRank, connected-component topic clusters, shortest path, hubs, Tarjan bridges & articulation points, orphans, unresolved-link reports), **live incremental OS `notify` filesystem `watch` daemon** (`watch` & `serve --watch` syncing SQLite WAL + pushing granular SSE events `note_updated`/`note_deleted`/`base_updated`), persistent incremental SQLite FTS5 + indexed inline-fields/tasks store, Dataview DQL runtime (`TABLE`/`LIST`/`TASK`, inline `key:: val` fields, Obsidian Tasks emoji metadata `📅 ⏫ 🔁`), exact heading/block transclusions with strict cycle detection, XSS-sanitized HTML & Obsidian Publish static site generator (`publish`), path/symlink-confined live HTTP wiki editor with RFC 9110 `412`/`413` & real-time SSE hot-reload (`serve`), Daily Notes & template engine (`daily`), Vault Health Linter (`doctor`), and atomic vault-wide link refactoring (`rename`) compatible with Obsidian vaults.
 
-**Why:** Obsidian runs on Electron and degrades in RAM usage, startup time, graph rendering, and search on large vaults. `obsidian-rs` indexes **100,000 notes (200,000 links, 200,000 tasks) in 3,417.97–3,671.13 ms (27,240–29,257 notes/sec)**, runs **10-note incremental watch updates in 26.03 ms**, executes **sub-millisecond FTS5 BM25 queries (`p50 = 0.366 ms`)**, **Dataview DQL queries in 54.17–117.32 ms**, **Obsidian `.base` database views with computed formulas in 134.62–177.37 ms**, and **full 100k-node PageRank + connected-component + Tarjan bridge analytics in 262.27–363.05 ms** using **943.6–1,041.7 MB peak RSS at 100k notes** in pure, `#![forbid(unsafe_code)]` Rust with zero `.unwrap()`/`.expect()` in library code.
+**Why:** Obsidian runs on Electron and degrades in RAM usage, startup time, graph rendering, and search on large vaults. `obsidian-rs` indexes **100,000 notes (200,000 links, 200,000 tasks) in 2,039.82–2,395.33 ms (41,748–49,024 notes/sec)**, runs **10-note incremental updates in 15.26 ms**, executes **sub-millisecond FTS5 BM25 queries (`p50 = 0.334 ms`)**, **Dataview DQL queries in 39.49–62.20 ms**, **Obsidian `.base` database views with computed formulas in 103.94–114.61 ms**, and **full 100k-node PageRank + connected-component + Tarjan bridge analytics in 213.01–261.17 ms** using **939.9–1,060.6 MB peak RSS at 100k notes** in pure, `#![forbid(unsafe_code)]` Rust with zero `.unwrap()`/`.expect()` in library code.
 
 ---
 
@@ -34,9 +34,9 @@ Measured with `./scripts/bench.sh` (`cargo build --release`, 8-thread Linux x86_
 
 | Workload | Notes | Cold Index | SQLite FTS5 + Fields/Tasks Build | Incremental 10-File Update | FTS5 BM25 p50 | Dataview DQL (TABLE / TASK / GROUP BY) | `.base` View Query | PageRank + Graph Analytics | Peak RSS |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `obsidian-rs bench-vault --notes 100000` | 100,000 | **3,671.13 ms** (27,240 notes/sec) | **20,726.80 ms** | **280.73 ms** | **18.743 ms** | **63.90 / 94.52 / 54.17 ms** | **134.62 ms** | **262.27 ms** | **1,041.65 MB** |
-| `obsidian_rs-parity bench --notes 100000` | 100,000 | **3,417.97 ms** (29,257 notes/sec) | **21,020.42 ms** | **26.03 ms** watch / **290.87 ms** full scan (99,990 skipped) | **0.366 ms** | **64.06 / 117.32 / 60.69 ms** | **177.37 ms** | **363.05 ms** | **943.61 MB** |
-| `obsidian_rs-parity verify --strict` (102 fixtures incl. 5k FTS5, 2k `.base`/PageRank & 500-note refactor/snapshot gates) | 9,500+ | **9,043.15 ms/run** | — | **102/102 (100.0%)** | — | — | — | — | — |
+| `obsidian-rs bench-vault --notes 100000` | 100,000 | **2,395.33 ms** (41,748 notes/sec) | **18,482.34 ms** | **15.26 ms** | **21.974 ms** | **44.81 / 62.20 / 42.31 ms** | **114.61 ms** | **261.17 ms** | **1,060.55 MB** |
+| `obsidian_rs-parity bench --notes 100000` | 100,000 | **2,039.82 ms** (49,024 notes/sec) | **27,750.04 ms** | **181.59 ms** full scan (99,990 skipped) | **0.334 ms** | **41.63 / 60.18 / 39.49 ms** | **103.94 ms** | **213.01 ms** | **939.89 MB** |
+| `obsidian_rs-parity verify --strict` (122 fixtures incl. 5k FTS5, 2k `.base`/PageRank, 1k Quick Switcher/RRF & 500-note refactor/snapshot gates) | 10,500+ | **12,311.43 ms/run** | — | **122/122 (100.0%)** | — | — | — | — | — |
 
 ---
 
@@ -45,6 +45,27 @@ Measured with `./scripts/bench.sh` (`cargo build --release`, 8-thread Linux x86_
 ```bash
 # Build release binary
 cargo build --release -p obsidian_rs-cli
+
+# Hybrid RRF search (SQLite FTS5 BM25 + TF-IDF cosine + fuzzy title/alias fusion), sub-5ms Quick Switcher & Related Notes
+obsidian-rs hybrid-search /path/to/vault 'Reciprocal Rank Fusion' [--fts] [--limit 20] [--rrf-k 60] [--json]
+obsidian-rs quick-switch /path/to/vault 'OBRS' [--limit 15] [--json]
+obsidian-rs related /path/to/vault 'Projects/Alpha.md' --top 10 [--json]
+
+# Obsidian JSON Canvas 1.0 Sugiyama hierarchical DAG / grid auto-layout & bidirectional graph sync
+obsidian-rs canvas auto-layout /path/to/vault Boards/Architecture.canvas [--algorithm hierarchical|grid] [--direction top-down|left-right] [--dry-run] [--json]
+obsidian-rs canvas sync /path/to/vault [Boards/Architecture.canvas] [--json]
+
+# Parse & dispatch obsidian:// URIs (open, new, search, daily) with strict path confinement & XSS/vault-escape defense
+obsidian-rs uri /path/to/vault 'obsidian://open?file=Projects%2FAlpha.md%23Milestones' [--vault work=/path/a] [--dry-run] [--json]
+
+# Spaced-Repetition SM-2 Flashcards (inline :: / ::: and #flashcards multiline blocks persisted in SQLite WAL)
+obsidian-rs flashcards sync /path/to/vault [--date 2026-12-10] [--json]
+obsidian-rs flashcards due /path/to/vault [--deck rust] [--date 2026-12-10] [--json]
+obsidian-rs flashcards review /path/to/vault <card_id> --quality 5 [--date 2026-12-10] [--json]
+obsidian-rs flashcards stats /path/to/vault [--date 2026-12-10] [--json]
+
+# Multi-Vault Federated Search across isolated vault roots (per-vault SQLite FTS5 & symlink confinement)
+obsidian-rs federated-search 'Reciprocal Rank Fusion' --vault work=/path/work --vault personal=/path/personal [--mode hybrid|structured] [--filter-vault work] [--fts] [--json]
 
 # 3-way semantic YAML frontmatter + section-aware Markdown merge
 obsidian-rs merge base.md ours.md theirs.md -o merged.md [--show-base] [--fail-on-conflict] [--json]
@@ -162,12 +183,17 @@ obsidian-rs bench-vault --notes 100000
 Every feature in this repository is gated by a **differential parity harness** (`crates/obsidian_rs-parity`), **live HTTP, SSE, watch daemon, publish, daily, doctor & SQLite integration tests**, and **property-based stability tests** (`proptest`):
 
 - **Modes:**
-  - `cargo run -p obsidian_rs-parity -- verify --strict` — runs all **102 recorded fixtures & invariants** (3-way YAML/Markdown semantic merge, AES-256-GCM encrypted vault snapshots with tamper/zip-bomb/traversal rejection, Templater macros & frontmatter merging, vault-wide tag/property refactoring with code-fence exclusion & unified diffs, Roam Research JSON import, Hugo/Astro Markdown export, JSON graph export, OFM, YAML, graph, search, Dataview DQL, Obsidian `.base` database views & formula cycle detection, Knowledge Graph PageRank/clusters/bridges/shortest-path analytics, live OS `notify` watch daemon & granular SSE events, SQLite `note_fields`/`note_tasks`/`bases` indexing, exact heading/block transclusions + cycle protection, JSON Canvas 1.0, atomic safe rename, XSS/symlink/412/413 security, Obsidian Publish static site exporter, Daily Notes templates, Vault Doctor linter, and 500/2k/5k scale gates), regenerating `PARITY.md` and `parity/parity-report.json`.
-  - `./scripts/verify-parity.sh` — full local & CI quality gate (`fmt`, `clippy -D warnings`, **90 unit + integration + `proptest` fuzzing tests** verified up to `PROPTEST_CASES=1000`, **102-fixture parity harness**, release CLI build).
+  - `cargo run -p obsidian_rs-parity -- verify --strict` — runs all **122 recorded fixtures & invariants** (Hybrid BM25/FTS5 + TF-IDF cosine + fuzzy RRF search, sub-5ms fuzzy Quick Switcher, Related Notes ranking, Canvas Sugiyama hierarchical DAG & grid auto-layout + bidirectional backlink/dangling-node sync, `obsidian://` URI router with traversal/NUL/XSS/vault-escape defense, SM-2 spaced-repetition flashcards persisted in SQLite WAL, Multi-Vault Federation with cross-vault symlink confinement, 3-way YAML/Markdown semantic merge, AES-256-GCM encrypted vault snapshots with tamper/zip-bomb/traversal rejection, Templater macros & frontmatter merging, vault-wide tag/property refactoring with code-fence exclusion & unified diffs, Roam Research JSON import, Hugo/Astro Markdown export, JSON graph export, OFM, YAML, graph, search, Dataview DQL, Obsidian `.base` database views & formula cycle detection, Knowledge Graph PageRank/clusters/bridges/shortest-path analytics, live OS `notify` watch daemon & granular SSE events, SQLite `note_fields`/`note_tasks`/`bases`/`flashcard_reviews` indexing, exact heading/block transclusions + cycle protection, JSON Canvas 1.0, atomic safe rename, XSS/symlink/412/413 security, Obsidian Publish static site exporter, Daily Notes templates, Vault Doctor linter, and 500/1k/2k/5k scale gates), regenerating `PARITY.md` and `parity/parity-report.json`.
+  - `./scripts/verify-parity.sh` — full local & CI quality gate (`fmt`, `clippy -D warnings`, **113 unit + integration + `proptest` fuzzing tests** verified up to `PROPTEST_CASES=1000`, **122-fixture parity harness**, release CLI build).
   - `./scripts/bench.sh` — reproducible **100,000-note** cold index, Dataview DQL, `.base` view query, PageRank analytics, SQLite FTS5 + fields/tasks build, 10-file incremental refresh, BM25 p50, and peak RSS benchmark.
 
 ### Parity Matrix Targets
 
+- [x] Hybrid RRF search (`obsidian-rs hybrid-search`), sub-5ms fuzzy Quick Switcher (`quick-switch`), and Related Notes ranking (`related <note> --top N`): fuses SQLite FTS5/Okapi BM25 + TF-IDF cosine similarity + fuzzy subsequence name/alias/path/heading scoring via Reciprocal Rank Fusion, and ranks related notes via direct/1-hop links, 2-hop Jaccard graph similarity, hierarchical tags, and TF-IDF term overlap
+- [x] Obsidian JSON Canvas 1.0 auto-layout & bidirectional graph sync (`obsidian-rs canvas auto-layout` / `sync`): deterministic Sugiyama hierarchical layered DAG (top-down & left-right, cycle-safe) and grid layouts guaranteeing zero node overlap while preserving edges & resizing group bounding boxes, plus bidirectional `.canvas` <-> note backlinks, implied file-to-file edges, and dangling file-node detection
+- [x] `obsidian://` URI router (`obsidian-rs uri`): parses and dispatches `obsidian://open`, `obsidian://new`, `obsidian://search`, and `obsidian://daily` (single-vault & multi-vault registry) with strict path-confinement and XSS/NUL/traversal/vault-escape defense
+- [x] Spaced-Repetition SM-2 Flashcards (`obsidian-rs flashcards sync|due|review|list|stats`): extracts inline (`Q :: A`), bidirectional (`Q ::: A`), and `#flashcards` multiline (`?` / `??`) cards while skipping frontmatter, code fences & Dataview fields, running deterministic SuperMemo SM-2 scheduling (`ease_factor >= 1.3`, `interval_days`, `due_date`, lapses) persisted in SQLite WAL
+- [x] Multi-Vault Federation (`obsidian-rs federated-search`): searches across multiple named vault roots in `hybrid` (RRF) and `structured` modes with strict per-vault SQLite isolation and cross-vault escaping-symlink rejection
 - [x] 3-way semantic Markdown & YAML frontmatter merge (`obsidian-rs merge <base> <ours> <theirs>`): key-level frontmatter merge (disjoint additions, recursive nested maps, set-style `tags`/`aliases` lists) + section-aware Markdown body diff3 merge emitting clean `<<<<<<< / ======= / >>>>>>>` conflict blocks only on true overlapping edits
 - [x] Authenticated AES-256-GCM encrypted vault snapshots (`obsidian-rs snapshot create` / `verify` / `restore`): PBKDF2-HMAC-SHA256 key derivation, zeroized key material, header AAD authentication, per-file SHA-256 verification, streaming zip-bomb size/ratio guards, and strict path-traversal & escaping-symlink confinement
 - [x] Templater-compatible template macro engine (`obsidian-rs new --template <name>`): `{{title}}`, `{{date:YYYY-MM-DD}}`, `{{time:HH:mm}}`, `<% tp.file.title %>`, `<% tp.file.folder() %>`, `<% tp.file.folder(true) %>`, `<% tp.date.now("YYYY-MM-DD", offset_days) %>`, `<% tp.file.cursor() %>`, YAML frontmatter property merging, and strict path confinement
@@ -188,26 +214,26 @@ Every feature in this repository is gated by a **differential parity harness** (
 - [x] Full JSON Canvas 1.0 (`.canvas`) parser, validator (`text`/`file`/`link`/`group` nodes + directed `edges`), and bidirectional `.canvas` backlinks graph integration
 - [x] Atomic vault-wide note rename & link refactoring (`obsidian-rs rename <vault> <old.md> <new.md> [--dry-run]`) updating heading/block links, embeds, Markdown links, and `.canvas` file/text nodes
 - [x] Dataview-compatible DQL query engine (`obsidian-rs dataview` / `query` + `GET`/`POST /api/dataview`): `TABLE`/`LIST`/`TASK` with `FROM` (`#tag`, `"folder"`, `[[Note]]`, `outgoing(...)`, `AND`, `OR`, `-`), `WHERE` (`file.name`, `file.folder`, `file.tags`, `file.mtime`, `contains()`, comparisons, boolean ops), `FLATTEN`, `GROUP BY`, multi-key `SORT`, `LIMIT`
-- [x] 100,000-note scale benchmark: cold index in **3,417.97–3,671.13 ms (27,240–29,257 notes/sec)**, 10-note incremental watch refresh in **26.03 ms**, FTS5 BM25 **p50 = 0.366 ms**, Dataview DQL **54.17–117.32 ms**, `.base` view query **134.62–177.37 ms**, PageRank + analytics **262.27–363.05 ms**, peak RSS **943.6–1,041.7 MB**
+- [x] 100,000-note scale benchmark: cold index in **2,039.82–2,395.33 ms (41,748–49,024 notes/sec)**, 10-note incremental update in **15.26 ms**, FTS5 BM25 **p50 = 0.334 ms**, Dataview DQL **39.49–62.20 ms**, `.base` view query **103.94–114.61 ms**, PageRank + analytics **213.01–261.17 ms**, peak RSS **939.9–1,060.6 MB**
 
-See [PARITY.md](./PARITY.md) for the live auto-generated scoreboard (`102/102` — `100.0%`).
+See [PARITY.md](./PARITY.md) for the live auto-generated scoreboard (`122/122` — `100.0%`).
 
 ## Workspace Layout
 
 ```text
 obsidian-rs/
 ├── crates/
-│   ├── obsidian_rs-core/     # OFM parser, YAML, 3-way semantic merge, AES-256-GCM encrypted vault snapshots, Templater macro engine, vault-wide tag/prop refactorer, Roam/Hugo/JSON-graph interop, graph, Knowledge Graph analytics (PageRank/clusters/bridges/shortest path), Obsidian .base database views & formulas, live OS notify watch daemon, search, Dataview DQL, JSON Canvas, SQLite FTS5/fields/tasks/bases store, atomic rename, transclusion & XSS-sanitized HTML renderer, hardened live SSE HTTP server + editor UI, Obsidian Publish exporter, daily notes/templates, vault doctor
-│   ├── obsidian_rs-cli/      # Drop-in CLI binary (`obsidian-rs`: merge, snapshot, new, refactor, import-roam, export-hugo, export-json-graph, base, graph, watch, serve, publish, daily, doctor, rename, index, search, dataview/query, bench-vault)
-│   └── obsidian_rs-parity/   # 102-fixture differential oracle runner, PARITY.md generator, 100k scale benchmark
+│   ├── obsidian_rs-core/     # OFM parser, YAML, hybrid BM25/FTS5+TF-IDF+fuzzy RRF discovery, Quick Switcher, Related Notes, Canvas 1.0 Sugiyama DAG/grid auto-layout & graph sync, obsidian:// URI router, SM-2 flashcards, multi-vault federation, 3-way semantic merge, AES-256-GCM encrypted vault snapshots, Templater macro engine, vault-wide tag/prop refactorer, Roam/Hugo/JSON-graph interop, graph, Knowledge Graph analytics (PageRank/clusters/bridges/shortest path), Obsidian .base database views & formulas, live OS notify watch daemon, search, Dataview DQL, SQLite FTS5/fields/tasks/bases/flashcards store, atomic rename, transclusion & XSS-sanitized HTML renderer, hardened live SSE HTTP server + editor UI, Obsidian Publish exporter, daily notes/templates, vault doctor
+│   ├── obsidian_rs-cli/      # Drop-in CLI binary (`obsidian-rs`: hybrid-search, quick-switch, related, canvas, uri, flashcards, federated-search, merge, snapshot, new, refactor, import-roam, export-hugo, export-json-graph, base, graph, watch, serve, publish, daily, doctor, rename, index, search, dataview/query, bench-vault)
+│   └── obsidian_rs-parity/   # 122-fixture differential oracle runner, PARITY.md generator, 100k scale benchmark
 ├── parity/
-│   ├── manifest.json          # Fixture registry (102 cases incl. 3-way merge, AES-256-GCM snapshots, Templater macros, tag/prop refactorer, Roam/Hugo/graph interop, .base views & cycle detection, PageRank/clusters/bridges/shortest path, OS watch daemon & granular SSE, Dataview DQL, SQLite metadata, transclusions, XSS/symlink/412/413 security & scale gates)
+│   ├── manifest.json          # Fixture registry (122 cases incl. hybrid RRF search, Quick Switcher, Related Notes, Canvas DAG/grid auto-layout & graph sync, obsidian:// URI router & security, SM-2 flashcards SQLite WAL, multi-vault federation, 3-way merge, AES-256-GCM snapshots, Templater macros, tag/prop refactorer, Roam/Hugo/graph interop, .base views & cycle detection, PageRank/clusters/bridges/shortest path, OS watch daemon & granular SSE, Dataview DQL, SQLite metadata, transclusions, XSS/symlink/412/413 security & scale gates)
 │   └── fixtures/              # Real vault inputs & golden oracle expectations
 ├── scripts/
 │   ├── verify-parity.sh       # Complete verification gate (used by CI & agents)
 │   └── bench.sh               # 100,000-note cold index, Dataview DQL, .base view, PageRank analytics, SQLite FTS5, incremental refresh & RSS benchmark
 ├── AGENTS.md                  # Rules & workflow for AI coding agents
-├── PARITY.md                  # Auto-generated parity scoreboard (102/102)
+├── PARITY.md                  # Auto-generated parity scoreboard (122/122)
 └── .github/workflows/
     ├── ci.yml                 # Automated CI & parity gate on ubuntu-latest
     └── release.yml            # Cross-platform tagged release workflow (Linux / macOS / Windows)

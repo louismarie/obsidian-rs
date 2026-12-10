@@ -1,0 +1,46 @@
+{
+  "files": {
+    "Vocab/French.md": "---\ntags: [flashcards/french]\n---\nBonjour ::: Hello\nMerci ::: Thank you\n"
+  },
+  "expected_notes": 1,
+  "flashcard_checks": {
+    "expected_parsed_count": 4,
+    "expected_decks": ["french"],
+    "expected_fronts_contains": ["Bonjour", "Hello", "Merci", "Thank you"],
+    "sqlite_sm2": {
+      "initial_date": "2026-12-10",
+      "expected_added": 4,
+      "review_steps": [
+        {
+          "front": "Bonjour",
+          "quality": 5,
+          "date": "2026-12-10",
+          "expected_repetitions": 1,
+          "expected_interval_days": 1,
+          "expected_due_date": "2026-12-11"
+        },
+        {
+          "front": "Hello",
+          "quality": 2,
+          "date": "2026-12-10",
+          "expected_repetitions": 0,
+          "expected_interval_days": 1,
+          "expected_lapses": 1,
+          "expected_due_date": "2026-12-11"
+        }
+      ],
+      "due_checks": [
+        {
+          "date": "2026-12-10",
+          "deck": "french",
+          "expected_due_count": 2
+        },
+        {
+          "date": "2026-12-11",
+          "deck": "french",
+          "expected_due_count": 4
+        }
+      ]
+    }
+  }
+}

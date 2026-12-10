@@ -2,14 +2,19 @@
 
 use clap::{Parser, Subcommand};
 use obsidian_rs_core::{
-    create_encrypted_snapshot, create_note_from_template, create_or_open_daily_note,
-    doctor_directory, export_hugo_vault, export_json_graph, generate_synthetic_vault,
-    import_roam_json_to_vault, index_directory, merge_markdown_files, publish_vault,
-    refactor_prop_in_vault, refactor_tag_in_vault, rename_note_in_vault, render_base_view_to_html,
-    restore_encrypted_snapshot, start_server, start_vault_watch, verify_encrypted_snapshot,
-    DailyNoteConfig, GraphAnalyticsConfig, HugoExportConfig, MergeOptions, NewNoteConfig,
-    PublishConfig, RenderOptions, RoamImportOptions, ServerConfig, SnapshotCreateOptions,
-    SnapshotRestoreOptions, VaultStore, WatchConfig, YamlValue, DEFAULT_KDF_ITERATIONS,
+    auto_layout_canvas_in_vault, create_encrypted_snapshot, create_note_from_template,
+    create_or_open_daily_note, current_utc_iso_date, dispatch_obsidian_uri,
+    dispatch_obsidian_uri_multi_vault, doctor_directory, export_hugo_vault, export_json_graph,
+    find_related_notes, generate_synthetic_vault, hybrid_search, hybrid_search_with_store,
+    import_roam_json_to_vault, index_directory, inspect_canvas_graph_sync, merge_markdown_files,
+    publish_vault, quick_switch, refactor_prop_in_vault, refactor_tag_in_vault,
+    rename_note_in_vault, render_base_view_to_html, restore_encrypted_snapshot, start_server,
+    start_vault_watch, sync_all_canvases_graph, verify_encrypted_snapshot, CanvasLayoutAlgorithm,
+    CanvasLayoutConfig, CanvasLayoutDirection, DailyNoteConfig, FederatedSearchConfig,
+    FederatedSearchMode, FederatedVaults, GraphAnalyticsConfig, HugoExportConfig,
+    HybridSearchConfig, MergeOptions, NewNoteConfig, PublishConfig, RelatedNotesConfig,
+    RenderOptions, RoamImportOptions, ServerConfig, SnapshotCreateOptions, SnapshotRestoreOptions,
+    UriDispatchOptions, VaultStore, WatchConfig, YamlValue, DEFAULT_KDF_ITERATIONS,
     DEFAULT_MAX_FILES, DEFAULT_MAX_TOTAL_BYTES,
 };
 use serde::Serialize;
@@ -359,6 +364,109 @@ enum Command {
         #[arg(long)]
         analytics: bool,
     },
+    /// Hybrid Reciprocal Rank Fusion search combining BM25/FTS5 + TF-IDF cosine + fuzzy title/alias scoring
+    #[command(name = "hybrid-search")]
+    HybridSearch {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Search query string
+        query: String,
+        /// Use SQLite FTS5 BM25 cache (.obsidian-rs-index.db) for the BM25 ranker
+        #[arg(long)]
+        fts: bool,
+        /// Maximum number of fused hits to return
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+        /// Reciprocal Rank Fusion smoothing constant k (default: 60.0)
+        #[arg(long, default_value_t = 60.0)]
+        rrf_k: f64,
+        /// Output structured JSON results
+        #[arg(long)]
+        json: bool,
+    },
+    /// Sub-5ms fuzzy Quick Switcher matching note names, YAML aliases, paths, and headings
+    #[command(name = "quick-switch")]
+    QuickSwitch {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Fuzzy subsequence query (e.g. "prre", "OBRS", "Architecture")
+        query: String,
+        /// Maximum number of matches to return
+        #[arg(long, default_value_t = 15)]
+        limit: usize,
+        /// Output structured JSON results
+        #[arg(long)]
+        json: bool,
+    },
+    /// Rank related notes combining shared links, 2-hop Jaccard graph similarity, shared tags, and TF-IDF overlap
+    Related {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Target note path, name, or alias
+        note: String,
+        /// Maximum number of related notes to return
+        #[arg(long, default_value_t = 10)]
+        top: usize,
+        /// Output structured JSON report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Obsidian JSON Canvas 1.0 auto-layout (Sugiyama hierarchical DAG & grid) and bidirectional graph sync
+    Canvas {
+        #[command(subcommand)]
+        action: CanvasSubcommand,
+    },
+    /// Parse and dispatch obsidian:// URIs (open, new, search, daily) with strict path confinement & XSS defense
+    Uri {
+        /// Default vault directory (used when URI omits vault= or when no --vault mappings are passed)
+        vault_dir: PathBuf,
+        /// Raw obsidian:// URI string
+        uri: String,
+        /// Optional named vault mapping (`name=/path/to/vault`, repeatable) for multi-vault URI routing
+        #[arg(long = "vault")]
+        vaults: Vec<String>,
+        /// Optional default date (YYYY-MM-DD) for daily/new URIs
+        #[arg(long)]
+        date: Option<String>,
+        /// Optional default time (HH:MM) for template expansion
+        #[arg(long)]
+        time: Option<String>,
+        /// Preview write actions without modifying files on disk
+        #[arg(long)]
+        dry_run: bool,
+        /// Output structured JSON dispatch result
+        #[arg(long)]
+        json: bool,
+    },
+    /// Spaced-repetition SM-2 flashcards (inline :: / ::: and #flashcards multiline blocks) persisted in SQLite WAL
+    Flashcards {
+        #[command(subcommand)]
+        action: FlashcardsSubcommand,
+    },
+    /// Multi-vault federated search across isolated vault roots with strict per-vault confinement
+    #[command(name = "federated-search")]
+    FederatedSearch {
+        /// Search query string
+        query: String,
+        /// Named vault root (`name=/path/to/vault`, repeatable, at least one required)
+        #[arg(long = "vault", required = true)]
+        vaults: Vec<String>,
+        /// Search mode: `hybrid` (RRF BM25+TF-IDF+fuzzy) or `structured` (Obsidian search syntax)
+        #[arg(long, default_value = "hybrid")]
+        mode: String,
+        /// Optional subset of vault names to search (repeatable)
+        #[arg(long = "filter-vault")]
+        filter_vaults: Vec<String>,
+        /// Maximum total hits to return across all vaults
+        #[arg(long, default_value_t = 30)]
+        limit: usize,
+        /// Use each vault's isolated SQLite WAL FTS5 cache for BM25 ranking
+        #[arg(long)]
+        fts: bool,
+        /// Output structured JSON report
+        #[arg(long)]
+        json: bool,
+    },
     /// Generate a temporary synthetic Obsidian vault and benchmark cold index, FTS5, incremental refresh, Dataview, .base views, PageRank & RSS
     BenchVault {
         /// Number of synthetic Markdown notes to generate and benchmark
@@ -484,6 +592,122 @@ enum RefactorSubcommand {
         #[arg(long)]
         dry_run: bool,
         /// Output structured JSON report
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum CanvasSubcommand {
+    /// Deterministically auto-layout a .canvas file using Sugiyama hierarchical DAG or grid layout
+    #[command(name = "auto-layout")]
+    AutoLayout {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Vault-relative path to the .canvas file
+        canvas_path: String,
+        /// Layout algorithm: `hierarchical` (Sugiyama layered DAG) or `grid`
+        #[arg(long, default_value = "hierarchical")]
+        algorithm: String,
+        /// Hierarchical flow direction: `top-down` or `left-right`
+        #[arg(long, default_value = "top-down")]
+        direction: String,
+        /// Horizontal gap between sibling nodes (pixels)
+        #[arg(long, default_value_t = 80.0)]
+        h_gap: f64,
+        /// Vertical gap between layers/rows (pixels)
+        #[arg(long, default_value_t = 100.0)]
+        v_gap: f64,
+        /// Padding around member nodes inside group bounding boxes (pixels)
+        #[arg(long, default_value_t = 40.0)]
+        padding: f64,
+        /// Explicit column count for grid layout
+        #[arg(long)]
+        columns: Option<usize>,
+        /// Preview layout without modifying the .canvas file on disk
+        #[arg(long)]
+        dry_run: bool,
+        /// Output structured JSON result
+        #[arg(long)]
+        json: bool,
+    },
+    /// Inspect bidirectional .canvas <-> note backlink sync and detect dangling file nodes
+    Sync {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Optional vault-relative .canvas path (omit to inspect all canvases in vault)
+        canvas_path: Option<String>,
+        /// Output structured JSON report
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum FlashcardsSubcommand {
+    /// Sync parsed vault flashcards into persistent SQLite WAL SM-2 storage
+    Sync {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Initial due date (YYYY-MM-DD) for newly discovered cards (defaults to today UTC)
+        #[arg(long)]
+        date: Option<String>,
+        /// Output structured JSON stats
+        #[arg(long)]
+        json: bool,
+    },
+    /// List flashcards due on or before the target date
+    Due {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Cutoff ISO date (YYYY-MM-DD; defaults to today UTC)
+        #[arg(long)]
+        date: Option<String>,
+        /// Optional deck filter (e.g. "rust")
+        #[arg(long)]
+        deck: Option<String>,
+        /// Maximum number of due cards to return
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+        /// Output structured JSON records
+        #[arg(long)]
+        json: bool,
+    },
+    /// Record an SM-2 review (quality 0..=5) for a flashcard and persist next due date in SQLite WAL
+    Review {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Flashcard ID (from `flashcards due` or `flashcards list`)
+        card_id: String,
+        /// SM-2 recall quality rating (0 = complete blackout .. 5 = perfect recall)
+        #[arg(long)]
+        quality: u8,
+        /// Review date (YYYY-MM-DD; defaults to today UTC)
+        #[arg(long)]
+        date: Option<String>,
+        /// Output structured JSON updated record
+        #[arg(long)]
+        json: bool,
+    },
+    /// List all persisted flashcards in SQLite WAL storage
+    List {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Optional deck filter
+        #[arg(long)]
+        deck: Option<String>,
+        /// Output structured JSON records
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show aggregate SM-2 spaced-repetition statistics across decks
+    Stats {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Reference ISO date (YYYY-MM-DD; defaults to today UTC)
+        #[arg(long)]
+        date: Option<String>,
+        /// Output structured JSON stats
         #[arg(long)]
         json: bool,
     },
@@ -1344,6 +1568,454 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 );
             } else {
                 println!("{serialized}");
+            }
+        }
+
+        Command::HybridSearch {
+            vault_dir,
+            query,
+            fts,
+            limit,
+            rrf_k,
+            json,
+        } => {
+            let idx = index_directory(&vault_dir)?;
+            let cfg = HybridSearchConfig {
+                limit,
+                rrf_k,
+                ..HybridSearchConfig::default()
+            };
+            let hits = if fts {
+                let mut store = VaultStore::open(&vault_dir)?;
+                store.refresh()?;
+                hybrid_search_with_store(&idx, &store, &query, &cfg)?
+            } else {
+                hybrid_search(&idx, &query, &cfg)
+            };
+            if json {
+                println!("{}", serde_json::to_string_pretty(&hits)?);
+            } else {
+                for (i, hit) in hits.iter().enumerate() {
+                    println!(
+                        "{}. [rrf={:.4}] {} (bm25={:?}, tfidf={:?}, fuzzy={:?})",
+                        i + 1,
+                        hit.rrf_score,
+                        hit.path,
+                        hit.bm25_rank,
+                        hit.tfidf_rank,
+                        hit.fuzzy_rank
+                    );
+                }
+            }
+        }
+
+        Command::QuickSwitch {
+            vault_dir,
+            query,
+            limit,
+            json,
+        } => {
+            let idx = index_directory(&vault_dir)?;
+            let t0 = Instant::now();
+            let hits = quick_switch(&idx, &query, limit);
+            let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&hits)?);
+            } else {
+                println!(
+                    "Quick Switcher ({} hits in {:.3} ms):",
+                    hits.len(),
+                    elapsed_ms
+                );
+                for (i, hit) in hits.iter().enumerate() {
+                    println!(
+                        "  {}. {} [{}: {}] (score={:.2})",
+                        i + 1,
+                        hit.path,
+                        hit.matched_field,
+                        hit.matched_text,
+                        hit.score
+                    );
+                }
+            }
+        }
+
+        Command::Related {
+            vault_dir,
+            note,
+            top,
+            json,
+        } => {
+            let idx = index_directory(&vault_dir)?;
+            let cfg = RelatedNotesConfig {
+                top,
+                ..RelatedNotesConfig::default()
+            };
+            let report = find_related_notes(&idx, &note, &cfg)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!(
+                    "Related notes for {} (evaluated {} candidates):",
+                    report.source_path, report.candidates_evaluated
+                );
+                for (i, item) in report.related.iter().enumerate() {
+                    println!(
+                        "  {}. {} [score={:.4}, link={}, 2hop={:.3}, tags={:.3}, tfidf={:.3}]",
+                        i + 1,
+                        item.path,
+                        item.score,
+                        item.direct_link,
+                        item.two_hop_jaccard,
+                        item.tag_score,
+                        item.tfidf_cosine
+                    );
+                }
+            }
+        }
+
+        Command::Canvas { action } => match action {
+            CanvasSubcommand::AutoLayout {
+                vault_dir,
+                canvas_path,
+                algorithm,
+                direction,
+                h_gap,
+                v_gap,
+                padding,
+                columns,
+                dry_run,
+                json,
+            } => {
+                let algo = match algorithm.to_lowercase().as_str() {
+                    "hierarchical" | "sugiyama" | "dag" => CanvasLayoutAlgorithm::Hierarchical,
+                    "grid" => CanvasLayoutAlgorithm::Grid,
+                    other => {
+                        return Err(format!(
+                            "unsupported canvas layout algorithm '{other}' (expected hierarchical or grid)"
+                        )
+                        .into())
+                    }
+                };
+                let dir = match direction.to_lowercase().as_str() {
+                    "top-down" | "td" | "vertical" => CanvasLayoutDirection::TopDown,
+                    "left-right" | "lr" | "horizontal" => CanvasLayoutDirection::LeftRight,
+                    other => {
+                        return Err(format!(
+                            "unsupported canvas layout direction '{other}' (expected top-down or left-right)"
+                        )
+                        .into())
+                    }
+                };
+                let cfg = CanvasLayoutConfig {
+                    algorithm: algo,
+                    direction: dir,
+                    horizontal_gap: h_gap,
+                    vertical_gap: v_gap,
+                    group_padding: padding,
+                    grid_columns: columns,
+                    ..CanvasLayoutConfig::default()
+                };
+                let res = auto_layout_canvas_in_vault(&vault_dir, &canvas_path, &cfg, dry_run)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&res)?);
+                } else {
+                    println!(
+                        "Canvas auto-layout ({:?}/{:?}, dry_run={}): {} nodes repositioned, {} groups resized, {} edges preserved, overlaps {} -> {}",
+                        res.algorithm,
+                        res.direction,
+                        dry_run,
+                        res.nodes_repositioned,
+                        res.groups_resized,
+                        res.edges_preserved,
+                        res.overlap_pairs_before,
+                        res.overlap_pairs_after
+                    );
+                }
+            }
+            CanvasSubcommand::Sync {
+                vault_dir,
+                canvas_path,
+                json,
+            } => {
+                let idx = index_directory(&vault_dir)?;
+                let reports = if let Some(cpath) = canvas_path {
+                    vec![inspect_canvas_graph_sync(&idx, &cpath)?]
+                } else {
+                    sync_all_canvases_graph(&idx)
+                };
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&reports)?);
+                } else {
+                    for rep in &reports {
+                        println!(
+                            "Canvas {}: {} nodes ({} file), {} resolved refs, {} dangling refs, {} outgoing notes, {} backlinks",
+                            rep.canvas_path,
+                            rep.total_nodes,
+                            rep.file_node_count,
+                            rep.resolved_refs.len(),
+                            rep.dangling_refs.len(),
+                            rep.outgoing_notes.len(),
+                            rep.incoming_notes.len()
+                        );
+                    }
+                }
+            }
+        },
+
+        Command::Uri {
+            vault_dir,
+            uri,
+            vaults,
+            date,
+            time,
+            dry_run,
+            json,
+        } => {
+            let opts = UriDispatchOptions {
+                dry_run,
+                default_date: date,
+                default_time: time,
+                default_daily_folder: None,
+            };
+            let result = if vaults.is_empty() {
+                dispatch_obsidian_uri(&vault_dir, &uri, &opts)?
+            } else {
+                let mut registry: BTreeMap<String, PathBuf> = BTreeMap::new();
+                for spec in &vaults {
+                    let (name, path_str) = spec.split_once('=').ok_or_else(|| {
+                        format!("invalid --vault mapping '{spec}', expected name=/path/to/vault")
+                    })?;
+                    registry.insert(name.to_string(), PathBuf::from(path_str));
+                }
+                let default_name = vaults
+                    .first()
+                    .and_then(|s| s.split_once('=').map(|(n, _)| n));
+                dispatch_obsidian_uri_multi_vault(&registry, default_name, &uri, &opts)?
+            };
+            if json {
+                println!("{}", serde_json::to_string_pretty(&result)?);
+            } else {
+                match &result {
+                    obsidian_rs_core::UriDispatchResult::Open {
+                        path,
+                        title,
+                        matched_line,
+                        backlink_count,
+                        ..
+                    } => {
+                        println!(
+                            "Opened {} ('{}', backlinks={}, line={:?})",
+                            path, title, backlink_count, matched_line
+                        );
+                    }
+                    obsidian_rs_core::UriDispatchResult::New {
+                        path,
+                        mode,
+                        dry_run,
+                        ..
+                    } => {
+                        println!("URI new -> {} ({}, dry_run={})", path, mode, dry_run);
+                    }
+                    obsidian_rs_core::UriDispatchResult::Search {
+                        query,
+                        mode,
+                        total_hits,
+                        ..
+                    } => {
+                        println!("URI search '{}' ({}): {} hits", query, mode, total_hits);
+                    }
+                    obsidian_rs_core::UriDispatchResult::Daily {
+                        path,
+                        date,
+                        created,
+                        appended,
+                        dry_run,
+                        ..
+                    } => {
+                        println!(
+                            "URI daily {} -> {} (created={}, appended={}, dry_run={})",
+                            date, path, created, appended, dry_run
+                        );
+                    }
+                }
+            }
+        }
+
+        Command::Flashcards { action } => match action {
+            FlashcardsSubcommand::Sync {
+                vault_dir,
+                date,
+                json,
+            } => {
+                let today = date.unwrap_or_else(current_utc_iso_date);
+                let mut store = VaultStore::open(&vault_dir)?;
+                store.refresh()?;
+                let stats = store.sync_flashcards(&today)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&stats)?);
+                } else {
+                    println!(
+                        "Synced {} flashcards (added={}, updated={}, pruned={}, decks={:?})",
+                        stats.total_cards, stats.added, stats.updated, stats.pruned, stats.decks
+                    );
+                }
+            }
+            FlashcardsSubcommand::Due {
+                vault_dir,
+                date,
+                deck,
+                limit,
+                json,
+            } => {
+                let as_of = date.unwrap_or_else(current_utc_iso_date);
+                let mut store = VaultStore::open(&vault_dir)?;
+                store.refresh()?;
+                store.sync_flashcards(&as_of)?;
+                let due = store.due_flashcards(&as_of, deck.as_deref(), limit)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&due)?);
+                } else {
+                    println!("Due flashcards as of {as_of} ({} cards):", due.len());
+                    for card in &due {
+                        println!(
+                            "  [{}] ({}) {} :: {} (due={}, ef={:.2}, interval={}d)",
+                            card.card_id,
+                            card.deck,
+                            card.front,
+                            card.back,
+                            card.state.due_date,
+                            card.state.ease_factor,
+                            card.state.interval_days
+                        );
+                    }
+                }
+            }
+            FlashcardsSubcommand::Review {
+                vault_dir,
+                card_id,
+                quality,
+                date,
+                json,
+            } => {
+                let review_date = date.unwrap_or_else(current_utc_iso_date);
+                let mut store = VaultStore::open(&vault_dir)?;
+                let updated = store.review_flashcard(&card_id, quality, &review_date)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&updated)?);
+                } else {
+                    println!(
+                        "Reviewed [{}] quality={} -> reps={}, interval={}d, ef={:.4}, next_due={}",
+                        updated.card_id,
+                        quality,
+                        updated.state.repetitions,
+                        updated.state.interval_days,
+                        updated.state.ease_factor,
+                        updated.state.due_date
+                    );
+                }
+            }
+            FlashcardsSubcommand::List {
+                vault_dir,
+                deck,
+                json,
+            } => {
+                let store = VaultStore::open(&vault_dir)?;
+                let cards = store.list_flashcards(deck.as_deref())?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&cards)?);
+                } else {
+                    for card in &cards {
+                        println!(
+                            "[{}] ({}, {}) {} :: {} (due={})",
+                            card.card_id,
+                            card.deck,
+                            card.direction.as_str(),
+                            card.front,
+                            card.back,
+                            card.state.due_date
+                        );
+                    }
+                }
+            }
+            FlashcardsSubcommand::Stats {
+                vault_dir,
+                date,
+                json,
+            } => {
+                let as_of = date.unwrap_or_else(current_utc_iso_date);
+                let store = VaultStore::open(&vault_dir)?;
+                let stats = store.flashcard_stats(&as_of)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&stats)?);
+                } else {
+                    println!(
+                        "Flashcards ({}): total={}, due={}, new={}, mature={}, avg_ef={:.4}",
+                        stats.as_of_date,
+                        stats.total_cards,
+                        stats.due_cards,
+                        stats.new_cards,
+                        stats.mature_cards,
+                        stats.average_ease_factor
+                    );
+                }
+            }
+        },
+
+        Command::FederatedSearch {
+            query,
+            vaults,
+            mode,
+            filter_vaults,
+            limit,
+            fts,
+            json,
+        } => {
+            let mut specs: Vec<(String, PathBuf)> = Vec::with_capacity(vaults.len());
+            for spec in &vaults {
+                let (name, path_str) = spec.split_once('=').ok_or_else(|| {
+                    format!("invalid --vault '{spec}', expected name=/path/to/vault")
+                })?;
+                specs.push((name.to_string(), PathBuf::from(path_str)));
+            }
+            let search_mode = match mode.to_lowercase().as_str() {
+                "hybrid" => FederatedSearchMode::Hybrid,
+                "structured" | "obsidian" => FederatedSearchMode::Structured,
+                other => {
+                    return Err(format!(
+                    "unsupported federated-search mode '{other}' (expected hybrid or structured)"
+                )
+                    .into())
+                }
+            };
+            let fed = FederatedVaults::open_dirs(&specs)?;
+            let cfg = FederatedSearchConfig {
+                mode: search_mode,
+                limit,
+                vault_filter: filter_vaults.into_iter().collect(),
+                ..FederatedSearchConfig::default()
+            };
+            let report = if fts {
+                fed.search_with_fts_stores(&query, &cfg)?
+            } else {
+                fed.search(&query, &cfg)?
+            };
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!(
+                    "Federated search '{}' across {:?} ({} total hits):",
+                    report.query, report.vaults_searched, report.total_hits
+                );
+                for (i, hit) in report.hits.iter().enumerate() {
+                    println!(
+                        "  {}. [{}] {} (score={:.4})",
+                        i + 1,
+                        hit.vault,
+                        hit.path,
+                        hit.score
+                    );
+                }
             }
         }
 

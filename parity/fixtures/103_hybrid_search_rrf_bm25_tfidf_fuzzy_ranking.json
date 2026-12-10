@@ -1,0 +1,23 @@
+{
+  "files": {
+    "Search/HybridRRF.md": "---\naliases: [RRF Fusion, Hybrid Engine]\ntags: [search, retrieval]\n---\n# Hybrid RRF Search\nReciprocal Rank Fusion combines BM25 lexical scoring with TF-IDF cosine similarity and fuzzy title matching.\n",
+    "Search/BM25Notes.md": "---\ntags: [search]\n---\n# BM25 Lexical Ranking\nOkapi BM25 scores term frequency and inverse document frequency across vault notes.\n",
+    "Search/FuzzyMatcher.md": "---\ntags: [ui, search]\n---\n# Fuzzy Quick Switcher\nSubsequence fuzzy scoring over filenames, aliases, and headings.\n",
+    "Kitchen/Sourdough.md": "---\ntags: [baking]\n---\n# Sourdough Recipe\nMix flour, starter, water, and salt. Ferment overnight.\n"
+  },
+  "expected_notes": 4,
+  "hybrid_search_checks": [
+    {
+      "query": "RRF Fusion BM25 cosine",
+      "expected_top_path": "Search/HybridRRF.md",
+      "expected_absent_paths": ["Kitchen/Sourdough.md"],
+      "expect_all_three_rankers_on_top": false
+    },
+    {
+      "query": "Hybrid RRF",
+      "expected_top_path": "Search/HybridRRF.md",
+      "expected_absent_paths": ["Kitchen/Sourdough.md"],
+      "expect_all_three_rankers_on_top": true
+    }
+  ]
+}

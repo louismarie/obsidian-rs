@@ -1,0 +1,17 @@
+{
+  "files": {
+    "Engine/SQLiteFTS5.md": "---\naliases: [FTS5 Index]\ntags: [sqlite, search]\n---\n# SQLite FTS5 BM25\nPersistent incremental SQLite WAL database using FTS5 BM25 and Reciprocal Rank Fusion.\n",
+    "Engine/TFIDF.md": "---\ntags: [search]\n---\n# Cosine Similarity\nL2-normalized TF-IDF cosine similarity for semantic term overlap.\n",
+    "Misc/Garden.md": "---\ntags: [plants]\n---\n# Herb Garden\nWater basil and rosemary twice a week.\n"
+  },
+  "expected_notes": 3,
+  "hybrid_search_checks": [
+    {
+      "query": "SQLite FTS5 BM25",
+      "use_fts_store": true,
+      "expected_top_path": "Engine/SQLiteFTS5.md",
+      "expected_absent_paths": ["Misc/Garden.md"],
+      "expect_all_three_rankers_on_top": true
+    }
+  ]
+}

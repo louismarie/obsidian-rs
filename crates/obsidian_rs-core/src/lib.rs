@@ -4,8 +4,11 @@ pub mod analytics;
 pub mod bases;
 pub mod canvas;
 pub mod dataview;
+pub mod discovery;
 pub mod doctor;
 pub mod error;
+pub mod federation;
+pub mod flashcards;
 pub mod fs;
 pub mod graph;
 pub mod interop;
@@ -20,6 +23,7 @@ pub mod server;
 pub mod snapshot;
 pub mod store;
 pub mod templates;
+pub mod uri;
 pub mod watch;
 pub mod yaml;
 
@@ -34,19 +38,37 @@ pub use bases::{
     BaseViewResult, BaseViewSpec, BaseViewType,
 };
 pub use canvas::{
-    extract_canvas_file_refs, is_canvas_path, parse_canvas, validate_canvas, CanvasBackgroundStyle,
-    CanvasDocument, CanvasEdge, CanvasEnd, CanvasFileRef, CanvasNode, CanvasNodeKind, CanvasSide,
+    auto_layout_canvas, auto_layout_canvas_in_vault, canvas_group_contains_node,
+    canvas_overlapping_pairs, detect_dangling_canvas_refs, extract_canvas_file_refs,
+    inspect_canvas_graph_sync, is_canvas_path, parse_canvas, sync_all_canvases_graph,
+    validate_canvas, CanvasBackgroundStyle, CanvasDanglingRef, CanvasDocument, CanvasEdge,
+    CanvasEnd, CanvasFileRef, CanvasGraphSyncReport, CanvasLayoutAlgorithm, CanvasLayoutConfig,
+    CanvasLayoutDirection, CanvasLayoutResult, CanvasNode, CanvasNodeKind, CanvasSide,
     CanvasSummary,
 };
 pub use dataview::{
     eval_dataview_query, execute_dataview, parse_dataview_query, DataviewListItem, DataviewQuery,
     DataviewResult, QueryClause,
 };
+pub use discovery::{
+    find_related_notes, fuzzy_subsequence_score, hybrid_search, hybrid_search_with_store,
+    quick_switch, resolve_note_path, HybridSearchConfig, HybridSearchHit, QuickSwitchHit,
+    RelatedNoteHit, RelatedNotesConfig, RelatedNotesReport,
+};
 pub use doctor::{
     doctor_directory, doctor_index, doctor_vault, BrokenLinkIssue, DoctorReport,
     DuplicateAliasIssue, InvalidYamlIssue, UnclosedBlockIssue,
 };
 pub use error::VaultError;
+pub use federation::{
+    FederatedSearchConfig, FederatedSearchHit, FederatedSearchMode, FederatedSearchReport,
+    FederatedVaults,
+};
+pub use flashcards::{
+    compute_flashcard_id, extract_vault_flashcards, parse_flashcards_from_markdown,
+    parse_flashcards_from_note, Flashcard, FlashcardDeckStats, FlashcardDirection, FlashcardKind,
+    FlashcardRecord, FlashcardSyncStats, Sm2State,
+};
 pub use fs::{
     generate_synthetic_vault, generate_synthetic_vault_in_memory, index_directory,
     render_synthetic_note, SyntheticVaultSummary,
@@ -96,11 +118,15 @@ pub use store::{
     StoredTaskRow, VaultStore, DEFAULT_INDEX_DB_NAME,
 };
 pub use templates::{
-    atomic_write_file, create_note_from_template, create_or_open_daily_note, ensure_markdown_ext,
-    expand_template, expand_template_with_metadata, merge_frontmatter_properties, parse_hm_time,
-    parse_iso_date, resolve_confined_vault_path, validate_safe_vault_rel_path, DailyNoteConfig,
-    DailyNoteResult, NewNoteConfig, NewNoteResult, TemplateContext, TemplateRenderResult,
-    DEFAULT_DAILY_TEMPLATE,
+    add_days_iso_date, atomic_write_file, create_note_from_template, create_or_open_daily_note,
+    current_utc_iso_date, ensure_markdown_ext, expand_template, expand_template_with_metadata,
+    merge_frontmatter_properties, parse_hm_time, parse_iso_date, resolve_confined_vault_path,
+    validate_safe_vault_rel_path, DailyNoteConfig, DailyNoteResult, NewNoteConfig, NewNoteResult,
+    TemplateContext, TemplateRenderResult, DEFAULT_DAILY_TEMPLATE,
+};
+pub use uri::{
+    dispatch_obsidian_uri, dispatch_obsidian_uri_multi_vault, parse_obsidian_uri,
+    validate_safe_vault_name, ObsidianUriAction, UriDispatchOptions, UriDispatchResult,
 };
 pub use watch::{
     classify_refresh_events, is_watched_vault_file, start_vault_watch, DebouncedPathWatcher,
@@ -195,6 +221,30 @@ impl VaultIndex {
     /// Export the resolved link graph as Graphviz DOT.
     pub fn to_dot(&self) -> String {
         self.graph.to_dot()
+    }
+
+    /// Run hybrid BM25 + TF-IDF cosine + fuzzy subsequence Reciprocal Rank Fusion search.
+    pub fn hybrid_search(&self, query: &str, config: &HybridSearchConfig) -> Vec<HybridSearchHit> {
+        discovery::hybrid_search(self, query, config)
+    }
+
+    /// Run the sub-5ms fuzzy Quick Switcher across note names, YAML aliases, paths, and headings.
+    pub fn quick_switch(&self, query: &str, limit: usize) -> Vec<QuickSwitchHit> {
+        discovery::quick_switch(self, query, limit)
+    }
+
+    /// Rank related notes combining shared links, 2-hop Jaccard graph similarity, shared tags, and TF-IDF overlap.
+    pub fn related_notes(
+        &self,
+        target: &str,
+        config: &RelatedNotesConfig,
+    ) -> Result<RelatedNotesReport, VaultError> {
+        discovery::find_related_notes(self, target, config)
+    }
+
+    /// Extract all inline & multiline flashcards across the vault.
+    pub fn flashcards(&self) -> Vec<Flashcard> {
+        flashcards::extract_vault_flashcards(self)
     }
 }
 

@@ -1188,6 +1188,22 @@ pub(crate) fn current_utc_ymdhms() -> (i32, u32, u32, u32, u32) {
     (y, m, d, hh, mm)
 }
 
+/// Return the current UTC date formatted as `YYYY-MM-DD`.
+pub fn current_utc_iso_date() -> String {
+    let (y, m, d, _, _) = current_utc_ymdhms();
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// Shift an ISO date (`YYYY-MM-DD`) by `delta_days` calendar days (leap-year exact).
+pub fn add_days_iso_date(iso: &str, delta_days: i64) -> Result<String, VaultError> {
+    let (y, m, d) = parse_iso_date(iso)?;
+    let days = ymd_to_unix_days(y, m, d)
+        .checked_add(delta_days)
+        .ok_or_else(|| VaultError::Template("date offset overflow".into()))?;
+    let (ny, nm, nd) = unix_days_to_ymd(days);
+    Ok(format!("{ny:04}-{nm:02}-{nd:02}"))
+}
+
 fn ymd_to_unix_days(y: i32, m: u32, d: u32) -> i64 {
     // Howard Hinnant's days-from-civil algorithm
     let y = i64::from(y) - if m <= 2 { 1 } else { 0 };

@@ -1,0 +1,20 @@
+{
+  "files": {
+    "Decks/Rust.md": "---\ntags: [flashcards/rust]\nstatus: active\n---\nstatus:: active\n[priority:: high]\nWhat enforces memory safety in Rust? :: The borrow checker\nZero-cost abstraction ::: No runtime overhead for high-level constructs\n```rust\n// FakeQuestion :: Ignored inside fenced code\n```\n",
+    "Decks/Algorithms.md": "# Study Guide #flashcards/algorithms\n\nWhat is the time complexity of Tarjan's bridge algorithm?\n?\nO(V + E)\n\nSM-2\n??\nSuperMemo 2 spaced repetition algorithm\n"
+  },
+  "expected_notes": 2,
+  "flashcard_checks": {
+    "expected_parsed_count": 6,
+    "expected_decks": ["algorithms", "rust"],
+    "expected_fronts_contains": [
+      "What enforces memory safety in Rust?",
+      "Zero-cost abstraction",
+      "No runtime overhead for high-level constructs",
+      "What is the time complexity of Tarjan's bridge algorithm?",
+      "SM-2",
+      "SuperMemo 2 spaced repetition algorithm"
+    ],
+    "expected_fronts_absent": ["FakeQuestion", "status", "priority"]
+  }
+}

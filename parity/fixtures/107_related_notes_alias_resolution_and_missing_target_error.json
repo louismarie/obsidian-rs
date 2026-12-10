@@ -1,0 +1,21 @@
+{
+  "files": {
+    "Systems/StorageEngine.md": "---\naliases: [WAL Store]\ntags: [database/sqlite]\n---\n# Storage Engine\nSQLite WAL B-tree indexing [[QueryPlanner]]\n",
+    "Systems/QueryPlanner.md": "---\ntags: [database/sqlite]\n---\n# Query Planner\nSQLite B-tree query optimization and FTS5 indexing.\n",
+    "Travel/Kyoto.md": "---\ntags: [travel]\n---\n# Kyoto Itinerary\nTemples gardens ramen trains.\n"
+  },
+  "expected_notes": 3,
+  "related_notes_checks": [
+    {
+      "note": "WAL Store",
+      "top": 5,
+      "expected_source_path": "Systems/StorageEngine.md",
+      "expected_top_path": "Systems/QueryPlanner.md",
+      "expected_absent_paths": ["Travel/Kyoto.md"]
+    },
+    {
+      "note": "DoesNotExist.md",
+      "expected_error_contains": "note not found"
+    }
+  ]
+}
