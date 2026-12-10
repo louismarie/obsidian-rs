@@ -1,0 +1,46 @@
+{
+  "files": {
+    "Hub.md": "# Hub\n[[Spec]]\n[[Spec#Storage Engine]]\n[[Spec#^wal-guarantee]]\n[[SpecAlias|Display]]\n[[DoesNotExist]]\n",
+    "Spec.md": "---\naliases: [SpecAlias]\n---\n# Spec\n\n## Storage Engine\nWAL durability guaranteed. ^wal-guarantee\n"
+  },
+  "lsp_check": {
+    "mode": "definition",
+    "queries": [
+      {
+        "file": "Hub.md",
+        "line": 1,
+        "character": 3,
+        "expect_target_file": "Spec.md",
+        "expect_line": 0
+      },
+      {
+        "file": "Hub.md",
+        "line": 2,
+        "character": 8,
+        "expect_target_file": "Spec.md",
+        "expect_line": 5
+      },
+      {
+        "file": "Hub.md",
+        "line": 3,
+        "character": 10,
+        "expect_target_file": "Spec.md",
+        "expect_line": 6,
+        "expect_char_min": 20
+      },
+      {
+        "file": "Hub.md",
+        "line": 4,
+        "character": 5,
+        "expect_target_file": "Spec.md",
+        "expect_line": 0
+      },
+      {
+        "file": "Hub.md",
+        "line": 5,
+        "character": 5,
+        "expect_null": true
+      }
+    ]
+  }
+}

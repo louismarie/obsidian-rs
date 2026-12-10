@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod analytics;
+pub mod backup;
 pub mod bases;
 pub mod book;
 pub mod canvas;
@@ -17,6 +18,7 @@ pub mod git_merge;
 pub mod graph;
 pub mod interop;
 pub mod lint;
+pub mod lsp;
 pub mod merge;
 pub mod migrate;
 pub mod parser;
@@ -38,6 +40,14 @@ pub use analytics::{
     compute_graph_analytics, compute_pagerank_scores, find_shortest_path, BridgeEdge,
     GraphAnalyticsConfig, GraphAnalyticsReport, HubNode, PageRankEntry, ShortestPathResult,
     TagFrequency, TopicCluster, UnresolvedLinkReport,
+};
+pub use backup::{
+    create_backup, create_backup_from_memory, diff_backup_snapshots, list_backup_snapshots,
+    restore_backup, restore_backup_to_memory, verify_backup, BackupChunkRef, BackupCreateReport,
+    BackupDiffEntry, BackupDiffModified, BackupDiffReport, BackupFileEntry, BackupOptions,
+    BackupRepoMetadata, BackupRestoreOptions, BackupRestoreReport, BackupSnapshotManifest,
+    BackupSnapshotSummary, BackupVerifyReport, BACKUP_FORMAT_ID, BACKUP_FORMAT_VERSION,
+    DEFAULT_BACKUP_CHUNK_SIZE,
 };
 pub use bases::{
     evaluate_base_view, evaluate_base_yaml, is_base_path, parse_base, render_base_view_to_html,
@@ -108,6 +118,16 @@ pub use lint::{
     lint_directory, lint_index, lint_vault, parse_lint_schema, parse_lint_schema_json,
     parse_lint_schema_yaml, LintReport, LintSeverity, LintViolation, PropertySchema, PropertyType,
     SchemaRule, SimpleRegex, VaultLintSchema, DEFAULT_SCHEMA_FILENAMES,
+};
+pub use lsp::{
+    apply_text_change, byte_offset_to_position, byte_offset_to_utf16_col, decode_lsp_frames,
+    encode_lsp_frame, position_to_byte_offset, read_lsp_frame, scan_document_links,
+    uri_to_vault_path, utf16_col_to_byte_offset, vault_path_to_uri, write_lsp_frame,
+    LspCompletionItem, LspConfig, LspDiagnostic, LspHover, LspLocation, LspMarkupContent,
+    LspPosition, LspRange, LspServer, LspTextEdit, ScannedLink, COMPLETION_KIND_FILE,
+    COMPLETION_KIND_KEYWORD, COMPLETION_KIND_PROPERTY, COMPLETION_KIND_REFERENCE,
+    COMPLETION_KIND_STRUCT, DEFAULT_MAX_LSP_MESSAGE_BYTES, DIAGNOSTIC_SEVERITY_ERROR,
+    DIAGNOSTIC_SEVERITY_HINT, DIAGNOSTIC_SEVERITY_INFORMATION, DIAGNOSTIC_SEVERITY_WARNING,
 };
 pub use merge::{
     merge_markdown_files, merge_markdown_three_way, MergeConflict, MergeConflictKind, MergeOptions,

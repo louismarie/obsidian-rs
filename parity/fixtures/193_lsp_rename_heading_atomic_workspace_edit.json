@@ -1,0 +1,31 @@
+{
+  "files": {
+    "Guide.md": "# Guide\n\n## Old Heading\nDetails here.\n",
+    "A.md": "Read [[Guide#Old Heading]] and [[Guide#Old Heading|Custom]].\n",
+    "B.md": "Also [sec](Guide.md#Old%20Heading).\n"
+  },
+  "lsp_check": {
+    "mode": "rename",
+    "file": "Guide.md",
+    "line": 2,
+    "character": 5,
+    "new_name": "Modern Section",
+    "expect_changed_files": [
+      "Guide.md",
+      "A.md",
+      "B.md"
+    ],
+    "expect_result_contains": {
+      "Guide.md": [
+        "## Modern Section"
+      ],
+      "A.md": [
+        "[[Guide#Modern Section]]",
+        "[[Guide#Modern Section|Custom]]"
+      ],
+      "B.md": [
+        "[sec](Guide.md#Modern%20Section)"
+      ]
+    }
+  }
+}

@@ -912,6 +912,156 @@
       "id": "182_pass9_book_export_large_moc_and_deep_transclusion_gate",
       "description": "100-chapter synthetic MOC book export scale gate verifying deterministic TOC, cycle guard, XSS safety, and sub-150ms release speed",
       "fixture": "fixtures/182_pass9_book_export_large_moc_and_deep_transclusion_gate.json"
+    },
+    {
+      "id": "183_lsp_stdio_content_length_framing_and_lifecycle",
+      "description": "LSP 3.17 Content-Length framed JSON-RPC 2.0 stdio lifecycle (initialize, initialized, didOpen, shutdown, exit=0) and capabilities",
+      "fixture": "fixtures/183_lsp_stdio_content_length_framing_and_lifecycle.json"
+    },
+    {
+      "id": "184_lsp_lifecycle_guards_uninitialized_post_shutdown_unknown_method",
+      "description": "LSP lifecycle protocol guards reject pre-initialize (-32002), unknown method (-32601), post-shutdown (-32600), and exit without shutdown (=1)",
+      "fixture": "fixtures/184_lsp_lifecycle_guards_uninitialized_post_shutdown_unknown_method.json"
+    },
+    {
+      "id": "185_lsp_did_open_change_save_close_incremental_reindex",
+      "description": "LSP didOpen, incremental ranged didChange, didSave, and didClose incrementally re-index live buffers and revert unsaved edits on close",
+      "fixture": "fixtures/185_lsp_did_open_change_save_close_incremental_reindex.json"
+    },
+    {
+      "id": "186_lsp_completion_wikilink_notes_and_aliases",
+      "description": "LSP textDocument/completion inside [[...]] completes unique stems, disambiguated collision paths, and YAML aliases inserting Target|Alias",
+      "fixture": "fixtures/186_lsp_completion_wikilink_notes_and_aliases.json"
+    },
+    {
+      "id": "187_lsp_completion_headings_and_block_ids",
+      "description": "LSP textDocument/completion inside [[Note#...]], [[#...]], [[Note#^...]], and [[#^...]] suggests target headings and block IDs",
+      "fixture": "fixtures/187_lsp_completion_headings_and_block_ids.json"
+    },
+    {
+      "id": "188_lsp_completion_tags_and_frontmatter_property_keys",
+      "description": "LSP textDocument/completion suggests hierarchical #tags across vault and YAML frontmatter property keys merged with vault lint schema",
+      "fixture": "fixtures/188_lsp_completion_tags_and_frontmatter_property_keys.json"
+    },
+    {
+      "id": "189_lsp_definition_note_heading_block_and_alias",
+      "description": "LSP textDocument/definition resolves exact target URI and 0-based line/character for [[Note]], [[Note#Heading]], [[Note#^block]], and [[Alias]]",
+      "fixture": "fixtures/189_lsp_definition_note_heading_block_and_alias.json"
+    },
+    {
+      "id": "190_lsp_hover_rich_card_metadata_tags_backlinks_excerpt",
+      "description": "LSP textDocument/hover returns Markdown hover cards with title, tags, frontmatter summary, backlink count, section/block excerpt, and tag stats",
+      "fixture": "fixtures/190_lsp_hover_rich_card_metadata_tags_backlinks_excerpt.json"
+    },
+    {
+      "id": "191_lsp_references_all_incoming_wikilinks_and_blocks",
+      "description": "LSP textDocument/references returns every incoming wikilink, embed, alias link, and block reference location across the vault",
+      "fixture": "fixtures/191_lsp_references_all_incoming_wikilinks_and_blocks.json"
+    },
+    {
+      "id": "192_lsp_rename_note_atomic_workspace_edit_and_aliases",
+      "description": "LSP textDocument/rename on a note produces an atomic WorkspaceEdit renaming the file and updating all wikilinks, alias links, embeds, and Markdown links",
+      "fixture": "fixtures/192_lsp_rename_note_atomic_workspace_edit_and_aliases.json"
+    },
+    {
+      "id": "193_lsp_rename_heading_atomic_workspace_edit",
+      "description": "LSP textDocument/rename on a Markdown heading atomically updates the heading definition and all referencing [[Note#Heading]] links across the vault",
+      "fixture": "fixtures/193_lsp_rename_heading_atomic_workspace_edit.json"
+    },
+    {
+      "id": "194_lsp_diagnostics_broken_links_headings_and_blocks",
+      "description": "LSP live publishDiagnostics detects broken note links, missing #headings, and missing #^block-ids and clears them on live didChange fix",
+      "fixture": "fixtures/194_lsp_diagnostics_broken_links_headings_and_blocks.json"
+    },
+    {
+      "id": "195_lsp_diagnostics_ambiguous_links_and_duplicate_block_ids",
+      "description": "LSP live publishDiagnostics flags ambiguous shortest-path stems, duplicate aliases, and duplicate ^block-ids with exact UTF-16 ranges",
+      "fixture": "fixtures/195_lsp_diagnostics_ambiguous_links_and_duplicate_block_ids.json"
+    },
+    {
+      "id": "196_lsp_diagnostics_frontmatter_schema_and_invalid_yaml",
+      "description": "LSP live publishDiagnostics reports frontmatter schema violations (missing required keys, enum mismatch) and unclosed YAML frontmatter fences",
+      "fixture": "fixtures/196_lsp_diagnostics_frontmatter_schema_and_invalid_yaml.json"
+    },
+    {
+      "id": "197_lsp_utf16_unicode_emoji_cjk_positions_and_incremental_edits",
+      "description": "LSP UTF-16 position math preserves exact ranges across astral-plane emoji (🚀, 🦀), CJK characters, accented Latin, and ranged incremental didChange",
+      "fixture": "fixtures/197_lsp_utf16_unicode_emoji_cjk_positions_and_incremental_edits.json"
+    },
+    {
+      "id": "198_lsp_disk_vault_and_uri_confinement_security",
+      "description": "Disk-backed LspServer auto-discovers .obsidian-rs-schema.json, handles percent-encoded spaces, and strictly rejects URI path-traversal escapes",
+      "fixture": "fixtures/198_lsp_disk_vault_and_uri_confinement_security.json"
+    },
+    {
+      "id": "199_backup_unencrypted_incremental_deduplication_ratio",
+      "description": "Unencrypted content-addressed backup deduplicates 19/20 unchanged notes on 2nd snapshot (95% chunk reuse) and verifies cleanly",
+      "fixture": "fixtures/199_backup_unencrypted_incremental_deduplication_ratio.json"
+    },
+    {
+      "id": "200_backup_encrypted_aead_incremental_keyed_deduplication",
+      "description": "AES-256-GCM + PBKDF2-HMAC-SHA256 encrypted backup achieves 95% keyed chunk deduplication across snapshots without leaking plaintext hashes",
+      "fixture": "fixtures/200_backup_encrypted_aead_incremental_keyed_deduplication.json"
+    },
+    {
+      "id": "201_backup_point_in_time_restore_multiple_snapshots_and_latest",
+      "description": "Point-in-time restore across 3 encrypted snapshots (adds, edits, deletions) recovers exact bit-for-bit vault state for snap1, snap2, and latest",
+      "fixture": "fixtures/201_backup_point_in_time_restore_multiple_snapshots_and_latest.json"
+    },
+    {
+      "id": "202_backup_encrypted_wrong_passphrase_and_missing_passphrase_rejection",
+      "description": "Encrypted backup repository rejects wrong passphrase and missing passphrase on verify, restore, diff, list, and incremental append",
+      "fixture": "fixtures/202_backup_encrypted_wrong_passphrase_and_missing_passphrase_rejection.json"
+    },
+    {
+      "id": "203_backup_tamper_detection_object_ciphertext_bitflip",
+      "description": "Single-bit flip in an encrypted content-addressed .obj ciphertext is immediately rejected by AES-256-GCM AEAD authentication on verify and restore",
+      "fixture": "fixtures/203_backup_tamper_detection_object_ciphertext_bitflip.json"
+    },
+    {
+      "id": "204_backup_tamper_detection_object_swap_and_manifest_bitflip",
+      "description": "AEAD AAD binding rejects swapping two encrypted .obj files, tampering a .snap manifest, or modifying repo.json parameters",
+      "fixture": "fixtures/204_backup_tamper_detection_object_swap_and_manifest_bitflip.json"
+    },
+    {
+      "id": "205_backup_tamper_detection_unencrypted_sha256_and_missing_object",
+      "description": "Unencrypted backup verify and restore reject bit-flipped .obj payloads, tampered .snap manifests, and missing objects via SHA-256 verification",
+      "fixture": "fixtures/205_backup_tamper_detection_unencrypted_sha256_and_missing_object.json"
+    },
+    {
+      "id": "206_backup_diff_added_removed_modified_and_unchanged_json",
+      "description": "backup diff between encrypted snapshots computes exact added, removed, modified, bytes_delta, unchanged_count, and deterministic JSON",
+      "fixture": "fixtures/206_backup_diff_added_removed_modified_and_unchanged_json.json"
+    },
+    {
+      "id": "207_backup_multi_chunk_large_file_partial_edit_dedup",
+      "description": "Multi-chunk large file (6 chunks at 1 KiB) with 1 chunk modified reuses 5/6 chunks on encrypted incremental backup and restores bit-for-bit",
+      "fixture": "fixtures/207_backup_multi_chunk_large_file_partial_edit_dedup.json"
+    },
+    {
+      "id": "208_backup_restore_overwrite_guard_and_path_traversal_confinement",
+      "description": "Backup restore enforces overwrite_existing guard, skips hidden dotfiles on disk backup, and enforces max_files and max_total_bytes limits",
+      "fixture": "fixtures/208_backup_restore_overwrite_guard_and_path_traversal_confinement.json"
+    },
+    {
+      "id": "209_backup_disk_vault_cli_roundtrip_and_snapshot_list",
+      "description": "Disk-to-disk encrypted backup, snapshot listing, full cryptographic verify, and point-in-time restore reproduce byte-identical files",
+      "fixture": "fixtures/209_backup_disk_vault_cli_roundtrip_and_snapshot_list.json"
+    },
+    {
+      "id": "210_pass10_e2e_lsp_live_edit_rename_and_encrypted_backup_restore",
+      "description": "End-to-end Pass 10 workflow: LSP live didChange + atomic rename WorkspaceEdit -> encrypted incremental backup v1/v2 -> diff -> verify -> point-in-time restore",
+      "fixture": "fixtures/210_pass10_e2e_lsp_live_edit_rename_and_encrypted_backup_restore.json"
+    },
+    {
+      "id": "211_pass10_scale_lsp_1000_notes_completion_definition_diagnostics_gate",
+      "description": "1,000-note synthetic vault LSP scale gate verifying fast completion, definition, hover, references, and diagnostics",
+      "fixture": "fixtures/211_pass10_scale_lsp_1000_notes_completion_definition_diagnostics_gate.json"
+    },
+    {
+      "id": "212_pass10_scale_incremental_encrypted_backup_500_notes_dedup_gate",
+      "description": "500-note synthetic vault encrypted incremental backup scale gate verifying >=99% chunk deduplication, verify, and restore latency",
+      "fixture": "fixtures/212_pass10_scale_incremental_encrypted_backup_500_notes_dedup_gate.json"
     }
   ]
 }

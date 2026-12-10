@@ -1,0 +1,8 @@
+{
+  "files": {
+    "Note.md": "# Note\n"
+  },
+  "lsp_check": {
+    "mode": "lifecycle_guards"
+  }
+}

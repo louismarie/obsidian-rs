@@ -1,0 +1,17 @@
+{
+  "files": {
+    "Check.md": "[[GhostNote]] and [[Real#NoSuchHeading]] and [[Real#^no-block]]\n",
+    "Real.md": "# Real\n## Actual\nText ^ok-block\n"
+  },
+  "lsp_check": {
+    "mode": "diagnostics",
+    "file": "Check.md",
+    "expect_codes": [
+      "broken-link",
+      "broken-heading-link",
+      "broken-block-link"
+    ],
+    "fix_text": "[[Real]] and [[Real#Actual]] and [[Real#^ok-block]]\n",
+    "expect_codes_after_fix": []
+  }
+}

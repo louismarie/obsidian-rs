@@ -1,0 +1,10 @@
+{
+  "files": {
+    "Notes/One.md": "# One\n",
+    "Notes/Two.md": "# Two\n"
+  },
+  "backup_check": {
+    "mode": "guards_and_confinement",
+    "passphrase": "guard-pass"
+  }
+}

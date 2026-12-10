@@ -1,0 +1,11 @@
+{
+  "files": {
+    "Home.md": "# Home\n[[Projects/Plan]]\n",
+    "Projects/Plan.md": "# Plan\n- [x] Ship backup\n",
+    "Diagram.canvas": "{\"nodes\":[],\"edges\":[]}"
+  },
+  "backup_check": {
+    "mode": "disk_roundtrip",
+    "passphrase": "disk-roundtrip-pass"
+  }
+}

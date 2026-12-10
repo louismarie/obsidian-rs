@@ -1,0 +1,33 @@
+{
+  "files": {
+    "Home.md": "# Home\nRead [[Engine#Indexer]] and [[Engine#^fast]] tagged #perf.\n",
+    "Other.md": "Links back to [[Engine]].\n",
+    "Engine.md": "---\ntitle: Core Engine\nstatus: stable\ntags: [perf, rust]\n---\n# Engine\n\n## Indexer\nZero-copy deterministic parser. ^fast\n"
+  },
+  "lsp_check": {
+    "mode": "hover",
+    "queries": [
+      {
+        "file": "Home.md",
+        "line": 1,
+        "character": 10,
+        "expect_contains": [
+          "Core Engine",
+          "Backlinks:** 2",
+          "#perf",
+          "status",
+          "Zero-copy deterministic parser."
+        ]
+      },
+      {
+        "file": "Home.md",
+        "line": 1,
+        "character": 54,
+        "expect_contains": [
+          "#perf",
+          "Engine.md"
+        ]
+      }
+    ]
+  }
+}

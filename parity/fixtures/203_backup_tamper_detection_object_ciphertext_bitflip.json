@@ -1,0 +1,10 @@
+{
+  "files": {
+    "Alpha.md": "# Alpha\nAuthenticated payload A.\n",
+    "Beta.md": "# Beta\nAuthenticated payload B.\n"
+  },
+  "backup_check": {
+    "mode": "tamper_object_bitflip",
+    "passphrase": "aead-mac-passphrase"
+  }
+}

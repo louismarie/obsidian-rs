@@ -1,0 +1,10 @@
+{
+  "files": {
+    "Home.md": "# Home\nSee [[DraftSpec#Design]] and [[Missing]].\n",
+    "DraftSpec.md": "---\naliases: [DSpec]\ntags: [arch]\n---\n# Draft Spec\n## Design\nCore engine ^c1\n",
+    "Reference.md": "Backlink to [[DSpec]] and [[DraftSpec#^c1]].\n"
+  },
+  "pass10_e2e_check": {
+    "mode": "workflow"
+  }
+}

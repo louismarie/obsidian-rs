@@ -1,0 +1,34 @@
+{
+  "files": {
+    "Notes/Note_00.md": "# Note 0\nBody content 0.\n",
+    "Notes/Note_01.md": "# Note 1\nBody content 1.\n",
+    "Notes/Note_02.md": "# Note 2\nBody content 2.\n",
+    "Notes/Note_03.md": "# Note 3\nBody content 3.\n",
+    "Notes/Note_04.md": "# Note 4\nBody content 4.\n",
+    "Notes/Note_05.md": "# Note 5\nBody content 5.\n",
+    "Notes/Note_06.md": "# Note 6\nBody content 6.\n",
+    "Notes/Note_07.md": "# Note 7\nBody content 7.\n",
+    "Notes/Note_08.md": "# Note 8\nBody content 8.\n",
+    "Notes/Note_09.md": "# Note 9\nBody content 9.\n",
+    "Notes/Note_10.md": "# Note 10\nBody content 10.\n",
+    "Notes/Note_11.md": "# Note 11\nBody content 11.\n",
+    "Notes/Note_12.md": "# Note 12\nBody content 12.\n",
+    "Notes/Note_13.md": "# Note 13\nBody content 13.\n",
+    "Notes/Note_14.md": "# Note 14\nBody content 14.\n",
+    "Notes/Note_15.md": "# Note 15\nBody content 15.\n",
+    "Notes/Note_16.md": "# Note 16\nBody content 16.\n",
+    "Notes/Note_17.md": "# Note 17\nBody content 17.\n",
+    "Notes/Note_18.md": "# Note 18\nBody content 18.\n",
+    "Notes/Note_19.md": "# Note 19\nBody content 19.\n"
+  },
+  "backup_check": {
+    "mode": "incremental_dedup",
+    "encrypted": false,
+    "edit_file": "Notes/Note_07.md",
+    "edit_content": "# Note 7\nModified body in snapshot 2!\n",
+    "expected_v1_new_chunks": 20,
+    "expected_v2_new_chunks": 1,
+    "expected_v2_reused_chunks": 19,
+    "min_dedup_pct": 94.9
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "files": {
+    "A.md": "# A v1\n",
+    "B.md": "# B v1\n"
+  },
+  "backup_check": {
+    "mode": "point_in_time_3snaps",
+    "passphrase": "pit-restore-passphrase"
+  }
+}

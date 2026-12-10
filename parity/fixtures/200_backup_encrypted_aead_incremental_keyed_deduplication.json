@@ -1,0 +1,35 @@
+{
+  "files": {
+    "Docs/Doc_00.md": "# Doc 0\nEncrypted vault payload 0.\n",
+    "Docs/Doc_01.md": "# Doc 1\nEncrypted vault payload 1.\n",
+    "Docs/Doc_02.md": "# Doc 2\nEncrypted vault payload 2.\n",
+    "Docs/Doc_03.md": "# Doc 3\nEncrypted vault payload 3.\n",
+    "Docs/Doc_04.md": "# Doc 4\nEncrypted vault payload 4.\n",
+    "Docs/Doc_05.md": "# Doc 5\nEncrypted vault payload 5.\n",
+    "Docs/Doc_06.md": "# Doc 6\nEncrypted vault payload 6.\n",
+    "Docs/Doc_07.md": "# Doc 7\nEncrypted vault payload 7.\n",
+    "Docs/Doc_08.md": "# Doc 8\nEncrypted vault payload 8.\n",
+    "Docs/Doc_09.md": "# Doc 9\nEncrypted vault payload 9.\n",
+    "Docs/Doc_10.md": "# Doc 10\nEncrypted vault payload 10.\n",
+    "Docs/Doc_11.md": "# Doc 11\nEncrypted vault payload 11.\n",
+    "Docs/Doc_12.md": "# Doc 12\nEncrypted vault payload 12.\n",
+    "Docs/Doc_13.md": "# Doc 13\nEncrypted vault payload 13.\n",
+    "Docs/Doc_14.md": "# Doc 14\nEncrypted vault payload 14.\n",
+    "Docs/Doc_15.md": "# Doc 15\nEncrypted vault payload 15.\n",
+    "Docs/Doc_16.md": "# Doc 16\nEncrypted vault payload 16.\n",
+    "Docs/Doc_17.md": "# Doc 17\nEncrypted vault payload 17.\n",
+    "Docs/Doc_18.md": "# Doc 18\nEncrypted vault payload 18.\n",
+    "Docs/Doc_19.md": "# Doc 19\nEncrypted vault payload 19.\n"
+  },
+  "backup_check": {
+    "mode": "incremental_dedup",
+    "encrypted": true,
+    "passphrase": "pass10-encrypted-vault-key",
+    "edit_file": "Docs/Doc_12.md",
+    "edit_content": "# Doc 12\nRevised encrypted payload!\n",
+    "expected_v1_new_chunks": 20,
+    "expected_v2_new_chunks": 1,
+    "expected_v2_reused_chunks": 19,
+    "min_dedup_pct": 94.9
+  }
+}

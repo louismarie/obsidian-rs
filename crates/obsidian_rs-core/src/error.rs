@@ -93,4 +93,10 @@ pub enum VaultError {
 
     #[error("link auto-fixer error: {0}")]
     FixLinks(String),
+
+    #[error("LSP server error: {0}")]
+    Lsp(String),
+
+    #[error("incremental backup error: {0}")]
+    Backup(String),
 }

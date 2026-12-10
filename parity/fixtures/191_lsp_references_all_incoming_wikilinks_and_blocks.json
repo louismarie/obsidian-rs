@@ -1,0 +1,46 @@
+{
+  "files": {
+    "Target.md": "---\naliases: [Tgt]\n---\n# Target\nKey insight. ^k1\n",
+    "A.md": "See [[Target]] and [[Tgt|Alias]] and ![[Target#^k1]].\n",
+    "B.md": "Also [link](Target.md) and [[Target#^k1]].\n"
+  },
+  "lsp_check": {
+    "mode": "references",
+    "queries": [
+      {
+        "file": "Target.md",
+        "line": 0,
+        "character": 0,
+        "include_declaration": false,
+        "expect_count": 5,
+        "expect_files": [
+          "A.md",
+          "B.md"
+        ]
+      },
+      {
+        "file": "Target.md",
+        "line": 0,
+        "character": 0,
+        "include_declaration": true,
+        "expect_count": 6,
+        "expect_files": [
+          "A.md",
+          "B.md",
+          "Target.md"
+        ]
+      },
+      {
+        "file": "Target.md",
+        "line": 4,
+        "character": 14,
+        "include_declaration": false,
+        "expect_count": 2,
+        "expect_files": [
+          "A.md",
+          "B.md"
+        ]
+      }
+    ]
+  }
+}

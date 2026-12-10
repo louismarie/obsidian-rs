@@ -3,23 +3,25 @@
 use clap::{Parser, Subcommand};
 use obsidian_rs_core::{
     auto_layout_canvas_in_vault, compute_vault_stats_from_directory, crdt_merge_files,
-    create_encrypted_snapshot, create_note_from_template, create_or_open_daily_note,
-    current_utc_iso_date, dispatch_obsidian_uri, dispatch_obsidian_uri_multi_vault,
-    doctor_directory, export_book_to_file, export_hugo_vault, export_json_graph,
-    find_related_notes, fix_links_in_vault, generate_synthetic_vault,
+    create_backup, create_encrypted_snapshot, create_note_from_template, create_or_open_daily_note,
+    current_utc_iso_date, diff_backup_snapshots, dispatch_obsidian_uri,
+    dispatch_obsidian_uri_multi_vault, doctor_directory, export_book_to_file, export_hugo_vault,
+    export_json_graph, find_related_notes, fix_links_in_vault, generate_synthetic_vault,
     git_merge_driver_config_snippet, hybrid_search, hybrid_search_with_store,
     import_logseq_dir_to_vault, import_notion_zip_to_vault, import_roam_json_to_vault,
-    index_directory, inspect_canvas_graph_sync, lint_directory, merge_markdown_files,
-    publish_vault, quick_switch, refactor_prop_in_vault, refactor_tag_in_vault,
-    rename_note_in_vault, render_base_view_to_html, restore_encrypted_snapshot,
-    run_git_merge_driver_files, start_server, start_vault_watch, sync_all_canvases_graph,
-    verify_encrypted_snapshot, BookExportConfig, CanvasLayoutAlgorithm, CanvasLayoutConfig,
+    index_directory, inspect_canvas_graph_sync, lint_directory, list_backup_snapshots,
+    merge_markdown_files, parse_lint_schema, publish_vault, quick_switch, refactor_prop_in_vault,
+    refactor_tag_in_vault, rename_note_in_vault, render_base_view_to_html, restore_backup,
+    restore_encrypted_snapshot, run_git_merge_driver_files, start_server, start_vault_watch,
+    sync_all_canvases_graph, verify_backup, verify_encrypted_snapshot, BackupOptions,
+    BackupRestoreOptions, BookExportConfig, CanvasLayoutAlgorithm, CanvasLayoutConfig,
     CanvasLayoutDirection, DailyNoteConfig, FederatedSearchConfig, FederatedSearchMode,
     FederatedVaults, GitMergeDriverOptions, GitMergeStrategy, GraphAnalyticsConfig,
-    HugoExportConfig, HybridSearchConfig, LogseqImportOptions, MergeOptions, NewNoteConfig,
-    NotionImportOptions, PublishConfig, RelatedNotesConfig, RenderOptions, RoamImportOptions,
-    ServerConfig, SnapshotCreateOptions, SnapshotRestoreOptions, UriDispatchOptions, VaultStore,
-    WatchConfig, YamlValue, DEFAULT_KDF_ITERATIONS, DEFAULT_MAX_FILES, DEFAULT_MAX_TOTAL_BYTES,
+    HugoExportConfig, HybridSearchConfig, LogseqImportOptions, LspConfig, LspServer, MergeOptions,
+    NewNoteConfig, NotionImportOptions, PublishConfig, RelatedNotesConfig, RenderOptions,
+    RoamImportOptions, ServerConfig, SnapshotCreateOptions, SnapshotRestoreOptions,
+    UriDispatchOptions, VaultStore, WatchConfig, YamlValue, DEFAULT_BACKUP_CHUNK_SIZE,
+    DEFAULT_KDF_ITERATIONS, DEFAULT_MAX_FILES, DEFAULT_MAX_TOTAL_BYTES,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -639,12 +641,129 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Run the Markdown/PKM Language Server Protocol 3.17 server over stdio (JSON-RPC 2.0 + Content-Length)
+    Lsp {
+        /// Optional path to the Obsidian vault directory (falls back to LSP initialize rootUri/rootPath)
+        vault_dir: Option<PathBuf>,
+        /// Optional path to a JSON or YAML frontmatter lint schema file
+        #[arg(long)]
+        schema: Option<PathBuf>,
+    },
+    /// Create, verify, list, or diff content-addressed incremental (optionally AES-256-GCM encrypted) vault backups
+    #[command(args_conflicts_with_subcommands = true)]
+    Backup {
+        /// Path to the Obsidian vault directory to back up
+        vault_dir: Option<PathBuf>,
+        /// Destination content-addressed backup archive directory
+        #[arg(short = 'o', long = "output")]
+        output_dir: Option<PathBuf>,
+        /// Environment variable containing the encryption passphrase (optional; omit for unencrypted backup)
+        #[arg(long)]
+        passphrase_env: Option<String>,
+        /// Direct encryption passphrase (prefer --passphrase-env in production)
+        #[arg(long)]
+        passphrase: Option<String>,
+        /// PBKDF2-HMAC-SHA256 iterations when initializing an encrypted archive
+        #[arg(long, default_value_t = DEFAULT_KDF_ITERATIONS)]
+        iterations: u32,
+        /// Fixed deduplication chunk size in bytes (default: 65536)
+        #[arg(long, default_value_t = DEFAULT_BACKUP_CHUNK_SIZE)]
+        chunk_size: usize,
+        /// Optional explicit snapshot ID
+        #[arg(long)]
+        snapshot_id: Option<String>,
+        /// Optional ISO-8601 UTC timestamp override
+        #[arg(long)]
+        timestamp: Option<String>,
+        /// Output structured JSON report
+        #[arg(long)]
+        json: bool,
+        /// Backup management subcommand (`verify`, `diff`, `list`)
+        #[command(subcommand)]
+        action: Option<BackupSubcommand>,
+    },
+    /// Authenticate, verify, and restore a point-in-time snapshot from an incremental backup archive
+    Restore {
+        /// Path to the backup archive directory
+        archive_dir: PathBuf,
+        /// Snapshot ID to restore (or `latest`)
+        #[arg(long, default_value = "latest")]
+        snapshot: String,
+        /// Destination directory to restore the vault into
+        #[arg(short = 'o', long = "output")]
+        output_dir: PathBuf,
+        /// Environment variable containing the decryption passphrase (required for encrypted archives)
+        #[arg(long)]
+        passphrase_env: Option<String>,
+        /// Direct decryption passphrase
+        #[arg(long)]
+        passphrase: Option<String>,
+        /// Allow overwriting existing files in the destination directory
+        #[arg(long)]
+        overwrite: bool,
+        /// Output structured JSON restore report
+        #[arg(long)]
+        json: bool,
+    },
     /// Generate a temporary synthetic Obsidian vault and benchmark cold index, FTS5, incremental refresh, Dataview, .base views, PageRank & RSS
     BenchVault {
         /// Number of synthetic Markdown notes to generate and benchmark
         #[arg(long, default_value_t = 200_000)]
         notes: usize,
         /// Output JSON benchmark report
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum BackupSubcommand {
+    /// Cryptographically verify AEAD MACs / SHA-256 hashes and object completeness across snapshots
+    Verify {
+        /// Path to the backup archive directory
+        archive_dir: PathBuf,
+        /// Optional single snapshot ID (or `latest`) to verify; verifies all snapshots if omitted
+        #[arg(long)]
+        snapshot: Option<String>,
+        /// Environment variable containing the decryption passphrase
+        #[arg(long)]
+        passphrase_env: Option<String>,
+        /// Direct decryption passphrase
+        #[arg(long)]
+        passphrase: Option<String>,
+        /// Output structured JSON report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Compute a structured file diff between two point-in-time snapshots
+    Diff {
+        /// Path to the backup archive directory
+        archive_dir: PathBuf,
+        /// First (older) snapshot ID or `latest`
+        snap_a: String,
+        /// Second (newer) snapshot ID or `latest`
+        snap_b: String,
+        /// Environment variable containing the decryption passphrase
+        #[arg(long)]
+        passphrase_env: Option<String>,
+        /// Direct decryption passphrase
+        #[arg(long)]
+        passphrase: Option<String>,
+        /// Output structured JSON diff
+        #[arg(long)]
+        json: bool,
+    },
+    /// List all snapshots recorded in a backup archive
+    List {
+        /// Path to the backup archive directory
+        archive_dir: PathBuf,
+        /// Environment variable containing the decryption passphrase
+        #[arg(long)]
+        passphrase_env: Option<String>,
+        /// Direct decryption passphrase
+        #[arg(long)]
+        passphrase: Option<String>,
+        /// Output structured JSON list
         #[arg(long)]
         json: bool,
     },
@@ -2451,6 +2570,203 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
 
+        Command::Lsp { vault_dir, schema } => {
+            let loaded_schema = match schema {
+                Some(path) => {
+                    let raw = std::fs::read_to_string(&path)?;
+                    Some(parse_lint_schema(&raw)?)
+                }
+                None => None,
+            };
+            let mut server = match vault_dir {
+                Some(dir) => LspServer::from_vault_dir(&dir, loaded_schema)?,
+                None => LspServer::from_in_memory(
+                    &BTreeMap::new(),
+                    LspConfig {
+                        schema: loaded_schema,
+                        ..LspConfig::default()
+                    },
+                ),
+            };
+            let stdin = std::io::stdin();
+            let stdout = std::io::stdout();
+            let mut reader = std::io::BufReader::new(stdin.lock());
+            let mut writer = stdout.lock();
+            let exit_code = server.serve_io(&mut reader, &mut writer)?;
+            if exit_code != 0 {
+                std::process::exit(exit_code);
+            }
+        }
+
+        Command::Backup {
+            vault_dir,
+            output_dir,
+            passphrase_env,
+            passphrase,
+            iterations,
+            chunk_size,
+            snapshot_id,
+            timestamp,
+            json,
+            action,
+        } => match action {
+            Some(BackupSubcommand::Verify {
+                archive_dir,
+                snapshot,
+                passphrase_env,
+                passphrase,
+                json,
+            }) => {
+                let pass = resolve_optional_passphrase(passphrase, passphrase_env)?;
+                let opts = BackupRestoreOptions {
+                    passphrase: pass.clone(),
+                    ..BackupRestoreOptions::default()
+                };
+                let report =
+                    verify_backup(&archive_dir, snapshot.as_deref(), pass.as_deref(), &opts)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                } else {
+                    println!(
+                        "Backup verify: {} (encrypted={}, snapshots={}, objects={}, dedup_ratio={:.2}x)",
+                        if report.valid { "VALID" } else { "FAILED" },
+                        report.encrypted,
+                        report.snapshots_verified,
+                        report.objects_verified,
+                        report.dedup_ratio
+                    );
+                    for err in &report.errors {
+                        eprintln!("  error: {err}");
+                    }
+                }
+                if !report.valid {
+                    std::process::exit(1);
+                }
+            }
+            Some(BackupSubcommand::Diff {
+                archive_dir,
+                snap_a,
+                snap_b,
+                passphrase_env,
+                passphrase,
+                json,
+            }) => {
+                let pass = resolve_optional_passphrase(passphrase, passphrase_env)?;
+                let report =
+                    diff_backup_snapshots(&archive_dir, &snap_a, &snap_b, pass.as_deref())?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                } else {
+                    println!(
+                        "Diff {} -> {}: +{} added, -{} removed, ~{} modified, {} unchanged (delta {} bytes)",
+                        report.from_snapshot,
+                        report.to_snapshot,
+                        report.added.len(),
+                        report.removed.len(),
+                        report.modified.len(),
+                        report.unchanged_count,
+                        report.total_bytes_delta
+                    );
+                    for a in &report.added {
+                        println!("  + {} ({} bytes)", a.path, a.size);
+                    }
+                    for r in &report.removed {
+                        println!("  - {} ({} bytes)", r.path, r.size);
+                    }
+                    for m in &report.modified {
+                        println!(
+                            "  ~ {} ({} -> {} bytes, delta {:+})",
+                            m.path, m.old_size, m.new_size, m.bytes_delta
+                        );
+                    }
+                }
+            }
+            Some(BackupSubcommand::List {
+                archive_dir,
+                passphrase_env,
+                passphrase,
+                json,
+            }) => {
+                let pass = resolve_optional_passphrase(passphrase, passphrase_env)?;
+                let list = list_backup_snapshots(&archive_dir, pass.as_deref())?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&list)?);
+                } else {
+                    for s in &list {
+                        println!(
+                            "{}  {}  files={}  raw={}B  new_chunks={}  reused_chunks={}",
+                            s.id,
+                            s.created_at,
+                            s.file_count,
+                            s.total_raw_bytes,
+                            s.new_chunks_stored,
+                            s.reused_chunks
+                        );
+                    }
+                }
+            }
+            None => {
+                let vdir = vault_dir.ok_or(
+                    "missing <vault_dir> (or use `backup verify`, `backup diff`, `backup list`)",
+                )?;
+                let odir = output_dir.ok_or("missing -o/--output <archive_dir>")?;
+                let pass = resolve_optional_passphrase(passphrase, passphrase_env)?;
+                let opts = BackupOptions {
+                    passphrase: pass,
+                    kdf_iterations: iterations,
+                    chunk_size,
+                    snapshot_id,
+                    timestamp,
+                    ..BackupOptions::default()
+                };
+                let report = create_backup(&vdir, &odir, &opts)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                } else {
+                    println!(
+                        "Backup snapshot {} created (encrypted={}, files={}, raw={}B, chunks={}/{} reused, dedup={:.1}%)",
+                        report.snapshot_id,
+                        report.encrypted,
+                        report.file_count,
+                        report.total_raw_bytes,
+                        report.reused_chunks,
+                        report.total_chunks,
+                        report.dedup_ratio_pct
+                    );
+                }
+            }
+        },
+
+        Command::Restore {
+            archive_dir,
+            snapshot,
+            output_dir,
+            passphrase_env,
+            passphrase,
+            overwrite,
+            json,
+        } => {
+            let pass = resolve_optional_passphrase(passphrase, passphrase_env)?;
+            let opts = BackupRestoreOptions {
+                passphrase: pass,
+                overwrite_existing: overwrite,
+                ..BackupRestoreOptions::default()
+            };
+            let report = restore_backup(&archive_dir, &snapshot, &output_dir, &opts)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!(
+                    "Restored snapshot {} into {} ({} files, {} bytes, encrypted={})",
+                    report.snapshot_id,
+                    output_dir.display(),
+                    report.file_count,
+                    report.restored_bytes,
+                    report.encrypted
+                );
+            }
+        }
+
         Command::BenchVault { notes, json } => {
             let report = run_scale_benchmark(notes)?;
             if json {
@@ -2661,6 +2977,16 @@ fn run_scale_benchmark(notes: usize) -> Result<BenchVaultReport, Box<dyn std::er
         tags,
         total_tasks,
     })
+}
+
+fn resolve_optional_passphrase(
+    direct: Option<String>,
+    env_var: Option<String>,
+) -> Result<Option<String>, Box<dyn std::error::Error>> {
+    if direct.is_none() && env_var.is_none() {
+        return Ok(None);
+    }
+    resolve_passphrase(direct, env_var).map(Some)
 }
 
 fn resolve_passphrase(

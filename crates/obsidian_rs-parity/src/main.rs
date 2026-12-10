@@ -3,30 +3,33 @@
 use clap::{Parser, Subcommand};
 use obsidian_rs_core::{
     apply_fix_links_in_memory, apply_refactor_prop_in_memory, apply_refactor_tag_in_memory,
-    apply_rename_in_memory, auto_layout_canvas, auto_layout_canvas_in_vault,
-    canvas_group_contains_node, compute_vault_stats, compute_vault_stats_from_directory,
-    crdt_merge_notes, create_encrypted_snapshot, create_encrypted_snapshot_bytes,
-    create_note_from_template, create_or_open_daily_note, create_unvalidated_zip_for_test,
-    create_zip_bytes, decrypt_snapshot_bytes, detect_dangling_canvas_refs, diagnose_footnotes,
-    dispatch_obsidian_uri, dispatch_obsidian_uri_multi_vault, doctor_vault,
-    encrypt_raw_archive_payload, expand_template_with_metadata, export_book_in_memory,
-    export_book_to_file, export_hugo_in_memory, export_json_graph, extract_vault_flashcards,
-    find_related_notes, fix_links_in_vault, generate_synthetic_vault,
+    apply_rename_in_memory, apply_text_change, auto_layout_canvas, auto_layout_canvas_in_vault,
+    byte_offset_to_utf16_col, canvas_group_contains_node, compute_vault_stats,
+    compute_vault_stats_from_directory, crdt_merge_notes, create_backup, create_backup_from_memory,
+    create_encrypted_snapshot, create_encrypted_snapshot_bytes, create_note_from_template,
+    create_or_open_daily_note, create_unvalidated_zip_for_test, create_zip_bytes,
+    decode_lsp_frames, decrypt_snapshot_bytes, detect_dangling_canvas_refs, diagnose_footnotes,
+    diff_backup_snapshots, dispatch_obsidian_uri, dispatch_obsidian_uri_multi_vault, doctor_vault,
+    encode_lsp_frame, encrypt_raw_archive_payload, expand_template_with_metadata,
+    export_book_in_memory, export_book_to_file, export_hugo_in_memory, export_json_graph,
+    extract_vault_flashcards, find_related_notes, fix_links_in_vault, generate_synthetic_vault,
     generate_synthetic_vault_in_memory, git_merge_driver_config_snippet, hybrid_search,
     hybrid_search_with_store, import_logseq_in_memory, import_notion_zip_bytes,
     import_roam_json_in_memory, index_directory, index_vault, inspect_canvas_graph_sync,
-    lint_directory, lint_index, lint_vault, merge_markdown_three_way,
+    lint_directory, lint_index, lint_vault, list_backup_snapshots, merge_markdown_three_way,
     pack_unvalidated_archive_for_test, parse_base, parse_canvas, parse_lint_schema,
     parse_obsidian_uri, plan_fix_links_in_memory, publish_vault, publish_vault_in_memory,
     quick_switch, refactor_prop_in_vault, refactor_tag_in_vault, rename_note_in_vault,
     render_base_view_to_html, render_canvas_to_svg, render_note_to_html, render_synthetic_note,
-    restore_encrypted_snapshot, run_git_merge_driver_files, run_git_merge_driver_in_memory,
-    sanitize_html, start_server, start_vault_watch, strip_obsidian_comments,
-    validate_safe_vault_rel_path, verify_encrypted_snapshot, BookExportConfig,
-    CanvasLayoutAlgorithm, CanvasLayoutConfig, CanvasLayoutDirection, CanvasNodeKind, CrdtNoteDoc,
-    DailyNoteConfig, DataviewResult, FederatedSearchConfig, FederatedSearchMode, FederatedVaults,
-    FoldState, GitMergeDriverOptions, GitMergeStrategy, GraphAnalyticsConfig, HugoExportConfig,
-    HybridSearchConfig, LogseqImportOptions, MergeOptions, NewNoteConfig, NotionImportOptions,
+    restore_backup, restore_backup_to_memory, restore_encrypted_snapshot,
+    run_git_merge_driver_files, run_git_merge_driver_in_memory, sanitize_html, start_server,
+    start_vault_watch, strip_obsidian_comments, uri_to_vault_path, validate_safe_vault_rel_path,
+    verify_backup, verify_encrypted_snapshot, BackupOptions, BackupRestoreOptions,
+    BookExportConfig, CanvasLayoutAlgorithm, CanvasLayoutConfig, CanvasLayoutDirection,
+    CanvasNodeKind, CrdtNoteDoc, DailyNoteConfig, DataviewResult, FederatedSearchConfig,
+    FederatedSearchMode, FederatedVaults, FoldState, GitMergeDriverOptions, GitMergeStrategy,
+    GraphAnalyticsConfig, HugoExportConfig, HybridSearchConfig, LogseqImportOptions, LspConfig,
+    LspPosition, LspServer, LspTextEdit, MergeOptions, NewNoteConfig, NotionImportOptions,
     PublishConfig, RelatedNotesConfig, RenderOptions, RoamImportOptions, ServerConfig,
     SnapshotCreateOptions, SnapshotRestoreOptions, TableAlign, TableSortType, TemplateContext,
     UriDispatchOptions, UriDispatchResult, VaultIndex, VaultLintSchema, VaultStore, WatchConfig,
@@ -456,6 +459,9 @@ fn eval_fixture(
     check_fix_links_cases(&files, fixture, &mut checks_run, &mut failures)?;
     check_git_merge_driver_cases(fixture, &mut checks_run, &mut failures)?;
     check_pass9_e2e_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_lsp_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_backup_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_pass10_e2e_cases(&files, fixture, &mut checks_run, &mut failures)?;
 
     // Optional latency gate (debug builds get 5x headroom vs release threshold)
     if let Some(max_ms) = fixture
@@ -7598,6 +7604,1219 @@ fn check_pass9_e2e_cases(
                 rep.elapsed_ms, eff_limit
             ));
         }
+    }
+
+    Ok(())
+}
+
+fn run_framed_lsp_session(
+    server: &mut LspServer,
+    messages: &[serde_json::Value],
+) -> Result<(i32, Vec<serde_json::Value>), Box<dyn std::error::Error>> {
+    let mut wire_in = Vec::new();
+    for msg in messages {
+        wire_in.extend_from_slice(&encode_lsp_frame(msg)?);
+    }
+    let mut cursor = std::io::Cursor::new(wire_in);
+    let mut wire_out = Vec::new();
+    let code = server.serve_io(&mut cursor, &mut wire_out)?;
+    let out = decode_lsp_frames(&wire_out)?;
+    Ok((code, out))
+}
+
+fn apply_lsp_edits_to_text(original: &str, edits: &[LspTextEdit]) -> String {
+    // Apply bottom-up so earlier line/col ranges remain valid
+    let mut sorted: Vec<LspTextEdit> = edits.to_vec();
+    sorted.sort_by_key(|a| std::cmp::Reverse(a.range.start));
+    let mut text = original.to_string();
+    for e in sorted {
+        text = apply_text_change(&text, Some(e.range), &e.new_text);
+    }
+    text
+}
+
+fn check_lsp_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(check) = fixture.get("lsp_check") else {
+        return Ok(());
+    };
+    *checks_run += 1;
+    let mode = check
+        .get("mode")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    let schema = match check.get("schema_json").and_then(serde_json::Value::as_str) {
+        Some(raw) => Some(parse_lint_schema(raw)?),
+        None => None,
+    };
+
+    if mode == "stdio_lifecycle" {
+        let mut server = LspServer::from_in_memory(files, LspConfig::default());
+        let home_uri = server.uri_for_path("Home.md");
+        let msgs = vec![
+            serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "rootUri": "file:///vault", "capabilities": {} } }),
+            serde_json::json!({ "jsonrpc": "2.0", "method": "initialized", "params": {} }),
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "method": "textDocument/didOpen",
+                "params": { "textDocument": { "uri": home_uri, "languageId": "markdown", "version": 1, "text": files.get("Home.md").cloned().unwrap_or_default() } }
+            }),
+            serde_json::json!({ "jsonrpc": "2.0", "id": 2, "method": "shutdown", "params": null }),
+            serde_json::json!({ "jsonrpc": "2.0", "method": "exit", "params": null }),
+        ];
+        let (code, out) = run_framed_lsp_session(&mut server, &msgs)?;
+        if code != 0 || !server.should_exit() {
+            failures.push(format!("lsp stdio_lifecycle exit code={code}"));
+        }
+        let init = out
+            .iter()
+            .find(|m| m.get("id") == Some(&serde_json::json!(1)));
+        let caps = init
+            .and_then(|v| v.get("result"))
+            .and_then(|r| r.get("capabilities"));
+        if caps
+            .and_then(|c| c.get("positionEncoding"))
+            .and_then(serde_json::Value::as_str)
+            != Some("utf-16")
+            || caps
+                .and_then(|c| c.get("definitionProvider"))
+                .and_then(serde_json::Value::as_bool)
+                != Some(true)
+            || caps
+                .and_then(|c| c.get("hoverProvider"))
+                .and_then(serde_json::Value::as_bool)
+                != Some(true)
+            || caps
+                .and_then(|c| c.get("referencesProvider"))
+                .and_then(serde_json::Value::as_bool)
+                != Some(true)
+            || caps.and_then(|c| c.get("completionProvider")).is_none()
+            || caps.and_then(|c| c.get("renameProvider")).is_none()
+        {
+            failures.push("lsp stdio_lifecycle missing expected capabilities".into());
+        }
+        if !out
+            .iter()
+            .any(|m| m.get("id") == Some(&serde_json::json!(2)))
+        {
+            failures.push("lsp stdio_lifecycle missing shutdown response".into());
+        }
+    } else if mode == "lifecycle_guards" {
+        let mut s = LspServer::from_in_memory(files, LspConfig::default());
+        let pre = s.handle_message(&serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "textDocument/hover", "params": {} }));
+        if pre.first().and_then(|m| m["error"]["code"].as_i64()) != Some(-32002) {
+            failures.push("lsp guard failed: expected -32002 before initialize".into());
+        }
+        let _ = s.handle_message(
+            &serde_json::json!({ "jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {} }),
+        );
+        let unk = s.handle_message(&serde_json::json!({ "jsonrpc": "2.0", "id": 3, "method": "obsidian/nonexistent", "params": {} }));
+        if unk.first().and_then(|m| m["error"]["code"].as_i64()) != Some(-32601) {
+            failures.push("lsp guard failed: expected -32601 for unknown method".into());
+        }
+        let _ = s.handle_message(
+            &serde_json::json!({ "jsonrpc": "2.0", "id": 4, "method": "shutdown" }),
+        );
+        let post = s.handle_message(&serde_json::json!({ "jsonrpc": "2.0", "id": 5, "method": "textDocument/hover", "params": {} }));
+        if post.first().and_then(|m| m["error"]["code"].as_i64()) != Some(-32600) {
+            failures.push("lsp guard failed: expected -32600 after shutdown".into());
+        }
+        let mut s2 = LspServer::from_in_memory(files, LspConfig::default());
+        let _ = s2.handle_message(&serde_json::json!({ "jsonrpc": "2.0", "method": "exit" }));
+        if s2.exit_code() != 1 {
+            failures.push(format!(
+                "lsp exit without shutdown expected 1, got {}",
+                s2.exit_code()
+            ));
+        }
+    } else if mode == "doc_sync" {
+        let mut s = LspServer::from_in_memory(files, LspConfig::default());
+        let uri = s.uri_for_path("Index.md");
+        let _ = s.handle_message(
+            &serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+        );
+        let n_open = s.handle_message(&serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": { "textDocument": { "uri": uri, "languageId": "markdown", "version": 1, "text": files.get("Index.md").cloned().unwrap_or_default() } }
+        }));
+        let d1 = n_open
+            .first()
+            .and_then(|m| m["params"]["diagnostics"].as_array())
+            .map(Vec::len)
+            .unwrap_or(0);
+        if d1 != 1 {
+            failures.push(format!(
+                "lsp doc_sync didOpen expected 1 broken-link diag, got {d1}"
+            ));
+        }
+        // Incremental ranged change replacing `MissingNote` with `RealNote` on line 1 (chars 6..17)
+        let n_change = s.handle_message(&serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didChange",
+            "params": {
+                "textDocument": { "uri": uri, "version": 2 },
+                "contentChanges": [{
+                    "range": { "start": { "line": 1, "character": 6 }, "end": { "line": 1, "character": 17 } },
+                    "text": "RealNote"
+                }]
+            }
+        }));
+        let d2 = n_change
+            .first()
+            .and_then(|m| m["params"]["diagnostics"].as_array())
+            .map(Vec::len)
+            .unwrap_or(99);
+        if d2 != 0 {
+            failures.push(format!(
+                "lsp doc_sync didChange expected 0 diags after fix, got {d2}"
+            ));
+        }
+        if s.document_text("Index.md") != Some("# Index\nSee [[RealNote]].\n") {
+            failures.push("lsp doc_sync incremental text mismatch".into());
+        }
+        // didClose without save reverts to original disk buffer and clears diagnostics
+        let n_close = s.handle_message(&serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didClose",
+            "params": { "textDocument": { "uri": uri } }
+        }));
+        let d3 = n_close
+            .first()
+            .and_then(|m| m["params"]["diagnostics"].as_array())
+            .map(Vec::len)
+            .unwrap_or(99);
+        if d3 != 0 || s.document_text("Index.md") != files.get("Index.md").map(String::as_str) {
+            failures.push(
+                "lsp doc_sync didClose failed to revert unsaved buffer or clear diagnostics".into(),
+            );
+        }
+        // didSave persists new content even after didClose
+        let _ = s.handle_message(&serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didSave",
+            "params": { "textDocument": { "uri": uri }, "text": "# Index\nSaved [[RealNote]].\n" }
+        }));
+        let _ = s.handle_message(&serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didClose",
+            "params": { "textDocument": { "uri": uri } }
+        }));
+        if s.document_text("Index.md") != Some("# Index\nSaved [[RealNote]].\n") {
+            failures.push("lsp doc_sync didSave content did not persist across didClose".into());
+        }
+    } else if mode == "completion" {
+        let mut s = LspServer::from_in_memory(
+            files,
+            LspConfig {
+                schema,
+                ..LspConfig::default()
+            },
+        );
+        let _ = s.handle_message(
+            &serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+        );
+        if let Some(queries) = check.get("queries").and_then(serde_json::Value::as_array) {
+            for (idx, q) in queries.iter().enumerate() {
+                let file = q["file"].as_str().unwrap_or("");
+                let line = q["line"].as_u64().unwrap_or(0) as u32;
+                let character = q["character"].as_u64().unwrap_or(0) as u32;
+                let uri = s.uri_for_path(file);
+                let resp = s.handle_message(&serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 10 + idx,
+                    "method": "textDocument/completion",
+                    "params": { "textDocument": { "uri": uri }, "position": { "line": line, "character": character } }
+                }));
+                let items = resp
+                    .first()
+                    .and_then(|m| m["result"]["items"].as_array())
+                    .cloned()
+                    .unwrap_or_default();
+                let labels: Vec<&str> = items.iter().filter_map(|i| i["label"].as_str()).collect();
+                if let Some(exp) = q.get("expect_labels").and_then(serde_json::Value::as_array) {
+                    for want in exp.iter().filter_map(serde_json::Value::as_str) {
+                        if !labels.contains(&want) {
+                            failures.push(format!(
+                                "lsp completion[{idx}] missing label '{want}' in {labels:?}"
+                            ));
+                        }
+                    }
+                }
+                if let Some(exp_ins) = q
+                    .get("expect_insert_texts")
+                    .and_then(serde_json::Value::as_array)
+                {
+                    let inserts: Vec<&str> = items
+                        .iter()
+                        .filter_map(|i| i["insertText"].as_str())
+                        .collect();
+                    for want in exp_ins.iter().filter_map(serde_json::Value::as_str) {
+                        if !inserts.contains(&want) {
+                            failures.push(format!(
+                                "lsp completion[{idx}] missing insertText '{want}' in {inserts:?}"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    } else if mode == "definition" {
+        let mut s = LspServer::from_in_memory(files, LspConfig::default());
+        let _ = s.handle_message(
+            &serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+        );
+        if let Some(queries) = check.get("queries").and_then(serde_json::Value::as_array) {
+            for (idx, q) in queries.iter().enumerate() {
+                let file = q["file"].as_str().unwrap_or("");
+                let line = q["line"].as_u64().unwrap_or(0) as u32;
+                let character = q["character"].as_u64().unwrap_or(0) as u32;
+                let uri = s.uri_for_path(file);
+                let resp = s.handle_message(&serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 10 + idx,
+                    "method": "textDocument/definition",
+                    "params": { "textDocument": { "uri": uri }, "position": { "line": line, "character": character } }
+                }));
+                let res = resp
+                    .first()
+                    .map(|m| &m["result"])
+                    .unwrap_or(&serde_json::Value::Null);
+                if q.get("expect_null").and_then(serde_json::Value::as_bool) == Some(true) {
+                    if !res.is_null() {
+                        failures.push(format!("lsp definition[{idx}] expected null, got {res}"));
+                    }
+                    continue;
+                }
+                if let Some(exp_file) = q
+                    .get("expect_target_file")
+                    .and_then(serde_json::Value::as_str)
+                {
+                    let exp_uri = s.uri_for_path(exp_file);
+                    if res["uri"].as_str() != Some(exp_uri.as_str()) {
+                        failures.push(format!(
+                            "lsp definition[{idx}] uri mismatch: got {}, expected {exp_uri}",
+                            res["uri"]
+                        ));
+                    }
+                }
+                if let Some(exp_line) = q.get("expect_line").and_then(serde_json::Value::as_u64) {
+                    if res["range"]["start"]["line"].as_u64() != Some(exp_line) {
+                        failures.push(format!(
+                            "lsp definition[{idx}] line mismatch: got {}, expected {exp_line}",
+                            res["range"]["start"]["line"]
+                        ));
+                    }
+                }
+                if let Some(min_char) = q.get("expect_char_min").and_then(serde_json::Value::as_u64)
+                {
+                    if res["range"]["start"]["character"].as_u64().unwrap_or(0) < min_char {
+                        failures.push(format!(
+                            "lsp definition[{idx}] char below {min_char}: {}",
+                            res["range"]["start"]["character"]
+                        ));
+                    }
+                }
+            }
+        }
+    } else if mode == "hover" {
+        let mut s = LspServer::from_in_memory(files, LspConfig::default());
+        let _ = s.handle_message(
+            &serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+        );
+        if let Some(queries) = check.get("queries").and_then(serde_json::Value::as_array) {
+            for (idx, q) in queries.iter().enumerate() {
+                let file = q["file"].as_str().unwrap_or("");
+                let line = q["line"].as_u64().unwrap_or(0) as u32;
+                let character = q["character"].as_u64().unwrap_or(0) as u32;
+                let uri = s.uri_for_path(file);
+                let resp = s.handle_message(&serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 10 + idx,
+                    "method": "textDocument/hover",
+                    "params": { "textDocument": { "uri": uri }, "position": { "line": line, "character": character } }
+                }));
+                let md = resp
+                    .first()
+                    .and_then(|m| m["result"]["contents"]["value"].as_str())
+                    .unwrap_or("");
+                if let Some(wants) = q
+                    .get("expect_contains")
+                    .and_then(serde_json::Value::as_array)
+                {
+                    for want in wants.iter().filter_map(serde_json::Value::as_str) {
+                        if !md.contains(want) {
+                            failures.push(format!("lsp hover[{idx}] missing '{want}' in:\n{md}"));
+                        }
+                    }
+                }
+            }
+        }
+    } else if mode == "references" {
+        let mut s = LspServer::from_in_memory(files, LspConfig::default());
+        let _ = s.handle_message(
+            &serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+        );
+        if let Some(queries) = check.get("queries").and_then(serde_json::Value::as_array) {
+            for (idx, q) in queries.iter().enumerate() {
+                let file = q["file"].as_str().unwrap_or("");
+                let line = q["line"].as_u64().unwrap_or(0) as u32;
+                let character = q["character"].as_u64().unwrap_or(0) as u32;
+                let inc = q["include_declaration"].as_bool().unwrap_or(false);
+                let uri = s.uri_for_path(file);
+                let resp = s.handle_message(&serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 10 + idx,
+                    "method": "textDocument/references",
+                    "params": {
+                        "textDocument": { "uri": uri },
+                        "position": { "line": line, "character": character },
+                        "context": { "includeDeclaration": inc }
+                    }
+                }));
+                let locs = resp
+                    .first()
+                    .and_then(|m| m["result"].as_array())
+                    .cloned()
+                    .unwrap_or_default();
+                if let Some(exp_n) = q.get("expect_count").and_then(serde_json::Value::as_u64) {
+                    if locs.len() != exp_n as usize {
+                        failures.push(format!(
+                            "lsp references[{idx}] count: got {}, expected {exp_n}",
+                            locs.len()
+                        ));
+                    }
+                }
+                if let Some(exp_files) = q.get("expect_files").and_then(serde_json::Value::as_array)
+                {
+                    for ef in exp_files.iter().filter_map(serde_json::Value::as_str) {
+                        let euri = s.uri_for_path(ef);
+                        if !locs
+                            .iter()
+                            .any(|l| l["uri"].as_str() == Some(euri.as_str()))
+                        {
+                            failures.push(format!("lsp references[{idx}] missing file {ef}"));
+                        }
+                    }
+                }
+            }
+        }
+    } else if mode == "rename" {
+        let mut s = LspServer::from_in_memory(files, LspConfig::default());
+        let _ = s.handle_message(
+            &serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+        );
+        let file = check["file"].as_str().unwrap_or("");
+        let line = check["line"].as_u64().unwrap_or(0) as u32;
+        let character = check["character"].as_u64().unwrap_or(0) as u32;
+        let new_name = check["new_name"].as_str().unwrap_or("");
+        let uri = s.uri_for_path(file);
+
+        let prep = s.handle_message(&serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "textDocument/prepareRename",
+            "params": { "textDocument": { "uri": uri }, "position": { "line": line, "character": character } }
+        }));
+        if prep.first().map(|m| m["result"].is_null()).unwrap_or(true) {
+            failures.push("lsp rename: prepareRename returned null".into());
+        }
+
+        let resp = s.handle_message(&serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "textDocument/rename",
+            "params": { "textDocument": { "uri": uri }, "position": { "line": line, "character": character }, "newName": new_name }
+        }));
+        let ws = resp
+            .first()
+            .map(|m| &m["result"])
+            .unwrap_or(&serde_json::Value::Null);
+        if let (Some(rf), Some(rt)) = (
+            check
+                .get("expect_rename_from")
+                .and_then(serde_json::Value::as_str),
+            check
+                .get("expect_rename_to")
+                .and_then(serde_json::Value::as_str),
+        ) {
+            let old_u = s.uri_for_path(rf);
+            let new_u = s.uri_for_path(rt);
+            let has_op = ws["documentChanges"].as_array().is_some_and(|ops| {
+                ops.iter().any(|op| {
+                    op["kind"].as_str() == Some("rename")
+                        && op["oldUri"].as_str() == Some(old_u.as_str())
+                        && op["newUri"].as_str() == Some(new_u.as_str())
+                })
+            });
+            if !has_op {
+                failures.push(format!("lsp rename missing RenameFile {rf} -> {rt}"));
+            }
+        }
+        if let Some(exp_map) = check
+            .get("expect_result_contains")
+            .and_then(serde_json::Value::as_object)
+        {
+            for (rel, snippets) in exp_map {
+                let target_uri = s.uri_for_path(rel);
+                let edits: Vec<LspTextEdit> = ws["changes"]
+                    .get(&target_uri)
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default();
+                let orig = files.get(rel).map(String::as_str).unwrap_or("");
+                let applied = apply_lsp_edits_to_text(orig, &edits);
+                for snip in snippets
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(serde_json::Value::as_str)
+                {
+                    if !applied.contains(snip) {
+                        failures.push(format!(
+                            "lsp rename applied '{rel}' missing '{snip}'; got:\n{applied}"
+                        ));
+                    }
+                }
+            }
+        }
+    } else if mode == "diagnostics" {
+        let mut s = LspServer::from_in_memory(
+            files,
+            LspConfig {
+                schema,
+                ..LspConfig::default()
+            },
+        );
+        let _ = s.handle_message(
+            &serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+        );
+        let file = check["file"].as_str().unwrap_or("");
+        let uri = s.uri_for_path(file);
+        let n_open = s.handle_message(&serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": { "textDocument": { "uri": uri, "languageId": "markdown", "version": 1, "text": files.get(file).cloned().unwrap_or_default() } }
+        }));
+        let diags = n_open
+            .first()
+            .and_then(|m| m["params"]["diagnostics"].as_array())
+            .cloned()
+            .unwrap_or_default();
+        let codes: Vec<&str> = diags.iter().filter_map(|d| d["code"].as_str()).collect();
+        if let Some(exp_codes) = check
+            .get("expect_codes")
+            .and_then(serde_json::Value::as_array)
+        {
+            for ec in exp_codes.iter().filter_map(serde_json::Value::as_str) {
+                if !codes.contains(&ec) {
+                    failures.push(format!("lsp diagnostics missing code '{ec}' in {codes:?}"));
+                }
+            }
+        }
+        if let Some(exp_pref) = check
+            .get("expect_code_prefixes")
+            .and_then(serde_json::Value::as_array)
+        {
+            for ep in exp_pref.iter().filter_map(serde_json::Value::as_str) {
+                if !codes.iter().any(|c| c.starts_with(ep)) {
+                    failures.push(format!(
+                        "lsp diagnostics missing prefix '{ep}' in {codes:?}"
+                    ));
+                }
+            }
+        }
+        if let Some(min_n) = check
+            .get("expect_min_count")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if diags.len() < min_n as usize {
+                failures.push(format!("lsp diagnostics count {} < {min_n}", diags.len()));
+            }
+        }
+        if let Some(fix_text) = check.get("fix_text").and_then(serde_json::Value::as_str) {
+            let n_fix = s.handle_message(&serde_json::json!({
+                "jsonrpc": "2.0",
+                "method": "textDocument/didChange",
+                "params": { "textDocument": { "uri": uri, "version": 2 }, "contentChanges": [{ "text": fix_text }] }
+            }));
+            let d_after = n_fix
+                .first()
+                .and_then(|m| m["params"]["diagnostics"].as_array())
+                .map(Vec::len)
+                .unwrap_or(99);
+            if d_after != 0 {
+                failures.push(format!(
+                    "lsp diagnostics expected 0 after fix, got {d_after}"
+                ));
+            }
+        }
+        if let Some(other_file) = check
+            .get("also_check_file")
+            .and_then(serde_json::Value::as_str)
+        {
+            let other_diags = s.compute_diagnostics(other_file);
+            if let Some(exp) = check
+                .get("also_expect_codes")
+                .and_then(serde_json::Value::as_array)
+            {
+                for ec in exp.iter().filter_map(serde_json::Value::as_str) {
+                    if !other_diags.iter().any(|d| d.code == ec) {
+                        failures.push(format!("lsp diagnostics on {other_file} missing '{ec}'"));
+                    }
+                }
+            }
+        }
+    } else if mode == "utf16_unicode" {
+        let mut s = LspServer::from_in_memory(files, LspConfig::default());
+        let _ = s.handle_message(
+            &serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+        );
+        let line = files
+            .get("Unicode.md")
+            .map(String::as_str)
+            .unwrap_or("")
+            .trim_end();
+        let link_byte = line.find("[[").unwrap_or(0);
+        let link_u16 = byte_offset_to_utf16_col(line, link_byte);
+        // "🚀 "(3) + "🦀 "(3) + "日本語 "(4) + "café "(5) = 15 UTF-16 code units!
+        if link_u16 != 15 {
+            failures.push(format!("utf16_unicode expected col 15, got {link_u16}"));
+        }
+        let def = s.goto_definition(
+            "Unicode.md",
+            LspPosition {
+                line: 0,
+                character: link_u16 + 2,
+            },
+        );
+        if def.as_ref().map(|d| d.range.start.line) != Some(2) {
+            failures.push("utf16_unicode definition failed to jump to emoji heading line 2".into());
+        }
+        let hov = s.hover(
+            "Unicode.md",
+            LspPosition {
+                line: 0,
+                character: link_u16 + 2,
+            },
+        );
+        if hov
+            .as_ref()
+            .and_then(|h| h.range)
+            .map(|r| r.start.character)
+            != Some(15)
+        {
+            failures.push("utf16_unicode hover range start col mismatch".into());
+        }
+        // Ranged incremental edit inserting "✨ " before "café" (UTF-16 col 10)
+        let uri = s.uri_for_path("Unicode.md");
+        let _ = s.handle_message(&serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didChange",
+            "params": {
+                "textDocument": { "uri": uri, "version": 2 },
+                "contentChanges": [{
+                    "range": { "start": { "line": 0, "character": 10 }, "end": { "line": 0, "character": 10 } },
+                    "text": "✨ "
+                }]
+            }
+        }));
+        if !s
+            .document_text("Unicode.md")
+            .unwrap_or("")
+            .contains("日本語 ✨ café")
+        {
+            failures.push("utf16_unicode incremental emoji edit produced wrong text".into());
+        }
+    } else if mode == "disk_confinement" {
+        let dir = make_temp_dir("pass10_lsp_disk")?;
+        fs::create_dir_all(dir.join("My Folder"))?;
+        fs::write(
+            dir.join(".obsidian-rs-schema.json"),
+            r#"{"rules":[{"name":"all","required":["status"],"properties":{"status":{"type":"enum","enum_values":["ok"]}}}]}"#,
+        )?;
+        for (rel, content) in files {
+            let p = dir.join(rel);
+            if let Some(parent) = p.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(p, content)?;
+        }
+        let s = LspServer::from_vault_dir(&dir, None)?;
+        let spaced_uri = s.uri_for_path("My Folder/Note One.md");
+        if uri_to_vault_path(s.vault_root(), &spaced_uri)? != "My Folder/Note One.md" {
+            failures.push("disk_confinement failed percent-encoded space roundtrip".into());
+        }
+        if uri_to_vault_path(s.vault_root(), "file:///etc/passwd").is_ok() {
+            failures.push("disk_confinement accepted external /etc/passwd URI".into());
+        }
+        let diags = s.compute_diagnostics("My Folder/Note One.md");
+        if !diags
+            .iter()
+            .any(|d| d.code.starts_with("schema-violation:"))
+        {
+            failures.push("disk_confinement failed to auto-discover vault schema".into());
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    Ok(())
+}
+
+fn collect_archive_objects(archive: &Path) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {
+    let mut out = Vec::new();
+    let obj_root = archive.join("objects");
+    if obj_root.is_dir() {
+        for shard in fs::read_dir(&obj_root)? {
+            let sp = shard?.path();
+            if sp.is_dir() {
+                for obj in fs::read_dir(&sp)? {
+                    let op = obj?.path();
+                    if op.is_file() {
+                        out.push(op);
+                    }
+                }
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+fn check_backup_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(check) = fixture.get("backup_check") else {
+        return Ok(());
+    };
+    *checks_run += 1;
+    let mode = check["mode"].as_str().unwrap_or("");
+    let pass = check.get("passphrase").and_then(serde_json::Value::as_str);
+
+    let byte_files: BTreeMap<String, Vec<u8>> = files
+        .iter()
+        .map(|(k, v)| (k.clone(), v.as_bytes().to_vec()))
+        .collect();
+    let mk_opts = |p: Option<&str>| BackupOptions {
+        passphrase: p.map(ToString::to_string),
+        kdf_iterations: 1_000,
+        ..BackupOptions::default()
+    };
+    let mk_ropts = |p: Option<&str>| BackupRestoreOptions {
+        passphrase: p.map(ToString::to_string),
+        ..BackupRestoreOptions::default()
+    };
+
+    if mode == "incremental_dedup" {
+        let archive = make_temp_dir("pass10_bak_dedup")?;
+        let encrypted = check["encrypted"].as_bool().unwrap_or(false);
+        let p = if encrypted { pass } else { None };
+        let r1 = create_backup_from_memory(&byte_files, &archive, &mk_opts(p))?;
+        let mut v2 = byte_files.clone();
+        let edit_file = check["edit_file"].as_str().unwrap_or("");
+        let edit_content = check["edit_content"].as_str().unwrap_or("");
+        v2.insert(edit_file.to_string(), edit_content.as_bytes().to_vec());
+        let r2 = create_backup_from_memory(&v2, &archive, &mk_opts(p))?;
+
+        let exp_v1 = check["expected_v1_new_chunks"].as_u64().unwrap_or(0) as usize;
+        let exp_v2_new = check["expected_v2_new_chunks"].as_u64().unwrap_or(0) as usize;
+        let exp_v2_reused = check["expected_v2_reused_chunks"].as_u64().unwrap_or(0) as usize;
+        let min_dedup = check["min_dedup_pct"].as_f64().unwrap_or(0.0);
+
+        if r1.new_chunks_stored != exp_v1
+            || r2.new_chunks_stored != exp_v2_new
+            || r2.reused_chunks != exp_v2_reused
+            || r2.dedup_ratio_pct < min_dedup
+        {
+            failures.push(format!(
+                "backup dedup mismatch: v1_new={} v2_new={} v2_reused={} dedup={:.1}%",
+                r1.new_chunks_stored, r2.new_chunks_stored, r2.reused_chunks, r2.dedup_ratio_pct
+            ));
+        }
+        let vrep = verify_backup(&archive, None, p, &mk_ropts(p))?;
+        if !vrep.valid || vrep.snapshots_verified != 2 {
+            failures.push(format!("backup verify failed: {:?}", vrep.errors));
+        }
+        let (rest1, _) = restore_backup_to_memory(&archive, &r1.snapshot_id, &mk_ropts(p))?;
+        let (rest2, _) = restore_backup_to_memory(&archive, &r2.snapshot_id, &mk_ropts(p))?;
+        if rest1 != byte_files || rest2 != v2 {
+            failures.push("backup point-in-time restore mismatch".into());
+        }
+        let _ = fs::remove_dir_all(&archive);
+    } else if mode == "point_in_time_3snaps" {
+        let archive = make_temp_dir("pass10_bak_3snaps")?;
+        let r1 = create_backup_from_memory(&byte_files, &archive, &mk_opts(pass))?;
+        let mut v2 = byte_files.clone();
+        v2.insert("B.md".to_string(), b"# B v2\n".to_vec());
+        v2.insert("C.md".to_string(), b"# C v2\n".to_vec());
+        let r2 = create_backup_from_memory(&v2, &archive, &mk_opts(pass))?;
+        let mut v3 = v2.clone();
+        v3.remove("A.md");
+        v3.insert("D.md".to_string(), b"# D v3\n".to_vec());
+        let _r3 = create_backup_from_memory(&v3, &archive, &mk_opts(pass))?;
+
+        let (m1, _) = restore_backup_to_memory(&archive, &r1.snapshot_id, &mk_ropts(pass))?;
+        let (m2, _) = restore_backup_to_memory(&archive, &r2.snapshot_id, &mk_ropts(pass))?;
+        let (m3, _) = restore_backup_to_memory(&archive, "latest", &mk_ropts(pass))?;
+        if m1 != byte_files || m2 != v2 || m3 != v3 {
+            failures.push("point_in_time_3snaps restored mismatched vault state".into());
+        }
+        let _ = fs::remove_dir_all(&archive);
+    } else if mode == "wrong_passphrase" {
+        let archive = make_temp_dir("pass10_bak_wrongpass")?;
+        let r1 = create_backup_from_memory(&byte_files, &archive, &mk_opts(pass))?;
+        if verify_backup(
+            &archive,
+            None,
+            Some("bad-pass"),
+            &mk_ropts(Some("bad-pass")),
+        )
+        .is_ok()
+            || verify_backup(&archive, None, None, &mk_ropts(None)).is_ok()
+            || restore_backup_to_memory(&archive, &r1.snapshot_id, &mk_ropts(Some("bad-pass")))
+                .is_ok()
+            || diff_backup_snapshots(&archive, &r1.snapshot_id, &r1.snapshot_id, Some("bad-pass"))
+                .is_ok()
+            || list_backup_snapshots(&archive, Some("bad-pass")).is_ok()
+            || create_backup_from_memory(&byte_files, &archive, &mk_opts(Some("bad-pass"))).is_ok()
+        {
+            failures.push("wrong_passphrase failed to reject invalid/missing passphrase".into());
+        }
+        let _ = fs::remove_dir_all(&archive);
+    } else if mode == "tamper_object_bitflip" {
+        let archive = make_temp_dir("pass10_bak_bitflip")?;
+        let r1 = create_backup_from_memory(&byte_files, &archive, &mk_opts(pass))?;
+        let objs = collect_archive_objects(&archive)?;
+        if objs.is_empty() {
+            failures.push("no objects found in archive".into());
+        } else {
+            let mut raw = fs::read(&objs[0])?;
+            if let Some(last) = raw.last_mut() {
+                *last ^= 0x01;
+            }
+            fs::write(&objs[0], &raw)?;
+            if restore_backup_to_memory(&archive, &r1.snapshot_id, &mk_ropts(pass)).is_ok() {
+                failures.push("tamper_object_bitflip restore unexpectedly succeeded".into());
+            }
+            let vrep = verify_backup(&archive, None, pass, &mk_ropts(pass))?;
+            if vrep.valid || vrep.errors.is_empty() {
+                failures.push("tamper_object_bitflip verify failed to report tamper".into());
+            }
+        }
+        let _ = fs::remove_dir_all(&archive);
+    } else if mode == "tamper_swap_and_manifest" {
+        let archive = make_temp_dir("pass10_bak_swap")?;
+        let r1 = create_backup_from_memory(&byte_files, &archive, &mk_opts(pass))?;
+        let objs = collect_archive_objects(&archive)?;
+        if objs.len() < 2 {
+            failures.push("expected at least 2 objects for swap test".into());
+        } else {
+            let o0 = fs::read(&objs[0])?;
+            let o1 = fs::read(&objs[1])?;
+            fs::write(&objs[0], &o1)?;
+            fs::write(&objs[1], &o0)?;
+            if restore_backup_to_memory(&archive, &r1.snapshot_id, &mk_ropts(pass)).is_ok() {
+                failures.push("object swap was NOT rejected by AEAD AAD".into());
+            }
+            // Restore objects, tamper snapshot manifest
+            fs::write(&objs[0], &o0)?;
+            fs::write(&objs[1], &o1)?;
+            let sp = archive
+                .join("snapshots")
+                .join(format!("{}.snap", r1.snapshot_id));
+            let s_orig = fs::read(&sp)?;
+            let mut s_bad = s_orig.clone();
+            if let Some(last) = s_bad.last_mut() {
+                *last ^= 0x40;
+            }
+            fs::write(&sp, &s_bad)?;
+            if restore_backup_to_memory(&archive, &r1.snapshot_id, &mk_ropts(pass)).is_ok() {
+                failures.push("tampered snapshot manifest was NOT rejected".into());
+            }
+            // Restore manifest, tamper repo.json chunk_size (bound into key_check AAD)
+            fs::write(&sp, &s_orig)?;
+            let repo_p = archive.join("repo.json");
+            let mut repo_val: serde_json::Value = serde_json::from_slice(&fs::read(&repo_p)?)?;
+            repo_val["chunk_size"] = serde_json::json!(4096);
+            fs::write(&repo_p, serde_json::to_vec(&repo_val)?)?;
+            if restore_backup_to_memory(&archive, &r1.snapshot_id, &mk_ropts(pass)).is_ok() {
+                failures
+                    .push("tampered repo.json chunk_size was NOT rejected by key_check AAD".into());
+            }
+        }
+        let _ = fs::remove_dir_all(&archive);
+    } else if mode == "tamper_unencrypted" {
+        let archive = make_temp_dir("pass10_bak_plain_tamper")?;
+        let r1 = create_backup_from_memory(&byte_files, &archive, &mk_opts(None))?;
+        let objs = collect_archive_objects(&archive)?;
+        let o0 = fs::read(&objs[0])?;
+        let mut bad = o0.clone();
+        if let Some(last) = bad.last_mut() {
+            *last ^= 0x01;
+        }
+        fs::write(&objs[0], &bad)?;
+        if restore_backup_to_memory(&archive, &r1.snapshot_id, &mk_ropts(None)).is_ok() {
+            failures.push("unencrypted bitflip not caught".into());
+        }
+        fs::remove_file(&objs[0])?;
+        let vrep = verify_backup(&archive, None, None, &mk_ropts(None))?;
+        if vrep.valid {
+            failures.push("missing object not caught by verify".into());
+        }
+        fs::write(&objs[0], &o0)?;
+        let sp = archive
+            .join("snapshots")
+            .join(format!("{}.snap", r1.snapshot_id));
+        let mut s_bad = fs::read(&sp)?;
+        if let Some(last) = s_bad.last_mut() {
+            *last ^= 0x01;
+        }
+        fs::write(&sp, &s_bad)?;
+        if restore_backup_to_memory(&archive, &r1.snapshot_id, &mk_ropts(None)).is_ok() {
+            failures.push("unencrypted manifest tamper not caught".into());
+        }
+        let _ = fs::remove_dir_all(&archive);
+    } else if mode == "diff" {
+        let archive = make_temp_dir("pass10_bak_diff")?;
+        let r1 = create_backup_from_memory(&byte_files, &archive, &mk_opts(pass))?;
+        let mut v2 = byte_files.clone();
+        v2.remove("RemoveMe.md");
+        v2.insert(
+            "ModifyMe.md".to_string(),
+            b"# Modify\nMuch longer updated text!\n".to_vec(),
+        );
+        v2.insert("Added.md".to_string(), b"# Added\nFresh note.\n".to_vec());
+        let r2 = create_backup_from_memory(&v2, &archive, &mk_opts(pass))?;
+        let diff = diff_backup_snapshots(&archive, &r1.snapshot_id, &r2.snapshot_id, pass)?;
+        if diff.added.len() != 1
+            || diff.added[0].path != "Added.md"
+            || diff.removed.len() != 1
+            || diff.removed[0].path != "RemoveMe.md"
+            || diff.modified.len() != 1
+            || diff.modified[0].path != "ModifyMe.md"
+            || diff.unchanged_count != 1
+        {
+            failures.push(format!("backup diff unexpected result: {diff:?}"));
+        }
+        let json_str = serde_json::to_string(&diff)?;
+        if !json_str.contains("\"Added.md\"") || !json_str.contains("\"RemoveMe.md\"") {
+            failures.push("backup diff JSON serialization missing expected paths".into());
+        }
+        let _ = fs::remove_dir_all(&archive);
+    } else if mode == "multi_chunk" {
+        let archive = make_temp_dir("pass10_bak_multichunk")?;
+        let mut opts = mk_opts(pass);
+        opts.chunk_size = 1024;
+        let mut big = Vec::with_capacity(6 * 1024);
+        for chunk_i in 0u8..6 {
+            big.extend(std::iter::repeat_n(b'A' + chunk_i, 1024));
+        }
+        let mut v1 = BTreeMap::new();
+        v1.insert("Big.bin".to_string(), big.clone());
+        let r1 = create_backup_from_memory(&v1, &archive, &opts)?;
+        if r1.new_chunks_stored != 6 {
+            failures.push(format!(
+                "multi_chunk v1 expected 6 chunks, got {}",
+                r1.new_chunks_stored
+            ));
+        }
+        let mut big2 = big;
+        for b in big2.iter_mut().take(3072).skip(2048) {
+            *b = b'Z';
+        }
+        let mut v2 = BTreeMap::new();
+        v2.insert("Big.bin".to_string(), big2.clone());
+        let r2 = create_backup_from_memory(&v2, &archive, &opts)?;
+        if r2.reused_chunks != 5 || r2.new_chunks_stored != 1 {
+            failures.push(format!(
+                "multi_chunk v2 expected 5 reused / 1 new, got {}/{}",
+                r2.reused_chunks, r2.new_chunks_stored
+            ));
+        }
+        let (rest2, _) = restore_backup_to_memory(&archive, &r2.snapshot_id, &mk_ropts(pass))?;
+        if rest2.get("Big.bin") != Some(&big2) {
+            failures.push("multi_chunk restored bytes mismatch".into());
+        }
+        let _ = fs::remove_dir_all(&archive);
+    } else if mode == "guards_and_confinement" {
+        let vault = make_temp_dir("pass10_bak_guard_v")?;
+        let archive = make_temp_dir("pass10_bak_guard_a")?;
+        let dest = make_temp_dir("pass10_bak_guard_d")?;
+        fs::create_dir_all(vault.join("Notes"))?;
+        for (rel, content) in files {
+            fs::write(vault.join(rel), content)?;
+        }
+        fs::write(vault.join(".hidden-skip"), "secret")?;
+        let r1 = create_backup(&vault, &archive, &mk_opts(pass))?;
+        if r1.file_count != 2 {
+            failures.push(format!(
+                "guards expected 2 visible files (skipping dotfile), got {}",
+                r1.file_count
+            ));
+        }
+        // First restore succeeds; second without overwrite_existing fails; with overwrite succeeds
+        let _ = restore_backup(&archive, &r1.snapshot_id, &dest, &mk_ropts(pass))?;
+        if restore_backup(&archive, &r1.snapshot_id, &dest, &mk_ropts(pass)).is_ok() {
+            failures
+                .push("guards: restore overwrote existing files without overwrite_existing".into());
+        }
+        let mut ow = mk_ropts(pass);
+        ow.overwrite_existing = true;
+        let _ = restore_backup(&archive, &r1.snapshot_id, &dest, &ow)?;
+        // max_files guard rejects restore
+        let mut tiny = mk_ropts(pass);
+        tiny.max_files = 1;
+        if restore_backup_to_memory(&archive, &r1.snapshot_id, &tiny).is_ok() {
+            failures.push("guards: max_files limit not enforced".into());
+        }
+        let _ = fs::remove_dir_all(&vault);
+        let _ = fs::remove_dir_all(&archive);
+        let _ = fs::remove_dir_all(&dest);
+    } else if mode == "disk_roundtrip" {
+        let vault = make_temp_dir("pass10_bak_disk_v")?;
+        let archive = make_temp_dir("pass10_bak_disk_a")?;
+        let dest = make_temp_dir("pass10_bak_disk_d")?;
+        for (rel, content) in files {
+            let p = vault.join(rel);
+            if let Some(parent) = p.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(p, content)?;
+        }
+        let r1 = create_backup(&vault, &archive, &mk_opts(pass))?;
+        let listed = list_backup_snapshots(&archive, pass)?;
+        let vrep = verify_backup(&archive, None, pass, &mk_ropts(pass))?;
+        let rest = restore_backup(&archive, "latest", &dest, &mk_ropts(pass))?;
+        if listed.len() != 1 || !vrep.valid || rest.file_count != r1.file_count {
+            failures.push("disk_roundtrip list/verify/restore mismatch".into());
+        }
+        for (rel, expected) in files {
+            let got = fs::read_to_string(dest.join(rel))?;
+            if got != *expected {
+                failures.push(format!("disk_roundtrip content mismatch on {rel}"));
+            }
+        }
+        let _ = fs::remove_dir_all(&vault);
+        let _ = fs::remove_dir_all(&archive);
+        let _ = fs::remove_dir_all(&dest);
+    }
+
+    Ok(())
+}
+
+fn check_pass10_e2e_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(e2e) = fixture.get("pass10_e2e_check") else {
+        return Ok(());
+    };
+    *checks_run += 1;
+    let mode = e2e["mode"].as_str().unwrap_or("workflow");
+
+    if mode == "workflow" {
+        let vault = make_temp_dir("pass10_e2e_vault")?;
+        let archive = make_temp_dir("pass10_e2e_archive")?;
+        let dest_v1 = make_temp_dir("pass10_e2e_v1")?;
+        let dest_v2 = make_temp_dir("pass10_e2e_v2")?;
+        for (rel, content) in files {
+            fs::write(vault.join(rel), content)?;
+        }
+
+        // 1. Encrypted backup v1 before LSP edits
+        let pass = "pass10-e2e-master-key";
+        let bopts = BackupOptions {
+            passphrase: Some(pass.to_string()),
+            kdf_iterations: 1_000,
+            ..BackupOptions::default()
+        };
+        let ropts = BackupRestoreOptions {
+            passphrase: Some(pass.to_string()),
+            ..BackupRestoreOptions::default()
+        };
+        let b1 = create_backup(&vault, &archive, &bopts)?;
+
+        // 2. Load vault in LspServer, fix broken link via didChange, rename DraftSpec -> FinalSpec
+        let mut server = LspServer::from_vault_dir(&vault, None)?;
+        let home_uri = server.uri_for_path("Home.md");
+        let _ = server.handle_message(
+            &serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+        );
+        let _ = server.handle_message(&serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didChange",
+            "params": {
+                "textDocument": { "uri": home_uri, "version": 2 },
+                "contentChanges": [{ "text": "# Home\nSee [[DraftSpec#Design]].\n" }]
+            }
+        }));
+        if !server.compute_diagnostics("Home.md").is_empty() {
+            failures.push("pass10_e2e expected 0 diagnostics after didChange fix".into());
+        }
+        let ws = server
+            .rename(
+                "Home.md",
+                LspPosition {
+                    line: 1,
+                    character: 8,
+                },
+                "FinalSpec",
+            )?
+            .ok_or("pass10_e2e rename returned None")?;
+
+        // Persist didChange + WorkspaceEdit to disk
+        fs::write(
+            vault.join("Home.md"),
+            server.document_text("Home.md").unwrap_or(""),
+        )?;
+        for rel in ["Home.md", "Reference.md"] {
+            let u = server.uri_for_path(rel);
+            if let Some(arr) = ws["changes"].get(&u) {
+                let edits: Vec<LspTextEdit> = serde_json::from_value(arr.clone())?;
+                let orig = fs::read_to_string(vault.join(rel))?;
+                fs::write(vault.join(rel), apply_lsp_edits_to_text(&orig, &edits))?;
+            }
+        }
+        fs::rename(vault.join("DraftSpec.md"), vault.join("FinalSpec.md"))?;
+
+        // 3. Incremental encrypted backup v2 -> diff -> verify -> point-in-time restore v1 & v2
+        let b2 = create_backup(&vault, &archive, &bopts)?;
+        let diff = diff_backup_snapshots(&archive, &b1.snapshot_id, &b2.snapshot_id, Some(pass))?;
+        let vrep = verify_backup(&archive, None, Some(pass), &ropts)?;
+        let _ = restore_backup(&archive, &b1.snapshot_id, &dest_v1, &ropts)?;
+        let _ = restore_backup(&archive, "latest", &dest_v2, &ropts)?;
+
+        if !vrep.valid || diff.added.len() != 1 || diff.removed.len() != 1 {
+            failures.push(format!(
+                "pass10_e2e unexpected verify/diff: valid={} diff={diff:?}",
+                vrep.valid
+            ));
+        }
+        if !dest_v1.join("DraftSpec.md").is_file() || !dest_v2.join("FinalSpec.md").is_file() {
+            failures.push("pass10_e2e point-in-time restore file presence mismatch".into());
+        }
+        if !fs::read_to_string(dest_v2.join("Reference.md"))?.contains("[[FinalSpec|DSpec]]") {
+            failures.push("pass10_e2e Reference.md alias rewrite missing after restore".into());
+        }
+
+        let _ = fs::remove_dir_all(&vault);
+        let _ = fs::remove_dir_all(&archive);
+        let _ = fs::remove_dir_all(&dest_v1);
+        let _ = fs::remove_dir_all(&dest_v2);
+    } else if mode == "scale_lsp" {
+        let server = LspServer::from_in_memory(files, LspConfig::default());
+        let sample_path = files.keys().next().cloned().unwrap_or_default();
+        let t0 = Instant::now();
+        let _ = server.complete(
+            &sample_path,
+            LspPosition {
+                line: 0,
+                character: 0,
+            },
+        );
+        let _ = server.goto_definition(
+            &sample_path,
+            LspPosition {
+                line: 0,
+                character: 0,
+            },
+        );
+        let _ = server.hover(
+            &sample_path,
+            LspPosition {
+                line: 0,
+                character: 0,
+            },
+        );
+        let _ = server.find_references(
+            &sample_path,
+            LspPosition {
+                line: 0,
+                character: 0,
+            },
+            false,
+        );
+        let _ = server.compute_diagnostics(&sample_path);
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let max_ms = e2e
+            .get("max_query_ms")
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(150.0);
+        let eff_limit = if cfg!(debug_assertions) {
+            max_ms * 15.0
+        } else {
+            max_ms
+        };
+        if elapsed_ms > eff_limit {
+            failures.push(format!(
+                "pass10_scale_lsp elapsed {elapsed_ms:.2}ms exceeded {eff_limit:.2}ms"
+            ));
+        }
+    } else if mode == "scale_backup" {
+        let archive = make_temp_dir("pass10_scale_backup")?;
+        let pass = "scale-backup-key";
+        let bopts = BackupOptions {
+            passphrase: Some(pass.to_string()),
+            kdf_iterations: 1_000,
+            ..BackupOptions::default()
+        };
+        let ropts = BackupRestoreOptions {
+            passphrase: Some(pass.to_string()),
+            ..BackupRestoreOptions::default()
+        };
+        let mut v1: BTreeMap<String, Vec<u8>> = files
+            .iter()
+            .map(|(k, v)| (k.clone(), v.as_bytes().to_vec()))
+            .collect();
+        let t0 = Instant::now();
+        let r1 = create_backup_from_memory(&v1, &archive, &bopts)?;
+        // Edit 2 notes out of 500 -> >= 99% dedup!
+        let keys: Vec<String> = v1.keys().take(2).cloned().collect();
+        for k in &keys {
+            v1.insert(
+                k.clone(),
+                format!("# Edited {k}\nUpdated content.\n").into_bytes(),
+            );
+        }
+        let r2 = create_backup_from_memory(&v1, &archive, &bopts)?;
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let vrep = verify_backup(&archive, None, Some(pass), &ropts)?;
+        let (rest, _) = restore_backup_to_memory(&archive, &r2.snapshot_id, &ropts)?;
+
+        if r1.file_count != files.len()
+            || r2.new_chunks_stored != 2
+            || r2.dedup_ratio_pct < 99.0
+            || !vrep.valid
+            || rest != v1
+        {
+            failures.push(format!(
+                "pass10_scale_backup failed: new={} dedup={:.2}% valid={}",
+                r2.new_chunks_stored, r2.dedup_ratio_pct, vrep.valid
+            ));
+        }
+        let max_ms = e2e
+            .get("max_backup_ms")
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(400.0);
+        let eff_limit = if cfg!(debug_assertions) {
+            max_ms * 15.0
+        } else {
+            max_ms
+        };
+        if elapsed_ms > eff_limit {
+            failures.push(format!(
+                "pass10_scale_backup elapsed {elapsed_ms:.2}ms exceeded {eff_limit:.2}ms"
+            ));
+        }
+        let _ = fs::remove_dir_all(&archive);
     }
 
     Ok(())

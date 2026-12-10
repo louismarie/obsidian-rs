@@ -1,0 +1,9 @@
+{
+  "files": {
+    "Secret.md": "# Top Secret\nClassified knowledge.\n"
+  },
+  "backup_check": {
+    "mode": "wrong_passphrase",
+    "passphrase": "true-vault-passphrase"
+  }
+}

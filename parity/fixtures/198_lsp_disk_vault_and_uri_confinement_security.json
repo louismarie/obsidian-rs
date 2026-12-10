@@ -1,0 +1,9 @@
+{
+  "files": {
+    "My Folder/Note One.md": "---\nstatus: invalid\n---\nSee [[Note Two]].\n",
+    "Note Two.md": "# Note Two\nValid.\n"
+  },
+  "lsp_check": {
+    "mode": "disk_confinement"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "files": {
+    "PlainA.md": "# Plain A\nIntegrity checked.\n",
+    "PlainB.md": "# Plain B\nIntegrity checked.\n"
+  },
+  "backup_check": {
+    "mode": "tamper_unencrypted"
+  }
+}

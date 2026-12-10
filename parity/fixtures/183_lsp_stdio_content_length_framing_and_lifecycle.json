@@ -1,0 +1,9 @@
+{
+  "files": {
+    "Home.md": "# Home\nSee [[Target]].\n",
+    "Target.md": "# Target\nBody.\n"
+  },
+  "lsp_check": {
+    "mode": "stdio_lifecycle"
+  }
+}

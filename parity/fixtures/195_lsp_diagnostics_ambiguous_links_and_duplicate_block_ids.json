@@ -1,0 +1,16 @@
+{
+  "files": {
+    "Main.md": "See [[Summary]] and [[SharedAlias]].\nFirst line ^dup-id\nSecond line ^dup-id\n",
+    "A/Summary.md": "---\naliases: [SharedAlias]\n---\n# A\n",
+    "B/Summary.md": "---\naliases: [SharedAlias]\n---\n# B\n"
+  },
+  "lsp_check": {
+    "mode": "diagnostics",
+    "file": "Main.md",
+    "expect_codes": [
+      "ambiguous-link",
+      "duplicate-block-id"
+    ],
+    "expect_min_count": 3
+  }
+}

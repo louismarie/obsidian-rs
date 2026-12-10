@@ -1,0 +1,9 @@
+{
+  "synthetic": {
+    "note_count": 500
+  },
+  "pass10_e2e_check": {
+    "mode": "scale_backup",
+    "max_backup_ms": 400.0
+  }
+}

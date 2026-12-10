@@ -1,0 +1,9 @@
+{
+  "files": {
+    "Index.md": "# Index\nSee [[MissingNote]].\n",
+    "RealNote.md": "# Real Note\nHello world.\n"
+  },
+  "lsp_check": {
+    "mode": "doc_sync"
+  }
+}

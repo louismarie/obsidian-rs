@@ -1,0 +1,32 @@
+{
+  "files": {
+    "Projects/OldSpec.md": "---\naliases: [LegacySpec]\n---\n# Old Spec\n## Details\nBody.\n",
+    "Index.md": "See [[OldSpec]], [[OldSpec#Details]], [[OldSpec|Custom]], [[LegacySpec]], and [md](Projects/OldSpec.md).\n",
+    "Other.md": "Embed ![[OldSpec]].\n"
+  },
+  "lsp_check": {
+    "mode": "rename",
+    "file": "Index.md",
+    "line": 0,
+    "character": 7,
+    "new_name": "NewSpec",
+    "expect_rename_from": "Projects/OldSpec.md",
+    "expect_rename_to": "Projects/NewSpec.md",
+    "expect_changed_files": [
+      "Index.md",
+      "Other.md"
+    ],
+    "expect_result_contains": {
+      "Index.md": [
+        "[[NewSpec]]",
+        "[[NewSpec#Details]]",
+        "[[NewSpec|Custom]]",
+        "[[NewSpec|LegacySpec]]",
+        "[md](Projects/NewSpec.md)"
+      ],
+      "Other.md": [
+        "![[NewSpec]]"
+      ]
+    }
+  }
+}

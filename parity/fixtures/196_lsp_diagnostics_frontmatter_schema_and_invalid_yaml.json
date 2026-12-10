@@ -1,0 +1,19 @@
+{
+  "files": {
+    "BadSchema.md": "---\nstatus: bogus\n---\n# Bad Schema\n",
+    "Unclosed.md": "---\ntitle: Broken Fence\nBody without closing fence\n"
+  },
+  "lsp_check": {
+    "mode": "diagnostics",
+    "schema_json": "{\"rules\":[{\"name\":\"notes\",\"required\":[\"status\",\"owner\"],\"properties\":{\"status\":{\"type\":\"enum\",\"enum_values\":[\"draft\",\"published\"]},\"owner\":{\"type\":\"string\"}}}]}",
+    "file": "BadSchema.md",
+    "expect_code_prefixes": [
+      "schema-violation:"
+    ],
+    "expect_min_count": 2,
+    "also_check_file": "Unclosed.md",
+    "also_expect_codes": [
+      "invalid-yaml"
+    ]
+  }
+}

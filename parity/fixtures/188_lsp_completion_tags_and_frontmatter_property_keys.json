@@ -1,0 +1,32 @@
+{
+  "files": {
+    "Note.md": "---\ntitle: Draft\nown\n---\nWorking on #rust\n",
+    "Other.md": "---\ntags: [rust/lsp, rust/crypto, pkm]\nreviewer: bob\n---\n# Other\n"
+  },
+  "lsp_check": {
+    "mode": "completion",
+    "schema_json": "{\"rules\":[{\"name\":\"all\",\"required\":[\"owner\"],\"properties\":{\"owner\":{\"type\":\"string\"}}}]}",
+    "queries": [
+      {
+        "file": "Note.md",
+        "line": 2,
+        "character": 3,
+        "expect_labels": [
+          "owner"
+        ],
+        "expect_insert_texts": [
+          "owner: "
+        ]
+      },
+      {
+        "file": "Note.md",
+        "line": 4,
+        "character": 16,
+        "expect_labels": [
+          "#rust/lsp",
+          "#rust/crypto"
+        ]
+      }
+    ]
+  }
+}

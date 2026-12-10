@@ -1,0 +1,11 @@
+{
+  "files": {
+    "Keep.md": "# Keep\nSame.\n",
+    "RemoveMe.md": "# Remove\nGone in v2.\n",
+    "ModifyMe.md": "# Modify\nShort.\n"
+  },
+  "backup_check": {
+    "mode": "diff",
+    "passphrase": "diff-snapshot-pass"
+  }
+}

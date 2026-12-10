@@ -1,0 +1,9 @@
+{
+  "files": {
+    "Unicode.md": "🚀 🦀 日本語 café [[Target#🌟 Référence]] tail\n",
+    "Target.md": "# Target\n\n## 🌟 Référence\nEmoji section content. ^🦀-ignored ^ok-1\n"
+  },
+  "lsp_check": {
+    "mode": "utf16_unicode"
+  }
+}

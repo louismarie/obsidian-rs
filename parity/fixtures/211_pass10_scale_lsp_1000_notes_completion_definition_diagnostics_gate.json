@@ -1,0 +1,9 @@
+{
+  "synthetic": {
+    "note_count": 1000
+  },
+  "pass10_e2e_check": {
+    "mode": "scale_lsp",
+    "max_query_ms": 150.0
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "files": {
+    "One.md": "# One\nFirst distinct note.\n",
+    "Two.md": "# Two\nSecond distinct note.\n"
+  },
+  "backup_check": {
+    "mode": "tamper_swap_and_manifest",
+    "passphrase": "aad-binding-passphrase"
+  }
+}
