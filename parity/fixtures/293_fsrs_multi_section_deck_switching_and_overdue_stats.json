@@ -1,0 +1,59 @@
+{
+  "files": {
+    "Guide.md": "# Study Guide\nUntagged prose :: ignored\n\n## Section 1 #flashcards/math\nDerivative of sin(x) :: cos(x)\n\n## Section 2 #flashcards/cs\nWhat is B-Tree lookup complexity?\n?\nO(log n)\n"
+  },
+  "expected_notes": 1,
+  "fsrs_checks": {
+    "expected_extracted_count": 2,
+    "expected_cards": [
+      {
+        "note_path": "Guide.md",
+        "line": 5,
+        "deck": "math",
+        "front": "Derivative of sin(x)",
+        "back": "cos(x)"
+      },
+      {
+        "note_path": "Guide.md",
+        "line": 8,
+        "deck": "cs",
+        "front": "What is B-Tree lookup complexity?",
+        "back": "O(log n)"
+      }
+    ],
+    "forbidden_fronts": [
+      "Untagged prose"
+    ],
+    "sqlite_workflow": {
+      "initial_date": "2026-12-01",
+      "expected_sync_added": 2,
+      "expected_decks": [
+        "cs",
+        "math"
+      ],
+      "ratings": [
+        {
+          "front": "Derivative of sin(x)",
+          "rating": "good",
+          "date": "2026-12-01",
+          "expected_due_date": "2026-12-05"
+        }
+      ],
+      "stats_check": {
+        "as_of_date": "2026-12-10",
+        "horizon_days": 30,
+        "expected_total": 2,
+        "expected_due": 2,
+        "expected_overdue": 2,
+        "expected_forecast_len": 30,
+        "expected_day_dues": [
+          {
+            "day_offset": 0,
+            "due_count": 2
+          }
+        ],
+        "expected_final_cumulative": 2
+      }
+    }
+  }
+}

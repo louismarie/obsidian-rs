@@ -1,0 +1,24 @@
+{
+  "files": {
+    "A.md": "# SeqBlocks\n"
+  },
+  "expected_notes": 1,
+  "diagram_checks": {
+    "mermaid_checks": [
+      {
+        "source": "sequenceDiagram\n  participant A as Client\n  participant B as API\n  participant C as SQLite\n  A->>+B: Query\n  Note right of B: Validate token\n  alt Cache hit\n    B-->>A: Cached JSON\n  else Cache miss\n    activate C\n    B->>C: FTS5 BM25\n    C-->>B: Top 20 rows\n    deactivate C\n    B-->>-A: Fresh JSON\n  end\n  Note over A,C: End-to-end latency < 1ms\n",
+        "expected_kind": "sequence",
+        "expected_participant_count": 3,
+        "expected_svg_contains": [
+          "mermaid-seq-blocks",
+          "mermaid-seq-activations",
+          "mermaid-seq-note",
+          "Validate token",
+          "Cache hit",
+          "[Cache miss]",
+          "End-to-end latency &lt; 1ms"
+        ]
+      }
+    ]
+  }
+}

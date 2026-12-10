@@ -1,0 +1,27 @@
+{
+  "files": {
+    "Hostile.excalidraw.md": "---\nexcalidraw-plugin: parsed\n---\n## Drawing\n```json\n{\"type\": \"excalidraw\", \"version\": 2, \"appState\": {\"viewBackgroundColor\": \"url(javascript:alert(1))\"}, \"elements\": [{\"id\": \"bad\\\" onload=\\\"alert(1)\", \"type\": \"rectangle\", \"x\": 10, \"y\": 10, \"width\": 120, \"height\": 60, \"strokeColor\": \"#111\\\" onclick=\\\"evil()\", \"backgroundColor\": \"expression(alert(2))\", \"link\": \"javascript:alert(3)\"}, {\"id\": \"safe_box\", \"type\": \"rectangle\", \"x\": 160, \"y\": 10, \"width\": 120, \"height\": 60, \"strokeColor\": \"#2563eb\", \"link\": \"https://obsidian.md\"}, {\"id\": \"txt_xss\", \"type\": \"text\", \"x\": 15, \"y\": 30, \"width\": 110, \"height\": 20, \"text\": \"<script>alert(4)</script><img src=x onerror=alert(5)>\"}]}\n```\n"
+  },
+  "expected_notes": 1,
+  "diagram_checks": {
+    "excalidraw_checks": [
+      {
+        "path": "Hostile.excalidraw.md",
+        "expected_element_count": 3,
+        "expected_svg_contains": [
+          "href=\"https://obsidian.md\"",
+          "rel=\"noopener noreferrer\"",
+          "&lt;script&gt;alert(4)&lt;/script&gt;"
+        ],
+        "expected_svg_not_contains": [
+          "<script>",
+          "javascript:",
+          "\" onload=",
+          "\" onclick=",
+          "expression(",
+          "<foreignObject"
+        ]
+      }
+    ]
+  }
+}

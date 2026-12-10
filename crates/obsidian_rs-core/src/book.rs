@@ -75,6 +75,8 @@ pub struct BookExportReport {
     pub chapter_count: usize,
     pub total_words: usize,
     pub embedded_canvases: usize,
+    #[serde(default)]
+    pub rendered_diagrams: usize,
     pub transclusions_inlined: usize,
     pub cycles_detected: Vec<Vec<String>>,
     pub depth_truncated_links: usize,
@@ -165,6 +167,7 @@ pub fn export_book_from_index(
     let mut chapters_html = String::new();
     let mut total_words = 0usize;
     let mut embedded_canvases = 0usize;
+    let mut rendered_diagrams = 0usize;
     let mut transclusions_inlined = 0usize;
 
     for ch in &planned {
@@ -218,9 +221,16 @@ pub fn export_book_from_index(
             include_table_sort_meta: false,
             id_prefix: Some(ch.id_prefix.clone()),
             note_anchor_map: Some(note_anchor_map.clone()),
+            render_diagrams_svg: true,
         };
 
         let rendered_body = render_note_to_html(note, Some(index), &render_opts);
+        rendered_diagrams += rendered_body
+            .matches("class=\"obsidian-excalidraw-svg\"")
+            .count()
+            + rendered_body
+                .matches("class=\"obsidian-mermaid-svg ")
+                .count();
 
         let chapter_label = if ch.depth == 0 {
             "Overview".to_string()
@@ -274,6 +284,7 @@ pub fn export_book_from_index(
         chapter_count: chapter_paths.len(),
         total_words,
         embedded_canvases,
+        rendered_diagrams,
         transclusions_inlined,
         cycles_detected,
         depth_truncated_links,
@@ -623,8 +634,8 @@ th, td { border: 1px solid var(--border); padding: 0.45rem 0.65rem; text-align: 
 th { background: var(--surface); font-weight: 600; }
 .internal-embed { border: 1px solid var(--border); border-radius: 6px; padding: 0.75rem 1rem; margin: 1rem 0; background: var(--surface); }
 .embed-title { font-size: 0.82rem; font-weight: 700; color: var(--muted); margin-bottom: 0.4rem; }
-.canvas-svg-wrap { overflow-x: auto; text-align: center; }
-.obsidian-canvas-svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+.canvas-svg-wrap, .excalidraw-svg-wrap, .mermaid-svg-wrap { overflow-x: auto; text-align: center; margin: 1rem 0; }
+.obsidian-canvas-svg, .obsidian-excalidraw-svg, .obsidian-mermaid-svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
 .math-block { margin: 1rem 0; padding: 0.65rem 1rem; background: var(--surface); border-radius: 6px; text-align: center; font-family: ui-monospace, monospace; }
 .math-inline { font-family: ui-monospace, monospace; background: var(--surface); padding: 0.08rem 0.3rem; border-radius: 3px; }
 .footnotes { margin-top: 1.5rem; font-size: 0.88rem; color: var(--muted); }
@@ -641,7 +652,7 @@ th { background: var(--surface); font-weight: 600; }
   .book-chapter { break-before: page; page-break-before: always; border-top: none; margin-top: 0; padding-top: 0; }
   .book-chapter-root { break-before: auto; page-break-before: auto; }
   h1, h2, h3, h4 { break-after: avoid; page-break-after: avoid; }
-  pre, blockquote, table, .callout, .internal-embed, .canvas-embed, .obsidian-canvas-svg {
+  pre, blockquote, table, .callout, .internal-embed, .canvas-embed, .excalidraw-embed, .mermaid-svg-diagram, .obsidian-canvas-svg, .obsidian-excalidraw-svg, .obsidian-mermaid-svg {
     break-inside: avoid;
     page-break-inside: avoid;
   }

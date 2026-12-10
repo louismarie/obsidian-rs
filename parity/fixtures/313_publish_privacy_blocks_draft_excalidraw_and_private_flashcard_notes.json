@@ -1,0 +1,27 @@
+{
+  "files": {
+    "Public.md": "---\npublish: true\ntags: [public]\n---\n# Public\nSee [[Secret.excalidraw]].\n```mermaid\ngraph LR\n  A[Open] --> B[Public]\n```\n",
+    "Secret.excalidraw.md": "---\nexcalidraw-plugin: parsed\ndraft: true\ntags: [public, excalidraw]\n---\n## Drawing\n```json\n{\"type\": \"excalidraw\", \"version\": 2, \"elements\": [{\"id\": \"s1\", \"type\": \"text\", \"x\": 0, \"y\": 0, \"width\": 100, \"height\": 20, \"text\": \"SECRET_EXCALIDRAW_CANARY\"}]}\n```\n",
+    "PrivateCards.md": "---\npublish: false\ntags: [public, flashcards/private]\n---\nSecret Q :: SECRET_FLASHCARD_CANARY\n"
+  },
+  "expected_notes": 3,
+  "diagram_checks": {
+    "publish_diagram_check": {
+      "site_title": "Privacy Garden",
+      "base_url": "https://private.example.org",
+      "include_tags": [
+        "public"
+      ],
+      "expected_published_notes": 1,
+      "expected_min_rendered_diagrams": 1,
+      "absent_files": [
+        "Secret.excalidraw.html",
+        "PrivateCards.html"
+      ],
+      "global_forbidden_strings": [
+        "SECRET_EXCALIDRAW_CANARY",
+        "SECRET_FLASHCARD_CANARY"
+      ]
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "files": {
+    "A.md": "# Validation\n"
+  },
+  "expected_notes": 1,
+  "fsrs_checks": {
+    "preview_checks": {
+      "initial_date": "2026-12-10",
+      "preview_date": "2026-12-10",
+      "retention": 0.95,
+      "check_monotonicity": true,
+      "expected_intervals": {
+        "again": 1,
+        "hard": 1,
+        "good": 2,
+        "easy": 6
+      }
+    },
+    "error_cases": [
+      {
+        "kind": "invalid_retention",
+        "value": 0.0
+      },
+      {
+        "kind": "invalid_retention",
+        "value": 1.0
+      },
+      {
+        "kind": "invalid_retention",
+        "value": -0.25
+      },
+      {
+        "kind": "invalid_rating",
+        "value": "perfect"
+      },
+      {
+        "kind": "invalid_rating",
+        "value": "5"
+      },
+      {
+        "kind": "invalid_date",
+        "value": "2026-02-29"
+      }
+    ]
+  }
+}

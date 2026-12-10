@@ -1,0 +1,73 @@
+{
+  "files": {
+    "A.md": "# Placeholder\n"
+  },
+  "expected_notes": 1,
+  "fsrs_checks": {
+    "forgetting_curve_checks": [
+      {
+        "elapsed_days": 0.0,
+        "stability": 3.7145,
+        "expected_r": 1.0,
+        "tolerance": 1e-12
+      },
+      {
+        "elapsed_days": 3.7145,
+        "stability": 3.7145,
+        "expected_r": 0.9,
+        "tolerance": 1e-12
+      },
+      {
+        "elapsed_days": 13.8206,
+        "stability": 13.8206,
+        "expected_r": 0.9,
+        "tolerance": 1e-12
+      },
+      {
+        "elapsed_days": 100.0,
+        "stability": 100.0,
+        "expected_r": 0.9,
+        "tolerance": 1e-12
+      },
+      {
+        "elapsed_days": 10.0,
+        "stability": 10.0,
+        "expected_r": 0.9,
+        "tolerance": 1e-12
+      },
+      {
+        "elapsed_days": 81.0,
+        "stability": 19.0,
+        "expected_r": 0.70710678,
+        "tolerance": 1e-06
+      }
+    ],
+    "interval_checks": [
+      {
+        "stability": 3.7145,
+        "retention": 0.9,
+        "expected_days": 4
+      },
+      {
+        "stability": 13.8206,
+        "retention": 0.9,
+        "expected_days": 14
+      },
+      {
+        "stability": 20.0,
+        "retention": 0.95,
+        "expected_days": 9
+      },
+      {
+        "stability": 20.0,
+        "retention": 0.9,
+        "expected_days": 20
+      },
+      {
+        "stability": 20.0,
+        "retention": 0.85,
+        "expected_days": 33
+      }
+    ]
+  }
+}

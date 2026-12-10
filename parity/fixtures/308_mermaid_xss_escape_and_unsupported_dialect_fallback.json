@@ -1,0 +1,41 @@
+{
+  "files": {
+    "Diagrams.md": "# Mixed Mermaid\n\n```mermaid\ngraph TD\n  A[Safe<br/>Line 2] --> B[Payload <script>alert(1)</script>]\n```\n\n```mermaid\npie title Unsupported Dialect\n  \"Rust\" : 90\n  \"Other\" : 10\n```\n"
+  },
+  "expected_notes": 1,
+  "diagram_checks": {
+    "mermaid_checks": [
+      {
+        "source": "pie title Pets\n  \"Cats\" : 50\n",
+        "expect_error_contains": "unsupported mermaid diagram"
+      },
+      {
+        "source": "sequenceDiagram\n  Alice->>Bob: <script>alert(1)</script><img src=x onerror=alert(2)>\n",
+        "expected_kind": "sequence",
+        "expected_svg_contains": [
+          "&lt;script&gt;alert(1)&lt;/script&gt;"
+        ],
+        "expected_svg_not_contains": [
+          "<script>",
+          "<img",
+          "<foreignObject"
+        ]
+      }
+    ],
+    "render_note_svg_checks": [
+      {
+        "path": "Diagrams.md",
+        "render_diagrams_svg": true,
+        "expected_html_contains": [
+          "class=\"obsidian-mermaid-svg obsidian-mermaid-flowchart\"",
+          "Line 2</tspan>",
+          "&lt;script&gt;alert(1)&lt;/script&gt;",
+          "<pre class=\"mermaid\">pie title Unsupported Dialect"
+        ],
+        "expected_html_not_contains": [
+          "<script>alert(1)</script>"
+        ]
+      }
+    ]
+  }
+}

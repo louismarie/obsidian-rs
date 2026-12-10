@@ -1,0 +1,25 @@
+{
+  "files": {
+    "Styles.excalidraw.md": "---\nexcalidraw-plugin: parsed\n---\n## Drawing\n```json\n{\"type\": \"excalidraw\", \"version\": 2, \"elements\": [{\"id\": \"rot\", \"type\": \"rectangle\", \"x\": 10, \"y\": 10, \"width\": 100, \"height\": 50, \"angle\": 0.785398, \"opacity\": 60, \"fillStyle\": \"hachure\", \"backgroundColor\": \"#93c5fd\", \"strokeStyle\": \"dotted\"}, {\"id\": \"poly\", \"type\": \"line\", \"x\": 150, \"y\": 10, \"width\": 60, \"height\": 60, \"points\": [[0, 0], [60, 0], [30, 60], [0, 0]], \"backgroundColor\": \"#fde68a\"}, {\"id\": \"arr1\", \"type\": \"arrow\", \"x\": 10, \"y\": 100, \"width\": 120, \"height\": 0, \"points\": [[0, 0], [120, 0]], \"startArrowhead\": \"dot\", \"endArrowhead\": \"triangle\"}, {\"id\": \"arr2\", \"type\": \"arrow\", \"x\": 10, \"y\": 130, \"width\": 120, \"height\": 0, \"points\": [[0, 0], [120, 0]], \"startArrowhead\": \"bar\", \"endArrowhead\": \"arrow\", \"strokeStyle\": \"dashed\"}]}\n```\n"
+  },
+  "expected_notes": 1,
+  "diagram_checks": {
+    "excalidraw_checks": [
+      {
+        "path": "Styles.excalidraw.md",
+        "expected_element_count": 4,
+        "expected_svg_contains": [
+          "transform=\"rotate(45 ",
+          "opacity=\"0.6\"",
+          "fill-opacity=\"0.35\"",
+          "stroke-dasharray=",
+          " Z\"",
+          "-dot-",
+          "-triangle-",
+          "-bar-",
+          "-arrow-"
+        ]
+      }
+    ]
+  }
+}

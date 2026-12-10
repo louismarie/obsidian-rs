@@ -1,0 +1,35 @@
+{
+  "files": {
+    "A.md": "# Flow\n"
+  },
+  "expected_notes": 1,
+  "diagram_checks": {
+    "mermaid_checks": [
+      {
+        "source": "graph TD\n  R[Rectangle] --> RO(Rounded)\n  RO -->|stadium| ST([Stadium])\n  ST -- circle --> CI((Circle))\n  CI -. dotted .-> DI{Decision}\n  DI == thick ==> HX{{Hexagon}}\n  HX <--> CY[(Database)]\n  CY --- SUB[[Subroutine]]\n",
+        "expected_kind": "flowchart",
+        "expected_direction": "TD",
+        "expected_node_count": 8,
+        "expected_edge_count": 7,
+        "expected_svg_contains": [
+          "obsidian-mermaid-flowchart",
+          "data-direction=\"TD\"",
+          "Rectangle",
+          "Rounded",
+          "Stadium",
+          "Circle",
+          "Decision",
+          "Hexagon",
+          "Database",
+          "Subroutine",
+          "stadium",
+          "dotted",
+          "thick",
+          "stroke-dasharray=\"5 4\"",
+          "stroke-width=\"3\"",
+          "marker-start="
+        ]
+      }
+    ]
+  }
+}

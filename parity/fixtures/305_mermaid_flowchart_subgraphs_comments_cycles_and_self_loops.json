@@ -1,0 +1,28 @@
+{
+  "files": {
+    "A.md": "# Cycles\n"
+  },
+  "expected_notes": 1,
+  "diagram_checks": {
+    "mermaid_checks": [
+      {
+        "source": "%% Top comment\nflowchart TD\n  subgraph core [Core Pipeline]\n    A[Ingest] --> B[Parse] %% inline comment\n    B --> C[Index]\n  end\n  C -->|retry| A\n  B -->|self| B\n  click A \"javascript:alert(1)\"\n  classDef hot fill:#f00\n",
+        "expected_kind": "flowchart",
+        "expected_node_count": 3,
+        "expected_edge_count": 4,
+        "expected_subgraph_count": 1,
+        "expected_svg_contains": [
+          "mermaid-subgraph",
+          "Core Pipeline",
+          "retry",
+          "self"
+        ],
+        "expected_svg_not_contains": [
+          "javascript:",
+          "onclick",
+          "<script"
+        ]
+      }
+    ]
+  }
+}

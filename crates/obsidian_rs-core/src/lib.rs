@@ -9,6 +9,7 @@ pub mod canvas;
 pub mod clip;
 pub mod crdt;
 pub mod dataview;
+pub mod diagrams;
 pub mod discovery;
 pub mod doctor;
 pub mod error;
@@ -16,6 +17,7 @@ pub mod federation;
 pub mod fix_links;
 pub mod flashcards;
 pub mod fs;
+pub mod fsrs;
 pub mod git_merge;
 pub mod graph;
 pub mod interop;
@@ -93,6 +95,15 @@ pub use dataview::{
     eval_dataview_query, execute_dataview, parse_dataview_query, DataviewListItem, DataviewQuery,
     DataviewResult, QueryClause,
 };
+pub use diagrams::{
+    compress_excalidraw_lz_base64, extract_excalidraw_json_block, extract_excalidraw_plain_text,
+    is_excalidraw_note, is_excalidraw_path, parse_excalidraw_from_markdown, parse_excalidraw_json,
+    parse_mermaid, render_excalidraw_markdown_to_svg, render_excalidraw_to_svg,
+    render_mermaid_diagram_to_svg, render_mermaid_to_svg, sanitize_svg_color, ExcalidrawDocument,
+    ExcalidrawElement, ExcalidrawElementKind, FlowDirection, FlowEdge, FlowEdgeStyle, FlowNode,
+    FlowNodeShape, FlowSubgraph, MermaidDiagram, MermaidFlowchart, MermaidSequence, SeqArrowStyle,
+    SeqItem, SeqNotePosition, SeqParticipant, SeqParticipantKind,
+};
 pub use discovery::{
     find_related_notes, fuzzy_subsequence_score, hybrid_search, hybrid_search_with_store,
     quick_switch, resolve_note_path, HybridSearchConfig, HybridSearchHit, QuickSwitchHit,
@@ -120,6 +131,16 @@ pub use flashcards::{
 pub use fs::{
     generate_synthetic_vault, generate_synthetic_vault_in_memory, index_directory,
     render_synthetic_note, SyntheticVaultSummary,
+};
+pub use fsrs::{
+    compute_fsrs_deck_stats, extract_fsrs_flashcards, fsrs_initial_difficulty,
+    fsrs_initial_stability, fsrs_next_difficulty, fsrs_next_forget_stability, fsrs_next_interval,
+    fsrs_next_recall_stability, fsrs_retrievability, parse_fsrs_flashcards_from_markdown,
+    parse_fsrs_flashcards_from_note, FsrsCardRecord, FsrsDeckStats, FsrsForecastDay,
+    FsrsParameters, FsrsPhase, FsrsRating, FsrsRatingOptions, FsrsReviewLogEntry, FsrsState,
+    FSRS_4_5_DECAY, FSRS_4_5_DEFAULT_WEIGHTS, FSRS_4_5_FACTOR, FSRS_DEFAULT_MAX_INTERVAL,
+    FSRS_DEFAULT_RETENTION, FSRS_MAX_DIFFICULTY, FSRS_MAX_STABILITY, FSRS_MIN_DIFFICULTY,
+    FSRS_MIN_STABILITY,
 };
 pub use git_merge::{
     git_merge_driver_config_snippet, run_git_merge_driver_files, run_git_merge_driver_in_memory,
@@ -216,10 +237,10 @@ pub use sync_pack::{
 };
 pub use templates::{
     add_days_iso_date, atomic_write_file, create_note_from_template, create_or_open_daily_note,
-    current_utc_iso_date, ensure_markdown_ext, expand_template, expand_template_with_metadata,
-    merge_frontmatter_properties, parse_hm_time, parse_iso_date, resolve_confined_vault_path,
-    validate_safe_vault_rel_path, DailyNoteConfig, DailyNoteResult, NewNoteConfig, NewNoteResult,
-    TemplateContext, TemplateRenderResult, DEFAULT_DAILY_TEMPLATE,
+    current_utc_iso_date, days_between_iso_dates, ensure_markdown_ext, expand_template,
+    expand_template_with_metadata, merge_frontmatter_properties, parse_hm_time, parse_iso_date,
+    resolve_confined_vault_path, validate_safe_vault_rel_path, DailyNoteConfig, DailyNoteResult,
+    NewNoteConfig, NewNoteResult, TemplateContext, TemplateRenderResult, DEFAULT_DAILY_TEMPLATE,
 };
 pub use uri::{
     dispatch_obsidian_uri, dispatch_obsidian_uri_multi_vault, parse_obsidian_uri,
@@ -342,6 +363,11 @@ impl VaultIndex {
     /// Extract all inline & multiline flashcards across the vault.
     pub fn flashcards(&self) -> Vec<Flashcard> {
         flashcards::extract_vault_flashcards(self)
+    }
+
+    /// Extract all `#flashcards`-scoped FSRS-4.5 flashcards across the vault with source file/line metadata.
+    pub fn fsrs_flashcards(&self) -> Vec<Flashcard> {
+        fsrs::extract_fsrs_flashcards(self)
     }
 }
 

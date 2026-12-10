@@ -1,0 +1,22 @@
+{
+  "files": {
+    "Text.excalidraw.md": "---\nexcalidraw-plugin: parsed\n---\n## Text Elements\nHydrated Label ^t_hydrated\n\n## Drawing\n```json\n{\"type\": \"excalidraw\", \"version\": 2, \"elements\": [{\"id\": \"box1\", \"type\": \"rectangle\", \"x\": 10, \"y\": 10, \"width\": 200, \"height\": 80}, {\"id\": \"t_hydrated\", \"type\": \"text\", \"x\": 0, \"y\": 0, \"width\": 0, \"height\": 0, \"text\": \"\", \"containerId\": \"box1\", \"textAlign\": \"center\", \"verticalAlign\": \"middle\", \"fontFamily\": 3}, {\"id\": \"t_multi\", \"type\": \"text\", \"x\": 20, \"y\": 120, \"width\": 180, \"height\": 50, \"text\": \"Line One\\nLine Two\", \"fontFamily\": 2, \"textAlign\": \"right\"}]}\n```\n"
+  },
+  "expected_notes": 1,
+  "diagram_checks": {
+    "excalidraw_checks": [
+      {
+        "path": "Text.excalidraw.md",
+        "expected_element_count": 3,
+        "expected_svg_contains": [
+          "Hydrated Label",
+          "Line One</tspan>",
+          "Line Two</tspan>",
+          "text-anchor=\"middle\"",
+          "text-anchor=\"end\"",
+          "monospace"
+        ]
+      }
+    ]
+  }
+}

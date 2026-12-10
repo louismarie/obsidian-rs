@@ -1,0 +1,33 @@
+{
+  "files": {
+    "Diagrams/System.excalidraw.md": "---\nexcalidraw-plugin: parsed\ntags: [excalidraw, architecture]\n---\n## Text Elements\nVault Engine ^t1\n\n## Drawing\n```json\n{\n  \"type\": \"excalidraw\",\n  \"version\": 2,\n  \"appState\": {\n    \"viewBackgroundColor\": \"#ffffff\"\n  },\n  \"elements\": [\n    {\n      \"id\": \"r1\",\n      \"type\": \"rectangle\",\n      \"x\": 20,\n      \"y\": 20,\n      \"width\": 160,\n      \"height\": 70,\n      \"strokeColor\": \"#1d4ed8\",\n      \"backgroundColor\": \"#dbeafe\",\n      \"fillStyle\": \"solid\",\n      \"strokeWidth\": 2,\n      \"roundness\": {\n        \"type\": 3,\n        \"value\": 8\n      }\n    },\n    {\n      \"id\": \"e1\",\n      \"type\": \"ellipse\",\n      \"x\": 240,\n      \"y\": 20,\n      \"width\": 110,\n      \"height\": 70,\n      \"strokeColor\": \"#047857\",\n      \"backgroundColor\": \"#d1fae5\",\n      \"strokeWidth\": 2\n    },\n    {\n      \"id\": \"d1\",\n      \"type\": \"diamond\",\n      \"x\": 400,\n      \"y\": 15,\n      \"width\": 100,\n      \"height\": 80,\n      \"strokeColor\": \"#b45309\",\n      \"backgroundColor\": \"#fef3c7\",\n      \"strokeWidth\": 2\n    },\n    {\n      \"id\": \"l1\",\n      \"type\": \"line\",\n      \"x\": 20,\n      \"y\": 130,\n      \"width\": 140,\n      \"height\": 0,\n      \"points\": [\n        [\n          0,\n          0\n        ],\n        [\n          140,\n          0\n        ]\n      ],\n      \"strokeColor\": \"#475569\",\n      \"strokeStyle\": \"dashed\",\n      \"strokeWidth\": 2\n    },\n    {\n      \"id\": \"a1\",\n      \"type\": \"arrow\",\n      \"x\": 180,\n      \"y\": 55,\n      \"width\": 60,\n      \"height\": 0,\n      \"points\": [\n        [\n          0,\n          0\n        ],\n        [\n          60,\n          0\n        ]\n      ],\n      \"strokeColor\": \"#1e293b\",\n      \"endArrowhead\": \"arrow\",\n      \"strokeWidth\": 2\n    },\n    {\n      \"id\": \"t1\",\n      \"type\": \"text\",\n      \"x\": 38,\n      \"y\": 46,\n      \"width\": 124,\n      \"height\": 24,\n      \"text\": \"Vault Engine\",\n      \"fontSize\": 18,\n      \"fontFamily\": 2,\n      \"textAlign\": \"center\",\n      \"strokeColor\": \"#0f172a\"\n    },\n    {\n      \"id\": \"f1\",\n      \"type\": \"freedraw\",\n      \"x\": 220,\n      \"y\": 120,\n      \"width\": 90,\n      \"height\": 30,\n      \"points\": [\n        [\n          0,\n          0,\n          0.5\n        ],\n        [\n          30,\n          18,\n          0.7\n        ],\n        [\n          60,\n          6,\n          0.6\n        ],\n        [\n          90,\n          22,\n          0.4\n        ]\n      ],\n      \"strokeColor\": \"#7c3aed\",\n      \"strokeWidth\": 2.5\n    },\n    {\n      \"id\": \"ghost_deleted\",\n      \"type\": \"rectangle\",\n      \"x\": 0,\n      \"y\": 0,\n      \"width\": 40,\n      \"height\": 40,\n      \"isDeleted\": true\n    }\n  ]\n}\n```\n",
+    "Overview.md": "# Overview\n\nShort form:\n![[System.excalidraw]]\n\nFull path:\n![[Diagrams/System.excalidraw.md|Architecture Sketch]]\n"
+  },
+  "expected_notes": 2,
+  "diagram_checks": {
+    "render_note_svg_checks": [
+      {
+        "path": "Overview.md",
+        "render_diagrams_svg": true,
+        "expected_html_contains": [
+          "class=\"internal-embed excalidraw-embed\"",
+          "class=\"obsidian-excalidraw-svg\"",
+          "Architecture Sketch",
+          "Vault Engine"
+        ],
+        "expected_html_not_contains": [
+          "<script"
+        ]
+      },
+      {
+        "path": "Diagrams/System.excalidraw.md",
+        "render_diagrams_svg": true,
+        "expected_html_contains": [
+          "class=\"excalidraw-diagram\"",
+          "class=\"obsidian-excalidraw-svg\"",
+          "Vault Engine"
+        ]
+      }
+    ]
+  }
+}

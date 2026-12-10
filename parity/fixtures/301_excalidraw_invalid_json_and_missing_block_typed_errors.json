@@ -1,0 +1,29 @@
+{
+  "files": {
+    "NoBlock.excalidraw.md": "---\nexcalidraw-plugin: parsed\n---\n# Just prose\n",
+    "BadJson.excalidraw.md": "---\nexcalidraw-plugin: parsed\n---\n## Drawing\n```json\n{ not valid json\n```\n",
+    "WrongType.excalidraw.md": "---\nexcalidraw-plugin: parsed\n---\n## Drawing\n```json\n{\"type\":\"other\",\"elements\":[]}\n```\n",
+    "BadCompressed.excalidraw.md": "---\nexcalidraw-plugin: parsed\n---\n## Drawing\n```compressed-json\n!!!not_base64!!!\n```\n"
+  },
+  "expected_notes": 4,
+  "diagram_checks": {
+    "excalidraw_checks": [
+      {
+        "path": "NoBlock.excalidraw.md",
+        "expect_error_contains": "no excalidraw"
+      },
+      {
+        "path": "BadJson.excalidraw.md",
+        "expect_error_contains": "invalid excalidraw json"
+      },
+      {
+        "path": "WrongType.excalidraw.md",
+        "expect_error_contains": "unexpected excalidraw type"
+      },
+      {
+        "path": "BadCompressed.excalidraw.md",
+        "expect_error_contains": "invalid base64"
+      }
+    ]
+  }
+}

@@ -14,19 +14,20 @@ use obsidian_rs_core::{
     import_notion_zip_to_vault, import_roam_json_to_vault, index_directory,
     inspect_canvas_graph_sync, lint_directory, list_backup_snapshots, merge_markdown_files,
     parse_lint_schema, publish_vault, quick_switch, refactor_prop_in_vault, refactor_tag_in_vault,
-    rename_note_in_vault, render_base_view_to_html, restore_backup, restore_encrypted_snapshot,
-    run_git_merge_driver_files, start_server, start_vault_api, start_vault_watch,
-    suggest_links_in_vault, sync_all_canvases_graph, verify_backup, verify_encrypted_snapshot,
-    AuditConfig, BackupOptions, BackupRestoreOptions, BookExportConfig, CanvasLayoutAlgorithm,
-    CanvasLayoutConfig, CanvasLayoutDirection, ClipOptions, DailyNoteConfig, FederatedSearchConfig,
-    FederatedSearchMode, FederatedVaults, GitMergeDriverOptions, GitMergeStrategy,
-    GraphAnalyticsConfig, HugoExportConfig, HybridSearchConfig, LogseqImportOptions, LspConfig,
-    LspServer, MergeOptions, NewNoteConfig, NotionImportOptions, PublishConfig, RelatedNotesConfig,
-    RenderOptions, RoamImportOptions, SemanticSearchConfig, ServerConfig, SimilarNotesConfig,
-    SnapshotCreateOptions, SnapshotRestoreOptions, SuggestLinksConfig, SyncApplyOptions,
-    SyncPackOptions, UriDispatchOptions, VaultApiConfig, VaultMerkleManifest, VaultStore,
-    WatchConfig, YamlValue, DEFAULT_BACKUP_CHUNK_SIZE, DEFAULT_KDF_ITERATIONS, DEFAULT_MAX_FILES,
-    DEFAULT_MAX_TOTAL_BYTES,
+    rename_note_in_vault, render_base_view_to_html, render_excalidraw_markdown_to_svg,
+    render_mermaid_to_svg, restore_backup, restore_encrypted_snapshot, run_git_merge_driver_files,
+    start_server, start_vault_api, start_vault_watch, suggest_links_in_vault,
+    sync_all_canvases_graph, verify_backup, verify_encrypted_snapshot, AuditConfig, BackupOptions,
+    BackupRestoreOptions, BookExportConfig, CanvasLayoutAlgorithm, CanvasLayoutConfig,
+    CanvasLayoutDirection, ClipOptions, DailyNoteConfig, FederatedSearchConfig,
+    FederatedSearchMode, FederatedVaults, FsrsParameters, FsrsRating, GitMergeDriverOptions,
+    GitMergeStrategy, GraphAnalyticsConfig, HugoExportConfig, HybridSearchConfig,
+    LogseqImportOptions, LspConfig, LspServer, MergeOptions, NewNoteConfig, NotionImportOptions,
+    PublishConfig, RelatedNotesConfig, RenderOptions, RoamImportOptions, SemanticSearchConfig,
+    ServerConfig, SimilarNotesConfig, SnapshotCreateOptions, SnapshotRestoreOptions,
+    SuggestLinksConfig, SyncApplyOptions, SyncPackOptions, UriDispatchOptions, VaultApiConfig,
+    VaultMerkleManifest, VaultStore, WatchConfig, YamlValue, DEFAULT_BACKUP_CHUNK_SIZE,
+    DEFAULT_KDF_ITERATIONS, DEFAULT_MAX_FILES, DEFAULT_MAX_TOTAL_BYTES, FSRS_DEFAULT_RETENTION,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -467,7 +468,8 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Spaced-repetition SM-2 flashcards (inline :: / ::: and #flashcards multiline blocks) persisted in SQLite WAL
+    /// Spaced-repetition FSRS-4.5 (default) & SM-2 flashcards (`::`, `:::`, multiline `?` under `#flashcards`) persisted in SQLite WAL
+    #[command(visible_alias = "review")]
     Flashcards {
         #[command(subcommand)]
         action: FlashcardsSubcommand,
@@ -874,6 +876,18 @@ enum Command {
         #[arg(long)]
         strict: bool,
     },
+    /// Render an Excalidraw (`.excalidraw.md`/`.excalidraw`) or Mermaid (`.mmd`/flowchart/sequenceDiagram) file directly to a standalone XSS-safe SVG
+    #[command(name = "render-diagram")]
+    RenderDiagram {
+        /// Input `.excalidraw.md`, `.excalidraw`, or Mermaid diagram file
+        input: PathBuf,
+        /// Optional output `.svg` file path (prints SVG to stdout when omitted)
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+        /// Optional explicit format override (`excalidraw` or `mermaid`; auto-detected when omitted)
+        #[arg(long)]
+        kind: Option<String>,
+    },
     /// Generate a temporary synthetic Obsidian vault and benchmark cold index, FTS5, incremental refresh, Dataview, .base views, PageRank & RSS
     BenchVault {
         /// Number of synthetic Markdown notes to generate and benchmark
@@ -1105,13 +1119,16 @@ enum CanvasSubcommand {
 
 #[derive(Debug, Subcommand)]
 enum FlashcardsSubcommand {
-    /// Sync parsed vault flashcards into persistent SQLite WAL SM-2 storage
+    /// Sync parsed vault flashcards into persistent SQLite WAL storage (FSRS-4.5 default or legacy SM-2)
     Sync {
         /// Path to the Obsidian vault directory
         vault_dir: PathBuf,
         /// Initial due date (YYYY-MM-DD) for newly discovered cards (defaults to today UTC)
         #[arg(long)]
         date: Option<String>,
+        /// Scheduler backend (`fsrs` for FSRS-4.5 [default] or `sm2`)
+        #[arg(long, default_value = "fsrs")]
+        scheduler: String,
         /// Output structured JSON stats
         #[arg(long)]
         json: bool,
@@ -1129,19 +1146,47 @@ enum FlashcardsSubcommand {
         /// Maximum number of due cards to return
         #[arg(long, default_value_t = 50)]
         limit: usize,
+        /// Scheduler backend (`fsrs` for FSRS-4.5 [default] or `sm2`)
+        #[arg(long, default_value = "fsrs")]
+        scheduler: String,
         /// Output structured JSON records
         #[arg(long)]
         json: bool,
     },
-    /// Record an SM-2 review (quality 0..=5) for a flashcard and persist next due date in SQLite WAL
+    /// Rate a flashcard with FSRS-4.5 (`again`, `hard`, `good`, `easy` or `1..4`) and persist next due date in SQLite WAL
+    Rate {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Flashcard ID (from `flashcards due` or `flashcards list`)
+        card_id: String,
+        /// FSRS-4.5 recall rating (`again` | `hard` | `good` | `easy` or `1..4`)
+        #[arg(long)]
+        rating: String,
+        /// Desired retention target in (0, 1) (default: 0.90)
+        #[arg(long, default_value_t = FSRS_DEFAULT_RETENTION)]
+        retention: f64,
+        /// Review date (YYYY-MM-DD; defaults to today UTC)
+        #[arg(long)]
+        date: Option<String>,
+        /// Output structured JSON updated record & review log entry
+        #[arg(long)]
+        json: bool,
+    },
+    /// Record a flashcard review (SM-2 `--quality 0..=5` or FSRS-4.5 `--rating again|hard|good|easy`) in SQLite WAL
     Review {
         /// Path to the Obsidian vault directory
         vault_dir: PathBuf,
         /// Flashcard ID (from `flashcards due` or `flashcards list`)
         card_id: String,
-        /// SM-2 recall quality rating (0 = complete blackout .. 5 = perfect recall)
+        /// Legacy SM-2 recall quality rating (0 = complete blackout .. 5 = perfect recall)
         #[arg(long)]
-        quality: u8,
+        quality: Option<u8>,
+        /// FSRS-4.5 recall rating (`again` | `hard` | `good` | `easy` or `1..4`)
+        #[arg(long)]
+        rating: Option<String>,
+        /// Desired retention target for FSRS-4.5 in (0, 1) (default: 0.90)
+        #[arg(long, default_value_t = FSRS_DEFAULT_RETENTION)]
+        retention: f64,
         /// Review date (YYYY-MM-DD; defaults to today UTC)
         #[arg(long)]
         date: Option<String>,
@@ -1156,17 +1201,35 @@ enum FlashcardsSubcommand {
         /// Optional deck filter
         #[arg(long)]
         deck: Option<String>,
+        /// Reference date for FSRS retrievability calculation (YYYY-MM-DD; defaults to today UTC)
+        #[arg(long)]
+        date: Option<String>,
+        /// Scheduler backend (`fsrs` for FSRS-4.5 [default] or `sm2`)
+        #[arg(long, default_value = "fsrs")]
+        scheduler: String,
         /// Output structured JSON records
         #[arg(long)]
         json: bool,
     },
-    /// Show aggregate SM-2 spaced-repetition statistics across decks
+    /// Show aggregate spaced-repetition statistics and 30-day review-load forecast
     Stats {
         /// Path to the Obsidian vault directory
         vault_dir: PathBuf,
         /// Reference ISO date (YYYY-MM-DD; defaults to today UTC)
         #[arg(long)]
         date: Option<String>,
+        /// Optional deck filter
+        #[arg(long)]
+        deck: Option<String>,
+        /// Scheduler backend (`fsrs` for FSRS-4.5 [default] or `sm2`)
+        #[arg(long, default_value = "fsrs")]
+        scheduler: String,
+        /// Desired retention target for FSRS-4.5 in (0, 1) (default: 0.90)
+        #[arg(long, default_value_t = FSRS_DEFAULT_RETENTION)]
+        retention: f64,
+        /// Number of days in the review-load forecast (default: 30)
+        #[arg(long = "forecast-days", default_value_t = 30)]
+        forecast_days: u32,
         /// Output structured JSON stats
         #[arg(long)]
         json: bool,
@@ -2360,17 +2423,24 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             FlashcardsSubcommand::Sync {
                 vault_dir,
                 date,
+                scheduler,
                 json,
             } => {
                 let today = date.unwrap_or_else(current_utc_iso_date);
                 let mut store = VaultStore::open(&vault_dir)?;
                 store.refresh()?;
-                let stats = store.sync_flashcards(&today)?;
+                let use_sm2 = scheduler.eq_ignore_ascii_case("sm2");
+                let stats = if use_sm2 {
+                    store.sync_flashcards(&today)?
+                } else {
+                    store.sync_fsrs_flashcards(&today)?
+                };
                 if json {
                     println!("{}", serde_json::to_string_pretty(&stats)?);
                 } else {
+                    let label = if use_sm2 { "SM-2" } else { "FSRS-4.5" };
                     println!(
-                        "Synced {} flashcards (added={}, updated={}, pruned={}, decks={:?})",
+                        "Synced {} {label} flashcards (added={}, updated={}, pruned={}, decks={:?})",
                         stats.total_cards, stats.added, stats.updated, stats.pruned, stats.decks
                     );
                 }
@@ -2380,98 +2450,267 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 date,
                 deck,
                 limit,
+                scheduler,
                 json,
             } => {
                 let as_of = date.unwrap_or_else(current_utc_iso_date);
                 let mut store = VaultStore::open(&vault_dir)?;
                 store.refresh()?;
-                store.sync_flashcards(&as_of)?;
-                let due = store.due_flashcards(&as_of, deck.as_deref(), limit)?;
-                if json {
-                    println!("{}", serde_json::to_string_pretty(&due)?);
-                } else {
-                    println!("Due flashcards as of {as_of} ({} cards):", due.len());
-                    for card in &due {
-                        println!(
-                            "  [{}] ({}) {} :: {} (due={}, ef={:.2}, interval={}d)",
-                            card.card_id,
-                            card.deck,
-                            card.front,
-                            card.back,
-                            card.state.due_date,
-                            card.state.ease_factor,
-                            card.state.interval_days
-                        );
+                if scheduler.eq_ignore_ascii_case("sm2") {
+                    store.sync_flashcards(&as_of)?;
+                    let due = store.due_flashcards(&as_of, deck.as_deref(), limit)?;
+                    if json {
+                        println!("{}", serde_json::to_string_pretty(&due)?);
+                    } else {
+                        println!("Due SM-2 flashcards as of {as_of} ({} cards):", due.len());
+                        for card in &due {
+                            println!(
+                                "  [{}] ({}) {} :: {} (due={}, ef={:.2}, interval={}d)",
+                                card.card_id,
+                                card.deck,
+                                card.front,
+                                card.back,
+                                card.state.due_date,
+                                card.state.ease_factor,
+                                card.state.interval_days
+                            );
+                        }
                     }
+                } else {
+                    store.sync_fsrs_flashcards(&as_of)?;
+                    let due = store.due_fsrs_flashcards(&as_of, deck.as_deref(), limit)?;
+                    if json {
+                        println!("{}", serde_json::to_string_pretty(&due)?);
+                    } else {
+                        println!(
+                            "Due FSRS-4.5 flashcards as of {as_of} ({} cards):",
+                            due.len()
+                        );
+                        for card in &due {
+                            println!(
+                                "  [{}] ({} {}:{}) {} :: {} (due={}, S={:.2}d, D={:.2}, R={:.1}%)",
+                                card.card_id,
+                                card.deck,
+                                card.note_path,
+                                card.line,
+                                card.front,
+                                card.back,
+                                card.state.due_date,
+                                card.state.stability,
+                                card.state.difficulty,
+                                card.retrievability.unwrap_or(1.0) * 100.0
+                            );
+                        }
+                    }
+                }
+            }
+            FlashcardsSubcommand::Rate {
+                vault_dir,
+                card_id,
+                rating,
+                retention,
+                date,
+                json,
+            } => {
+                let review_date = date.unwrap_or_else(current_utc_iso_date);
+                let parsed_rating = FsrsRating::parse_str(&rating)?;
+                let params = FsrsParameters::with_retention(retention)?;
+                let mut store = VaultStore::open(&vault_dir)?;
+                let (updated, log) =
+                    store.rate_fsrs_flashcard(&card_id, parsed_rating, &review_date, &params)?;
+                if json {
+                    let payload = serde_json::json!({
+                        "card": updated,
+                        "review_log": log,
+                    });
+                    println!("{}", serde_json::to_string_pretty(&payload)?);
+                } else {
+                    println!(
+                        "Rated [{}] {} -> phase={}, S={:.4}d, D={:.4}, interval={}d, next_due={}",
+                        updated.card_id,
+                        parsed_rating.as_str(),
+                        updated.state.phase.as_str(),
+                        updated.state.stability,
+                        updated.state.difficulty,
+                        updated.state.scheduled_days,
+                        updated.state.due_date
+                    );
                 }
             }
             FlashcardsSubcommand::Review {
                 vault_dir,
                 card_id,
                 quality,
+                rating,
+                retention,
                 date,
                 json,
             } => {
                 let review_date = date.unwrap_or_else(current_utc_iso_date);
                 let mut store = VaultStore::open(&vault_dir)?;
-                let updated = store.review_flashcard(&card_id, quality, &review_date)?;
-                if json {
-                    println!("{}", serde_json::to_string_pretty(&updated)?);
+                if let Some(r_str) = rating {
+                    let parsed_rating = FsrsRating::parse_str(&r_str)?;
+                    let params = FsrsParameters::with_retention(retention)?;
+                    let (updated, log) = store.rate_fsrs_flashcard(
+                        &card_id,
+                        parsed_rating,
+                        &review_date,
+                        &params,
+                    )?;
+                    if json {
+                        let payload = serde_json::json!({
+                            "card": updated,
+                            "review_log": log,
+                        });
+                        println!("{}", serde_json::to_string_pretty(&payload)?);
+                    } else {
+                        println!(
+                            "Reviewed [{}] FSRS {} -> phase={}, S={:.4}d, D={:.4}, interval={}d, next_due={}",
+                            updated.card_id,
+                            parsed_rating.as_str(),
+                            updated.state.phase.as_str(),
+                            updated.state.stability,
+                            updated.state.difficulty,
+                            updated.state.scheduled_days,
+                            updated.state.due_date
+                        );
+                    }
+                } else if let Some(q) = quality {
+                    let updated = store.review_flashcard(&card_id, q, &review_date)?;
+                    if json {
+                        println!("{}", serde_json::to_string_pretty(&updated)?);
+                    } else {
+                        println!(
+                            "Reviewed [{}] quality={} -> reps={}, interval={}d, ef={:.4}, next_due={}",
+                            updated.card_id,
+                            q,
+                            updated.state.repetitions,
+                            updated.state.interval_days,
+                            updated.state.ease_factor,
+                            updated.state.due_date
+                        );
+                    }
                 } else {
-                    println!(
-                        "Reviewed [{}] quality={} -> reps={}, interval={}d, ef={:.4}, next_due={}",
-                        updated.card_id,
-                        quality,
-                        updated.state.repetitions,
-                        updated.state.interval_days,
-                        updated.state.ease_factor,
-                        updated.state.due_date
+                    return Err(
+                        "provide either --rating <again|hard|good|easy> (FSRS-4.5) or --quality <0..=5> (SM-2)"
+                            .into(),
                     );
                 }
             }
             FlashcardsSubcommand::List {
                 vault_dir,
                 deck,
+                date,
+                scheduler,
                 json,
             } => {
                 let store = VaultStore::open(&vault_dir)?;
-                let cards = store.list_flashcards(deck.as_deref())?;
-                if json {
-                    println!("{}", serde_json::to_string_pretty(&cards)?);
+                if scheduler.eq_ignore_ascii_case("sm2") {
+                    let cards = store.list_flashcards(deck.as_deref())?;
+                    if json {
+                        println!("{}", serde_json::to_string_pretty(&cards)?);
+                    } else {
+                        for card in &cards {
+                            println!(
+                                "[{}] ({}, {}) {} :: {} (due={})",
+                                card.card_id,
+                                card.deck,
+                                card.direction.as_str(),
+                                card.front,
+                                card.back,
+                                card.state.due_date
+                            );
+                        }
+                    }
                 } else {
-                    for card in &cards {
-                        println!(
-                            "[{}] ({}, {}) {} :: {} (due={})",
-                            card.card_id,
-                            card.deck,
-                            card.direction.as_str(),
-                            card.front,
-                            card.back,
-                            card.state.due_date
-                        );
+                    let as_of = date.unwrap_or_else(current_utc_iso_date);
+                    let cards = store.list_fsrs_flashcards(deck.as_deref(), Some(&as_of))?;
+                    if json {
+                        println!("{}", serde_json::to_string_pretty(&cards)?);
+                    } else {
+                        for card in &cards {
+                            println!(
+                                "[{}] ({}, {}:{}, {}) {} :: {} (due={}, S={:.2}d, D={:.2})",
+                                card.card_id,
+                                card.deck,
+                                card.note_path,
+                                card.line,
+                                card.direction.as_str(),
+                                card.front,
+                                card.back,
+                                card.state.due_date,
+                                card.state.stability,
+                                card.state.difficulty
+                            );
+                        }
                     }
                 }
             }
             FlashcardsSubcommand::Stats {
                 vault_dir,
                 date,
+                deck,
+                scheduler,
+                retention,
+                forecast_days,
                 json,
             } => {
                 let as_of = date.unwrap_or_else(current_utc_iso_date);
                 let store = VaultStore::open(&vault_dir)?;
-                let stats = store.flashcard_stats(&as_of)?;
-                if json {
-                    println!("{}", serde_json::to_string_pretty(&stats)?);
+                if scheduler.eq_ignore_ascii_case("sm2") {
+                    let stats = store.flashcard_stats(&as_of)?;
+                    if json {
+                        println!("{}", serde_json::to_string_pretty(&stats)?);
+                    } else {
+                        println!(
+                            "SM-2 Flashcards ({}): total={}, due={}, new={}, mature={}, avg_ef={:.4}",
+                            stats.as_of_date,
+                            stats.total_cards,
+                            stats.due_cards,
+                            stats.new_cards,
+                            stats.mature_cards,
+                            stats.average_ease_factor
+                        );
+                    }
                 } else {
-                    println!(
-                        "Flashcards ({}): total={}, due={}, new={}, mature={}, avg_ef={:.4}",
-                        stats.as_of_date,
-                        stats.total_cards,
-                        stats.due_cards,
-                        stats.new_cards,
-                        stats.mature_cards,
-                        stats.average_ease_factor
-                    );
+                    let stats = store.fsrs_flashcard_stats(
+                        &as_of,
+                        deck.as_deref(),
+                        retention,
+                        forecast_days,
+                    )?;
+                    if json {
+                        println!("{}", serde_json::to_string_pretty(&stats)?);
+                    } else {
+                        println!(
+                            "FSRS-4.5 Flashcards ({}, target R={:.0}%): total={}, due={} (overdue={}), new={}, learning={}, review={}, mature={}, avg_S={:.2}d, avg_D={:.2}, avg_R={:.1}%",
+                            stats.as_of_date,
+                            stats.desired_retention * 100.0,
+                            stats.total_cards,
+                            stats.due_cards,
+                            stats.overdue_cards,
+                            stats.new_cards,
+                            stats.learning_cards,
+                            stats.review_cards,
+                            stats.mature_cards,
+                            stats.average_stability,
+                            stats.average_difficulty,
+                            stats.average_retrievability * 100.0
+                        );
+                        println!("{}-day review-load forecast:", stats.forecast_30d.len());
+                        for day in stats.forecast_30d.iter().take(7) {
+                            println!(
+                                "  +{}d ({}): due={} (new={}, review={}, overdue={}, cum={})",
+                                day.day_offset,
+                                day.date,
+                                day.due_count,
+                                day.new_count,
+                                day.review_count,
+                                day.overdue_count,
+                                day.cumulative_due
+                            );
+                        }
+                    }
                 }
             }
         },
@@ -3294,6 +3533,51 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 return Err(
                     format!("vault audit found {} finding(s)", report.total_findings).into(),
                 );
+            }
+        }
+
+        Command::RenderDiagram {
+            input,
+            output,
+            kind,
+        } => {
+            let content = std::fs::read_to_string(&input)?;
+            let name = input.to_string_lossy();
+            let is_exc = match kind.as_deref() {
+                Some(k) if k.eq_ignore_ascii_case("excalidraw") => true,
+                Some(k) if k.eq_ignore_ascii_case("mermaid") => false,
+                Some(other) => {
+                    return Err(format!(
+                        "unsupported diagram --kind '{other}' (expected excalidraw or mermaid)"
+                    )
+                    .into())
+                }
+                None => {
+                    let lower = name.to_ascii_lowercase();
+                    lower.ends_with(".excalidraw.md")
+                        || lower.ends_with(".excalidraw")
+                        || content.contains("excalidraw-plugin:")
+                }
+            };
+            let svg = if is_exc {
+                render_excalidraw_markdown_to_svg(&name, &content)?
+            } else {
+                render_mermaid_to_svg(&content)?
+            };
+            if let Some(out_path) = output {
+                if let Some(parent) = out_path.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                }
+                std::fs::write(&out_path, svg.as_bytes())?;
+                println!(
+                    "Rendered SVG ({} bytes) -> {}",
+                    svg.len(),
+                    out_path.display()
+                );
+            } else {
+                println!("{svg}");
             }
         }
 

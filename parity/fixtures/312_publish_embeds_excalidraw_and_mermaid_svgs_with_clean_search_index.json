@@ -1,0 +1,49 @@
+{
+  "files": {
+    "index.md": "# Digital Garden\nSee [[Diagrams/Overview]] and [[Diagrams/Arch.excalidraw]].\n",
+    "Diagrams/Overview.md": "# Diagrams Overview\n\n![[Arch.excalidraw]]\n\n```mermaid\ngraph TD\n  Start([Write]) --> Build[Publish] --> Deploy((Live))\n```\n\n```mermaid\nsequenceDiagram\n  Browser->>CDN: GET /index.html\n  CDN-->>Browser: 200 OK (Inline SVG)\n```\n",
+    "Diagrams/Arch.excalidraw.md": "---\nexcalidraw-plugin: parsed\ntags: [excalidraw, architecture]\n---\n## Text Elements\nVault Engine ^t1\n\n## Drawing\n```json\n{\n  \"type\": \"excalidraw\",\n  \"version\": 2,\n  \"appState\": {\n    \"viewBackgroundColor\": \"#ffffff\"\n  },\n  \"elements\": [\n    {\n      \"id\": \"r1\",\n      \"type\": \"rectangle\",\n      \"x\": 20,\n      \"y\": 20,\n      \"width\": 160,\n      \"height\": 70,\n      \"strokeColor\": \"#1d4ed8\",\n      \"backgroundColor\": \"#dbeafe\",\n      \"fillStyle\": \"solid\",\n      \"strokeWidth\": 2,\n      \"roundness\": {\n        \"type\": 3,\n        \"value\": 8\n      }\n    },\n    {\n      \"id\": \"e1\",\n      \"type\": \"ellipse\",\n      \"x\": 240,\n      \"y\": 20,\n      \"width\": 110,\n      \"height\": 70,\n      \"strokeColor\": \"#047857\",\n      \"backgroundColor\": \"#d1fae5\",\n      \"strokeWidth\": 2\n    },\n    {\n      \"id\": \"d1\",\n      \"type\": \"diamond\",\n      \"x\": 400,\n      \"y\": 15,\n      \"width\": 100,\n      \"height\": 80,\n      \"strokeColor\": \"#b45309\",\n      \"backgroundColor\": \"#fef3c7\",\n      \"strokeWidth\": 2\n    },\n    {\n      \"id\": \"l1\",\n      \"type\": \"line\",\n      \"x\": 20,\n      \"y\": 130,\n      \"width\": 140,\n      \"height\": 0,\n      \"points\": [\n        [\n          0,\n          0\n        ],\n        [\n          140,\n          0\n        ]\n      ],\n      \"strokeColor\": \"#475569\",\n      \"strokeStyle\": \"dashed\",\n      \"strokeWidth\": 2\n    },\n    {\n      \"id\": \"a1\",\n      \"type\": \"arrow\",\n      \"x\": 180,\n      \"y\": 55,\n      \"width\": 60,\n      \"height\": 0,\n      \"points\": [\n        [\n          0,\n          0\n        ],\n        [\n          60,\n          0\n        ]\n      ],\n      \"strokeColor\": \"#1e293b\",\n      \"endArrowhead\": \"arrow\",\n      \"strokeWidth\": 2\n    },\n    {\n      \"id\": \"t1\",\n      \"type\": \"text\",\n      \"x\": 38,\n      \"y\": 46,\n      \"width\": 124,\n      \"height\": 24,\n      \"text\": \"Vault Engine\",\n      \"fontSize\": 18,\n      \"fontFamily\": 2,\n      \"textAlign\": \"center\",\n      \"strokeColor\": \"#0f172a\"\n    },\n    {\n      \"id\": \"f1\",\n      \"type\": \"freedraw\",\n      \"x\": 220,\n      \"y\": 120,\n      \"width\": 90,\n      \"height\": 30,\n      \"points\": [\n        [\n          0,\n          0,\n          0.5\n        ],\n        [\n          30,\n          18,\n          0.7\n        ],\n        [\n          60,\n          6,\n          0.6\n        ],\n        [\n          90,\n          22,\n          0.4\n        ]\n      ],\n      \"strokeColor\": \"#7c3aed\",\n      \"strokeWidth\": 2.5\n    },\n    {\n      \"id\": \"ghost_deleted\",\n      \"type\": \"rectangle\",\n      \"x\": 0,\n      \"y\": 0,\n      \"width\": 40,\n      \"height\": 40,\n      \"isDeleted\": true\n    }\n  ]\n}\n```\n"
+  },
+  "expected_notes": 3,
+  "diagram_checks": {
+    "publish_diagram_check": {
+      "site_title": "Visual Garden",
+      "base_url": "https://visual.example.org",
+      "expected_published_notes": 3,
+      "expected_min_rendered_diagrams": 4,
+      "page_checks": [
+        {
+          "rel_path": "Diagrams/Overview.html",
+          "contains": [
+            "class=\"obsidian-excalidraw-svg\"",
+            "class=\"obsidian-mermaid-svg obsidian-mermaid-flowchart\"",
+            "class=\"obsidian-mermaid-svg obsidian-mermaid-sequence\"",
+            "Vault Engine",
+            "200 OK (Inline SVG)"
+          ],
+          "not_contains": [
+            "<pre class=\"mermaid\">"
+          ]
+        },
+        {
+          "rel_path": "Diagrams/Arch.excalidraw.html",
+          "contains": [
+            "class=\"obsidian-excalidraw-svg\"",
+            "Vault Engine"
+          ],
+          "not_contains": [
+            "\"viewBackgroundColor\""
+          ]
+        }
+      ],
+      "search_index_checks": {
+        "contains": [
+          "Vault Engine"
+        ],
+        "not_contains": [
+          "viewBackgroundColor"
+        ]
+      }
+    }
+  }
+}

@@ -3,8 +3,12 @@ use crate::canvas::{is_canvas_path, parse_canvas, CanvasDocument};
 use crate::dataview::DataviewResult;
 use crate::error::VaultError;
 use crate::flashcards::{
-    parse_flashcards_from_markdown, FlashcardDeckStats, FlashcardDirection, FlashcardRecord,
-    FlashcardSyncStats, Sm2State,
+    parse_flashcards_from_markdown, FlashcardDeckStats, FlashcardDirection, FlashcardKind,
+    FlashcardRecord, FlashcardSyncStats, Sm2State,
+};
+use crate::fsrs::{
+    compute_fsrs_deck_stats, parse_fsrs_flashcards_from_markdown, FsrsCardRecord, FsrsDeckStats,
+    FsrsParameters, FsrsPhase, FsrsRating, FsrsReviewLogEntry, FsrsState,
 };
 use crate::parser::{normalize_vault_path, parse_note_owned, Note, Task};
 use crate::templates::parse_iso_date;
@@ -1659,6 +1663,501 @@ impl VaultStore {
             per_deck_due,
         })
     }
+
+    /// Synchronize `#flashcards`-scoped cards from all stored Markdown notes into the persistent
+    /// SQLite WAL `fsrs_flashcards` table. Preserves existing FSRS-4.5 scheduling state (`stability`,
+    /// `difficulty`, `reps`, `lapses`, `due_date`, `phase`) for unchanged `card_id` entries,
+    /// updates source `note_path`/`line`/`deck`, inserts newly discovered cards due on `today`, and
+    /// prunes removed cards.
+    pub fn sync_fsrs_flashcards(&mut self, today: &str) -> Result<FlashcardSyncStats, VaultError> {
+        let initial_state = FsrsState::new(today)?;
+        let mut parsed_cards = Vec::new();
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT path, tags, body FROM notes ORDER BY path ASC")
+                .map_err(|e| {
+                    VaultError::Store(format!("prepare FSRS flashcard scan failed: {e}"))
+                })?;
+            let rows = stmt
+                .query_map([], |row| {
+                    let path: String = row.get(0)?;
+                    let tags_str: String = row.get(1)?;
+                    let body: String = row.get(2)?;
+                    Ok((path, tags_str, body))
+                })
+                .map_err(|e| {
+                    VaultError::Store(format!("query notes for FSRS flashcards failed: {e}"))
+                })?;
+
+            for item in rows {
+                let (path, tags_str, body) =
+                    item.map_err(|e| VaultError::Store(format!("decode note row failed: {e}")))?;
+                let tags: Vec<String> = tags_str
+                    .split_whitespace()
+                    .map(ToString::to_string)
+                    .collect();
+                parsed_cards.extend(parse_fsrs_flashcards_from_markdown(&path, &body, &tags));
+            }
+        }
+
+        let mut by_id: BTreeMap<String, crate::flashcards::Flashcard> = BTreeMap::new();
+        for card in parsed_cards {
+            by_id.entry(card.card_id.clone()).or_insert(card);
+        }
+
+        let mut existing_ids: BTreeSet<String> = BTreeSet::new();
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT card_id FROM fsrs_flashcards")
+                .map_err(|e| {
+                    VaultError::Store(format!("load existing FSRS flashcards failed: {e}"))
+                })?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(|e| {
+                    VaultError::Store(format!("query existing FSRS flashcards failed: {e}"))
+                })?;
+            for r in rows {
+                existing_ids.insert(
+                    r.map_err(|e| VaultError::Store(format!("decode FSRS card_id failed: {e}")))?,
+                );
+            }
+        }
+
+        let mut added = 0usize;
+        let mut updated = 0usize;
+        let mut pruned = 0usize;
+        let mut decks: BTreeSet<String> = BTreeSet::new();
+
+        let tx = self
+            .conn
+            .transaction()
+            .map_err(|e| VaultError::Store(format!("begin FSRS sync tx failed: {e}")))?;
+        {
+            let mut insert_stmt = tx
+                .prepare_cached(
+                    "INSERT INTO fsrs_flashcards
+                     (card_id, note_path, line, deck, front, back, direction, kind,
+                      phase, stability, difficulty, elapsed_days, scheduled_days,
+                      reps, lapses, due_date, last_reviewed)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, 0, 0, 0, ?12, NULL)",
+                )
+                .map_err(|e| {
+                    VaultError::Store(format!("prepare insert FSRS flashcard failed: {e}"))
+                })?;
+            let mut update_stmt = tx
+                .prepare_cached(
+                    "UPDATE fsrs_flashcards
+                     SET note_path = ?2, line = ?3, deck = ?4, front = ?5, back = ?6,
+                         direction = ?7, kind = ?8
+                     WHERE card_id = ?1",
+                )
+                .map_err(|e| {
+                    VaultError::Store(format!("prepare update FSRS flashcard failed: {e}"))
+                })?;
+            let mut delete_stmt = tx
+                .prepare_cached("DELETE FROM fsrs_flashcards WHERE card_id = ?1")
+                .map_err(|e| {
+                    VaultError::Store(format!("prepare delete FSRS flashcard failed: {e}"))
+                })?;
+
+            for (card_id, card) in &by_id {
+                decks.insert(card.deck.clone());
+                if existing_ids.contains(card_id) {
+                    update_stmt
+                        .execute(params![
+                            card_id,
+                            &card.note_path,
+                            card.line as i64,
+                            &card.deck,
+                            &card.front,
+                            &card.back,
+                            card.direction.as_str(),
+                            card.kind.as_str(),
+                        ])
+                        .map_err(|e| {
+                            VaultError::Store(format!("update FSRS flashcard failed: {e}"))
+                        })?;
+                    updated += 1;
+                } else {
+                    insert_stmt
+                        .execute(params![
+                            card_id,
+                            &card.note_path,
+                            card.line as i64,
+                            &card.deck,
+                            &card.front,
+                            &card.back,
+                            card.direction.as_str(),
+                            card.kind.as_str(),
+                            initial_state.phase.as_str(),
+                            initial_state.stability,
+                            initial_state.difficulty,
+                            &initial_state.due_date,
+                        ])
+                        .map_err(|e| {
+                            VaultError::Store(format!("insert FSRS flashcard failed: {e}"))
+                        })?;
+                    added += 1;
+                }
+            }
+
+            for old_id in &existing_ids {
+                if !by_id.contains_key(old_id) {
+                    delete_stmt.execute(params![old_id]).map_err(|e| {
+                        VaultError::Store(format!("prune FSRS flashcard failed: {e}"))
+                    })?;
+                    pruned += 1;
+                }
+            }
+        }
+        tx.commit()
+            .map_err(|e| VaultError::Store(format!("commit FSRS sync tx failed: {e}")))?;
+
+        Ok(FlashcardSyncStats {
+            total_cards: by_id.len(),
+            added,
+            updated,
+            pruned,
+            decks: decks.into_iter().collect(),
+        })
+    }
+
+    /// Return all FSRS-4.5 flashcards due on or before `as_of_date` (`YYYY-MM-DD`), optionally
+    /// filtered by deck name, ordered deterministically by `(due_date ASC, note_path ASC, line ASC, card_id ASC)`.
+    pub fn due_fsrs_flashcards(
+        &self,
+        as_of_date: &str,
+        deck: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<FsrsCardRecord>, VaultError> {
+        let (y, m, d) = parse_iso_date(as_of_date)
+            .map_err(|e| VaultError::Flashcard(format!("invalid as_of_date: {e}")))?;
+        let canonical = format!("{y:04}-{m:02}-{d:02}");
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+
+        let mut records = Vec::new();
+        if let Some(deck_filter) = deck {
+            let mut stmt = self
+                .conn
+                .prepare_cached(
+                    "SELECT card_id, note_path, line, deck, front, back, direction, kind,
+                            phase, stability, difficulty, elapsed_days, scheduled_days,
+                            reps, lapses, due_date, last_reviewed
+                     FROM fsrs_flashcards
+                     WHERE due_date <= ?1 AND deck = ?2
+                     ORDER BY due_date ASC, note_path ASC, line ASC, card_id ASC
+                     LIMIT ?3",
+                )
+                .map_err(|e| {
+                    VaultError::Store(format!("prepare due_fsrs_flashcards failed: {e}"))
+                })?;
+            let rows = stmt
+                .query_map(
+                    params![&canonical, deck_filter, limit as i64],
+                    decode_fsrs_flashcard_row,
+                )
+                .map_err(|e| VaultError::Store(format!("query due_fsrs_flashcards failed: {e}")))?;
+            for r in rows {
+                let mut rec =
+                    r.map_err(|e| VaultError::Store(format!("decode FSRS flashcard failed: {e}")))?;
+                rec.retrievability = Some(rec.state.retrievability_on(&canonical)?);
+                records.push(rec);
+            }
+        } else {
+            let mut stmt = self
+                .conn
+                .prepare_cached(
+                    "SELECT card_id, note_path, line, deck, front, back, direction, kind,
+                            phase, stability, difficulty, elapsed_days, scheduled_days,
+                            reps, lapses, due_date, last_reviewed
+                     FROM fsrs_flashcards
+                     WHERE due_date <= ?1
+                     ORDER BY due_date ASC, note_path ASC, line ASC, card_id ASC
+                     LIMIT ?2",
+                )
+                .map_err(|e| {
+                    VaultError::Store(format!("prepare due_fsrs_flashcards failed: {e}"))
+                })?;
+            let rows = stmt
+                .query_map(params![&canonical, limit as i64], decode_fsrs_flashcard_row)
+                .map_err(|e| VaultError::Store(format!("query due_fsrs_flashcards failed: {e}")))?;
+            for r in rows {
+                let mut rec =
+                    r.map_err(|e| VaultError::Store(format!("decode FSRS flashcard failed: {e}")))?;
+                rec.retrievability = Some(rec.state.retrievability_on(&canonical)?);
+                records.push(rec);
+            }
+        }
+        Ok(records)
+    }
+
+    /// Record an FSRS-4.5 rating (`Again`, `Hard`, `Good`, or `Easy`) for `card_id` on
+    /// `review_date` (`YYYY-MM-DD`), persisting updated stability/difficulty/due_date and an
+    /// immutable `fsrs_review_log` audit entry atomically in SQLite WAL.
+    pub fn rate_fsrs_flashcard(
+        &mut self,
+        card_id: &str,
+        rating: FsrsRating,
+        review_date: &str,
+        params: &FsrsParameters,
+    ) -> Result<(FsrsCardRecord, FsrsReviewLogEntry), VaultError> {
+        let mut current: FsrsCardRecord = self
+            .conn
+            .query_row(
+                "SELECT card_id, note_path, line, deck, front, back, direction, kind,
+                        phase, stability, difficulty, elapsed_days, scheduled_days,
+                        reps, lapses, due_date, last_reviewed
+                 FROM fsrs_flashcards
+                 WHERE card_id = ?1",
+                params![card_id],
+                decode_fsrs_flashcard_row,
+            )
+            .optional()
+            .map_err(|e| VaultError::Store(format!("lookup FSRS flashcard failed: {e}")))?
+            .ok_or_else(|| {
+                VaultError::Flashcard(format!("FSRS flashcard not found: '{card_id}'"))
+            })?;
+
+        let (next_state, mut log) = current.state.apply_review(rating, review_date, params)?;
+        log.card_id = card_id.to_string();
+
+        let tx = self
+            .conn
+            .transaction()
+            .map_err(|e| VaultError::Store(format!("begin FSRS rate tx failed: {e}")))?;
+        tx.execute(
+            "UPDATE fsrs_flashcards
+             SET phase = ?2,
+                 stability = ?3,
+                 difficulty = ?4,
+                 elapsed_days = ?5,
+                 scheduled_days = ?6,
+                 reps = ?7,
+                 lapses = ?8,
+                 due_date = ?9,
+                 last_reviewed = ?10
+             WHERE card_id = ?1",
+            params![
+                card_id,
+                next_state.phase.as_str(),
+                next_state.stability,
+                next_state.difficulty,
+                i64::from(next_state.elapsed_days),
+                i64::from(next_state.scheduled_days),
+                i64::from(next_state.reps),
+                i64::from(next_state.lapses),
+                &next_state.due_date,
+                next_state.last_reviewed.as_deref(),
+            ],
+        )
+        .map_err(|e| VaultError::Store(format!("persist FSRS state failed: {e}")))?;
+        tx.execute(
+            "INSERT INTO fsrs_review_log
+             (card_id, rating, review_date, elapsed_days, prev_stability, new_stability,
+              prev_difficulty, new_difficulty, retrievability, scheduled_days)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                &log.card_id,
+                log.rating.as_str(),
+                &log.review_date,
+                i64::from(log.elapsed_days),
+                log.prev_stability,
+                log.new_stability,
+                log.prev_difficulty,
+                log.new_difficulty,
+                log.retrievability,
+                i64::from(log.scheduled_days),
+            ],
+        )
+        .map_err(|e| VaultError::Store(format!("append FSRS review log failed: {e}")))?;
+        tx.commit()
+            .map_err(|e| VaultError::Store(format!("commit FSRS rate tx failed: {e}")))?;
+
+        current.state = next_state;
+        current.retrievability = Some(1.0);
+        Ok((current, log))
+    }
+
+    /// List all persisted FSRS-4.5 flashcards, optionally filtered by deck name and enriched with
+    /// retrievability as of `as_of_date`.
+    pub fn list_fsrs_flashcards(
+        &self,
+        deck: Option<&str>,
+        as_of_date: Option<&str>,
+    ) -> Result<Vec<FsrsCardRecord>, VaultError> {
+        let canonical_date = match as_of_date {
+            Some(raw) => {
+                let (y, m, d) = parse_iso_date(raw)
+                    .map_err(|e| VaultError::Flashcard(format!("invalid as_of_date: {e}")))?;
+                Some(format!("{y:04}-{m:02}-{d:02}"))
+            }
+            None => None,
+        };
+
+        let mut records = Vec::new();
+        if let Some(deck_filter) = deck {
+            let mut stmt = self
+                .conn
+                .prepare_cached(
+                    "SELECT card_id, note_path, line, deck, front, back, direction, kind,
+                            phase, stability, difficulty, elapsed_days, scheduled_days,
+                            reps, lapses, due_date, last_reviewed
+                     FROM fsrs_flashcards
+                     WHERE deck = ?1
+                     ORDER BY note_path ASC, line ASC, card_id ASC",
+                )
+                .map_err(|e| {
+                    VaultError::Store(format!("prepare list_fsrs_flashcards failed: {e}"))
+                })?;
+            let rows = stmt
+                .query_map(params![deck_filter], decode_fsrs_flashcard_row)
+                .map_err(|e| {
+                    VaultError::Store(format!("query list_fsrs_flashcards failed: {e}"))
+                })?;
+            for r in rows {
+                let mut rec =
+                    r.map_err(|e| VaultError::Store(format!("decode FSRS flashcard failed: {e}")))?;
+                if let Some(dt) = canonical_date.as_deref() {
+                    rec.retrievability = Some(rec.state.retrievability_on(dt)?);
+                }
+                records.push(rec);
+            }
+        } else {
+            let mut stmt = self
+                .conn
+                .prepare_cached(
+                    "SELECT card_id, note_path, line, deck, front, back, direction, kind,
+                            phase, stability, difficulty, elapsed_days, scheduled_days,
+                            reps, lapses, due_date, last_reviewed
+                     FROM fsrs_flashcards
+                     ORDER BY note_path ASC, line ASC, card_id ASC",
+                )
+                .map_err(|e| {
+                    VaultError::Store(format!("prepare list_fsrs_flashcards failed: {e}"))
+                })?;
+            let rows = stmt.query_map([], decode_fsrs_flashcard_row).map_err(|e| {
+                VaultError::Store(format!("query list_fsrs_flashcards failed: {e}"))
+            })?;
+            for r in rows {
+                let mut rec =
+                    r.map_err(|e| VaultError::Store(format!("decode FSRS flashcard failed: {e}")))?;
+                if let Some(dt) = canonical_date.as_deref() {
+                    rec.retrievability = Some(rec.state.retrievability_on(dt)?);
+                }
+                records.push(rec);
+            }
+        }
+        Ok(records)
+    }
+
+    /// Retrieve the chronological FSRS-4.5 review history for a card.
+    pub fn fsrs_review_history(
+        &self,
+        card_id: &str,
+    ) -> Result<Vec<FsrsReviewLogEntry>, VaultError> {
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                "SELECT card_id, rating, review_date, elapsed_days, prev_stability, new_stability,
+                        prev_difficulty, new_difficulty, retrievability, scheduled_days
+                 FROM fsrs_review_log
+                 WHERE card_id = ?1
+                 ORDER BY id ASC",
+            )
+            .map_err(|e| VaultError::Store(format!("prepare fsrs_review_history failed: {e}")))?;
+        let rows = stmt
+            .query_map(params![card_id], |row| {
+                let cid: String = row.get(0)?;
+                let rating_str: String = row.get(1)?;
+                let review_date: String = row.get(2)?;
+                let elapsed_days: i64 = row.get(3)?;
+                let prev_stability: f64 = row.get(4)?;
+                let new_stability: f64 = row.get(5)?;
+                let prev_difficulty: f64 = row.get(6)?;
+                let new_difficulty: f64 = row.get(7)?;
+                let retrievability: f64 = row.get(8)?;
+                let scheduled_days: i64 = row.get(9)?;
+                Ok(FsrsReviewLogEntry {
+                    card_id: cid,
+                    rating: FsrsRating::parse_str(&rating_str).unwrap_or(FsrsRating::Good),
+                    review_date,
+                    elapsed_days: elapsed_days.max(0) as u32,
+                    prev_stability,
+                    new_stability,
+                    prev_difficulty,
+                    new_difficulty,
+                    retrievability,
+                    scheduled_days: scheduled_days.max(0) as u32,
+                })
+            })
+            .map_err(|e| VaultError::Store(format!("query fsrs_review_history failed: {e}")))?;
+        let mut entries = Vec::new();
+        for r in rows {
+            entries.push(
+                r.map_err(|e| VaultError::Store(format!("decode FSRS review log failed: {e}")))?,
+            );
+        }
+        Ok(entries)
+    }
+
+    /// Compute aggregate FSRS-4.5 deck statistics & 30-day review-load forecast as of `as_of_date`.
+    pub fn fsrs_flashcard_stats(
+        &self,
+        as_of_date: &str,
+        deck: Option<&str>,
+        desired_retention: f64,
+        horizon_days: u32,
+    ) -> Result<FsrsDeckStats, VaultError> {
+        let cards = self.list_fsrs_flashcards(deck, None)?;
+        compute_fsrs_deck_stats(&cards, as_of_date, desired_retention, horizon_days)
+    }
+}
+
+fn decode_fsrs_flashcard_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<FsrsCardRecord> {
+    let card_id: String = row.get(0)?;
+    let note_path: String = row.get(1)?;
+    let line: i64 = row.get(2)?;
+    let deck: String = row.get(3)?;
+    let front: String = row.get(4)?;
+    let back: String = row.get(5)?;
+    let dir_str: String = row.get(6)?;
+    let kind_str: String = row.get(7)?;
+    let phase_str: String = row.get(8)?;
+    let stability: f64 = row.get(9)?;
+    let difficulty: f64 = row.get(10)?;
+    let elapsed_days: i64 = row.get(11)?;
+    let scheduled_days: i64 = row.get(12)?;
+    let reps: i64 = row.get(13)?;
+    let lapses: i64 = row.get(14)?;
+    let due_date: String = row.get(15)?;
+    let last_reviewed: Option<String> = row.get(16)?;
+    Ok(FsrsCardRecord {
+        card_id,
+        note_path,
+        line: line.max(1) as usize,
+        deck,
+        front,
+        back,
+        direction: FlashcardDirection::parse_str(&dir_str),
+        kind: FlashcardKind::parse_str(&kind_str),
+        state: FsrsState {
+            phase: FsrsPhase::parse_str(&phase_str),
+            stability,
+            difficulty,
+            elapsed_days: elapsed_days.max(0) as u32,
+            scheduled_days: scheduled_days.max(0) as u32,
+            reps: reps.max(0) as u32,
+            lapses: lapses.max(0) as u32,
+            due_date,
+            last_reviewed,
+        },
+        retrievability: None,
+    })
 }
 
 fn decode_flashcard_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<FlashcardRecord> {
@@ -1817,7 +2316,44 @@ fn init_schema(conn: &Connection) -> Result<(), VaultError> {
         CREATE INDEX IF NOT EXISTS idx_flashcard_reviews_due ON flashcard_reviews(due_date);
         CREATE INDEX IF NOT EXISTS idx_flashcard_reviews_deck ON flashcard_reviews(deck);
 
-        INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '4');",
+        CREATE TABLE IF NOT EXISTS fsrs_flashcards (
+            card_id TEXT PRIMARY KEY,
+            note_path TEXT NOT NULL,
+            line INTEGER NOT NULL,
+            deck TEXT NOT NULL,
+            front TEXT NOT NULL,
+            back TEXT NOT NULL,
+            direction TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            phase TEXT NOT NULL,
+            stability REAL NOT NULL,
+            difficulty REAL NOT NULL,
+            elapsed_days INTEGER NOT NULL,
+            scheduled_days INTEGER NOT NULL,
+            reps INTEGER NOT NULL,
+            lapses INTEGER NOT NULL DEFAULT 0,
+            due_date TEXT NOT NULL,
+            last_reviewed TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_fsrs_flashcards_due ON fsrs_flashcards(due_date);
+        CREATE INDEX IF NOT EXISTS idx_fsrs_flashcards_deck ON fsrs_flashcards(deck);
+
+        CREATE TABLE IF NOT EXISTS fsrs_review_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            card_id TEXT NOT NULL,
+            rating TEXT NOT NULL,
+            review_date TEXT NOT NULL,
+            elapsed_days INTEGER NOT NULL,
+            prev_stability REAL NOT NULL,
+            new_stability REAL NOT NULL,
+            prev_difficulty REAL NOT NULL,
+            new_difficulty REAL NOT NULL,
+            retrievability REAL NOT NULL,
+            scheduled_days INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_fsrs_review_log_card ON fsrs_review_log(card_id, id);
+
+        INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '5');",
     )
     .map_err(|e| VaultError::Store(format!("failed to initialize SQLite FTS5 schema: {e}")))?;
 

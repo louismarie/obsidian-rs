@@ -45,6 +45,26 @@ pub enum FlashcardKind {
     MultilineBidirectional,
 }
 
+impl FlashcardKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            FlashcardKind::InlineBasic => "inline-basic",
+            FlashcardKind::InlineBidirectional => "inline-bidirectional",
+            FlashcardKind::MultilineBasic => "multiline-basic",
+            FlashcardKind::MultilineBidirectional => "multiline-bidirectional",
+        }
+    }
+
+    pub fn parse_str(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "inline-bidirectional" => FlashcardKind::InlineBidirectional,
+            "multiline-basic" => FlashcardKind::MultilineBasic,
+            "multiline-bidirectional" => FlashcardKind::MultilineBidirectional,
+            _ => FlashcardKind::InlineBasic,
+        }
+    }
+}
+
 /// A flashcard extracted from a Markdown note.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Flashcard {

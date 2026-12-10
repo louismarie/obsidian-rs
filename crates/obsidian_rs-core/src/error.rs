@@ -111,4 +111,7 @@ pub enum VaultError {
 
     #[error("vault integrity audit error: {0}")]
     Audit(String),
+
+    #[error("diagram render error: {0}")]
+    Diagram(String),
 }

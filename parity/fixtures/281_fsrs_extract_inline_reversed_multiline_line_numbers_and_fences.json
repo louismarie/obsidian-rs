@@ -1,0 +1,74 @@
+{
+  "files": {
+    "Study/Rust.md": "---\ntags: [flashcards/rust]\nstatus: active\n---\nstatus:: active\n[priority:: high]\nOwnership :: Single owner per value\nBorrowing ::: Shared or exclusive references\n```rust\n// Ignored :: inside backtick code fence\n```\n~~~\nTildeIgnored :: inside tilde code fence\n~~~\n%% Commented :: inside obsidian comment %%\nWhat does `Send` guarantee?\n?\nSafe ownership transfer across threads\n\nRAII\n??\nResource Acquisition Is Initialization\n",
+    "Notes/Haskell.md": "# Haskell Types\ncompose :: (b -> c) -> (a -> b) -> a -> c\n"
+  },
+  "expected_notes": 2,
+  "fsrs_checks": {
+    "expected_extracted_count": 6,
+    "expected_cards": [
+      {
+        "note_path": "Study/Rust.md",
+        "line": 7,
+        "deck": "rust",
+        "front": "Ownership",
+        "back": "Single owner per value",
+        "direction": "forward",
+        "kind": "inline-basic"
+      },
+      {
+        "note_path": "Study/Rust.md",
+        "line": 8,
+        "deck": "rust",
+        "front": "Borrowing",
+        "back": "Shared or exclusive references",
+        "direction": "forward",
+        "kind": "inline-bidirectional"
+      },
+      {
+        "note_path": "Study/Rust.md",
+        "line": 8,
+        "deck": "rust",
+        "front": "Shared or exclusive references",
+        "back": "Borrowing",
+        "direction": "reverse",
+        "kind": "inline-bidirectional"
+      },
+      {
+        "note_path": "Study/Rust.md",
+        "line": 16,
+        "deck": "rust",
+        "front": "What does `Send` guarantee?",
+        "back": "Safe ownership transfer across threads",
+        "direction": "forward",
+        "kind": "multiline-basic"
+      },
+      {
+        "note_path": "Study/Rust.md",
+        "line": 20,
+        "deck": "rust",
+        "front": "RAII",
+        "back": "Resource Acquisition Is Initialization",
+        "direction": "forward",
+        "kind": "multiline-bidirectional"
+      },
+      {
+        "note_path": "Study/Rust.md",
+        "line": 20,
+        "deck": "rust",
+        "front": "Resource Acquisition Is Initialization",
+        "back": "RAII",
+        "direction": "reverse",
+        "kind": "multiline-bidirectional"
+      }
+    ],
+    "forbidden_fronts": [
+      "status",
+      "priority",
+      "Ignored",
+      "TildeIgnored",
+      "Commented",
+      "compose"
+    ]
+  }
+}

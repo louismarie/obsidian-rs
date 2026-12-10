@@ -1,0 +1,48 @@
+{
+  "files": {
+    "A.md": "# Lapse\n"
+  },
+  "expected_notes": 1,
+  "fsrs_checks": {
+    "progression_check": {
+      "initial_date": "2026-12-01",
+      "retention": 0.9,
+      "steps": [
+        {
+          "rating": "good",
+          "date": "2026-12-01",
+          "expected_phase": "review",
+          "expected_reps": 1,
+          "expected_lapses": 0,
+          "expected_due_date": "2026-12-05"
+        },
+        {
+          "rating": "good",
+          "date": "2026-12-05",
+          "expected_phase": "review",
+          "expected_reps": 2,
+          "expected_lapses": 0,
+          "expect_stability_growth": true
+        },
+        {
+          "rating": "again",
+          "date": "2026-12-20",
+          "expected_phase": "relearning",
+          "expected_reps": 3,
+          "expected_lapses": 1,
+          "expected_scheduled_days": 1,
+          "expected_due_date": "2026-12-21",
+          "expect_stability_drop": true
+        },
+        {
+          "rating": "good",
+          "date": "2026-12-21",
+          "expected_phase": "review",
+          "expected_reps": 4,
+          "expected_lapses": 1,
+          "expect_stability_growth": true
+        }
+      ]
+    }
+  }
+}

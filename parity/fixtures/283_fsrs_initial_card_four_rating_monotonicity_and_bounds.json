@@ -1,0 +1,20 @@
+{
+  "files": {
+    "A.md": "# Init\n"
+  },
+  "expected_notes": 1,
+  "fsrs_checks": {
+    "preview_checks": {
+      "initial_date": "2026-12-10",
+      "preview_date": "2026-12-10",
+      "retention": 0.9,
+      "check_monotonicity": true,
+      "expected_intervals": {
+        "again": 1,
+        "hard": 1,
+        "good": 4,
+        "easy": 14
+      }
+    }
+  }
+}

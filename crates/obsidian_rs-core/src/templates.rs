@@ -1204,6 +1204,17 @@ pub fn add_days_iso_date(iso: &str, delta_days: i64) -> Result<String, VaultErro
     Ok(format!("{ny:04}-{nm:02}-{nd:02}"))
 }
 
+/// Exact signed number of calendar days from `from_iso` to `to_iso` (`to_iso - from_iso`).
+pub fn days_between_iso_dates(from_iso: &str, to_iso: &str) -> Result<i64, VaultError> {
+    let (fy, fm, fd) = parse_iso_date(from_iso)?;
+    let (ty, tm, td) = parse_iso_date(to_iso)?;
+    let from_days = ymd_to_unix_days(fy, fm, fd);
+    let to_days = ymd_to_unix_days(ty, tm, td);
+    to_days
+        .checked_sub(from_days)
+        .ok_or_else(|| VaultError::Template("date difference overflow".into()))
+}
+
 fn ymd_to_unix_days(y: i32, m: u32, d: u32) -> i64 {
     // Howard Hinnant's days-from-civil algorithm
     let y = i64::from(y) - if m <= 2 { 1 } else { 0 };

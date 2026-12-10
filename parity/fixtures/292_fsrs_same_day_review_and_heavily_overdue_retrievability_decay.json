@@ -1,0 +1,24 @@
+{
+  "files": {
+    "A.md": "# Edge\n"
+  },
+  "expected_notes": 1,
+  "fsrs_checks": {
+    "preview_checks": {
+      "initial_date": "2026-01-01",
+      "pre_reviews": [
+        {
+          "rating": "good",
+          "date": "2026-01-01"
+        },
+        {
+          "rating": "good",
+          "date": "2026-01-01"
+        }
+      ],
+      "preview_date": "2026-04-01",
+      "retention": 0.9,
+      "check_monotonicity": true
+    }
+  }
+}

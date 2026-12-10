@@ -1,0 +1,26 @@
+{
+  "files": {
+    "Empty.excalidraw.md": "---\nexcalidraw-plugin: parsed\n---\n## Drawing\n```json\n{\"type\":\"excalidraw\",\"version\":2,\"elements\":[]}\n```\n",
+    "Neg.excalidraw.md": "---\nexcalidraw-plugin: parsed\n---\n## Drawing\n```json\n{\"type\":\"excalidraw\",\"version\":2,\"elements\":[{\"id\":\"n1\",\"type\":\"rectangle\",\"x\":100,\"y\":100,\"width\":-80,\"height\":-40}]}\n```\n"
+  },
+  "expected_notes": 2,
+  "diagram_checks": {
+    "excalidraw_checks": [
+      {
+        "path": "Empty.excalidraw.md",
+        "expected_element_count": 0,
+        "expected_svg_contains": [
+          "Empty Excalidraw drawing",
+          "viewBox=\"0 0 320 120\""
+        ]
+      },
+      {
+        "path": "Neg.excalidraw.md",
+        "expected_element_count": 1,
+        "expected_svg_contains": [
+          "x=\"20\" y=\"60\" width=\"80\" height=\"40\""
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "files": {
+    "A.md": "# Det\n"
+  },
+  "expected_notes": 1,
+  "diagram_checks": {
+    "multi_diagram_determinism": [
+      "graph TD\n  A[Alpha] --> B[Beta]\n",
+      "graph LR\n  X[One] --> Y[Two] --> Z[Three]\n",
+      "sequenceDiagram\n  Alice->>Bob: Ping\n  Bob-->>Alice: Pong\n"
+    ]
+  }
+}

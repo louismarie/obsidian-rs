@@ -1,0 +1,61 @@
+{
+  "files": {
+    "Decks/Forecast.md": "---\ntags: [flashcards/forecast]\n---\nCardNew :: Stays new\nCardGood :: Scheduled +4d\nCardEasy :: Scheduled +14d\nCardAgain :: Scheduled +1d\n"
+  },
+  "expected_notes": 1,
+  "fsrs_checks": {
+    "sqlite_workflow": {
+      "initial_date": "2026-12-10",
+      "expected_sync_added": 4,
+      "ratings": [
+        {
+          "front": "CardGood",
+          "rating": "good",
+          "date": "2026-12-10",
+          "expected_due_date": "2026-12-14"
+        },
+        {
+          "front": "CardEasy",
+          "rating": "easy",
+          "date": "2026-12-10",
+          "expected_due_date": "2026-12-24"
+        },
+        {
+          "front": "CardAgain",
+          "rating": "again",
+          "date": "2026-12-10",
+          "expected_due_date": "2026-12-11"
+        }
+      ],
+      "stats_check": {
+        "as_of_date": "2026-12-10",
+        "horizon_days": 30,
+        "expected_total": 4,
+        "expected_due": 1,
+        "expected_overdue": 0,
+        "expected_new": 1,
+        "expected_review": 2,
+        "expected_forecast_len": 30,
+        "expected_day_dues": [
+          {
+            "day_offset": 0,
+            "due_count": 1
+          },
+          {
+            "day_offset": 1,
+            "due_count": 1
+          },
+          {
+            "day_offset": 4,
+            "due_count": 1
+          },
+          {
+            "day_offset": 14,
+            "due_count": 1
+          }
+        ],
+        "expected_final_cumulative": 4
+      }
+    }
+  }
+}

@@ -7,41 +7,46 @@ use obsidian_rs_core::{
     apply_sync_pack_in_memory, apply_text_change, audit_directory, audit_vault, auto_layout_canvas,
     auto_layout_canvas_in_vault, build_merkle_manifest, build_merkle_manifest_from_memory,
     byte_offset_to_utf16_col, canvas_group_contains_node, clip_html_file, clip_html_to_ofm,
-    compute_vault_stats, compute_vault_stats_from_directory, crdt_merge_notes, create_backup,
-    create_backup_from_memory, create_encrypted_snapshot, create_encrypted_snapshot_bytes,
-    create_note_from_template, create_or_open_daily_note, create_sync_pack,
-    create_sync_pack_against_manifest_in_memory, create_sync_pack_from_memory,
+    compress_excalidraw_lz_base64, compute_vault_stats, compute_vault_stats_from_directory,
+    crdt_merge_notes, create_backup, create_backup_from_memory, create_encrypted_snapshot,
+    create_encrypted_snapshot_bytes, create_note_from_template, create_or_open_daily_note,
+    create_sync_pack, create_sync_pack_against_manifest_in_memory, create_sync_pack_from_memory,
     create_unvalidated_zip_for_test, create_zip_bytes, decode_and_verify_sync_pack,
     decode_lsp_frames, decrypt_snapshot_bytes, detect_dangling_canvas_refs, diagnose_footnotes,
     diff_backup_snapshots, dispatch_obsidian_uri, dispatch_obsidian_uri_multi_vault, doctor_vault,
     encode_lsp_frame, encrypt_raw_archive_payload, expand_template_with_metadata,
     export_book_in_memory, export_book_to_file, export_hugo_in_memory, export_json_graph,
-    extract_vault_flashcards, find_related_notes, find_similar_notes, fix_links_in_vault,
-    generate_synthetic_vault, generate_synthetic_vault_in_memory, git_merge_driver_config_snippet,
-    hybrid_search, hybrid_search_with_store, hybrid_semantic_search,
-    hybrid_semantic_search_with_store, import_logseq_in_memory, import_notion_zip_bytes,
-    import_roam_json_in_memory, index_directory, index_vault, inspect_canvas_graph_sync,
-    lint_directory, lint_index, lint_vault, list_backup_snapshots, merge_markdown_three_way,
-    pack_unvalidated_archive_for_test, parse_base, parse_canvas, parse_lint_schema, parse_note,
+    extract_excalidraw_plain_text, extract_fsrs_flashcards, extract_vault_flashcards,
+    find_related_notes, find_similar_notes, fix_links_in_vault, fsrs_next_interval,
+    fsrs_retrievability, generate_synthetic_vault, generate_synthetic_vault_in_memory,
+    git_merge_driver_config_snippet, hybrid_search, hybrid_search_with_store,
+    hybrid_semantic_search, hybrid_semantic_search_with_store, import_logseq_in_memory,
+    import_notion_zip_bytes, import_roam_json_in_memory, index_directory, index_vault,
+    inspect_canvas_graph_sync, lint_directory, lint_index, lint_vault, list_backup_snapshots,
+    merge_markdown_three_way, pack_unvalidated_archive_for_test, parse_base, parse_canvas,
+    parse_excalidraw_from_markdown, parse_lint_schema, parse_mermaid, parse_note,
     parse_obsidian_uri, plan_fix_links_in_memory, publish_vault, publish_vault_in_memory,
     quick_switch, refactor_prop_in_vault, refactor_tag_in_vault, rename_note_in_vault,
-    render_base_view_to_html, render_canvas_to_svg, render_note_to_html, render_synthetic_note,
-    restore_backup, restore_backup_to_memory, restore_encrypted_snapshot,
+    render_base_view_to_html, render_canvas_to_svg, render_excalidraw_to_svg,
+    render_mermaid_diagram_to_svg, render_mermaid_to_svg, render_note_to_html,
+    render_synthetic_note, restore_backup, restore_backup_to_memory, restore_encrypted_snapshot,
     run_git_merge_driver_files, run_git_merge_driver_in_memory, sanitize_html, start_server,
     start_vault_api, start_vault_api_in_memory, start_vault_watch, strip_obsidian_comments,
     suggest_links_in_vault, uri_to_vault_path, validate_safe_vault_rel_path, verify_backup,
     verify_encrypted_snapshot, AuditConfig, BackupOptions, BackupRestoreOptions, BookExportConfig,
     CanvasLayoutAlgorithm, CanvasLayoutConfig, CanvasLayoutDirection, CanvasNodeKind, ClipOptions,
     CrdtNoteDoc, DailyNoteConfig, DataviewResult, FederatedSearchConfig, FederatedSearchMode,
-    FederatedVaults, FoldState, GitMergeDriverOptions, GitMergeStrategy, GraphAnalyticsConfig,
-    HugoExportConfig, HybridSearchConfig, LinkSuggestionKind, LogseqImportOptions, LspConfig,
-    LspPosition, LspServer, LspTextEdit, MergeOptions, NewNoteConfig, NotionImportOptions,
-    PublishConfig, RelatedNotesConfig, RenderOptions, RoamImportOptions, SemanticIndex,
-    SemanticSearchConfig, ServerConfig, SimilarNotesConfig, SnapshotCreateOptions,
-    SnapshotRestoreOptions, SuggestLinksConfig, SyncApplyOptions, SyncPackOptions, TableAlign,
-    TableSortType, TemplateContext, UriDispatchOptions, UriDispatchResult, VaultApiConfig,
-    VaultIndex, VaultLintSchema, VaultMerkleManifest, VaultStore, WatchConfig, YamlValue,
-    RULE_SECRET_EXPOSURE, SARIF_SCHEMA_URI, SARIF_VERSION,
+    FederatedVaults, FlashcardDirection, FoldState, FsrsParameters, FsrsRating, FsrsState,
+    GitMergeDriverOptions, GitMergeStrategy, GraphAnalyticsConfig, HugoExportConfig,
+    HybridSearchConfig, LinkSuggestionKind, LogseqImportOptions, LspConfig, LspPosition, LspServer,
+    LspTextEdit, MergeOptions, MermaidDiagram, NewNoteConfig, NotionImportOptions, PublishConfig,
+    RelatedNotesConfig, RenderOptions, RoamImportOptions, SemanticIndex, SemanticSearchConfig,
+    ServerConfig, SimilarNotesConfig, SnapshotCreateOptions, SnapshotRestoreOptions,
+    SuggestLinksConfig, SyncApplyOptions, SyncPackOptions, TableAlign, TableSortType,
+    TemplateContext, UriDispatchOptions, UriDispatchResult, VaultApiConfig, VaultIndex,
+    VaultLintSchema, VaultMerkleManifest, VaultStore, WatchConfig, YamlValue,
+    FSRS_DEFAULT_MAX_INTERVAL, FSRS_DEFAULT_RETENTION, FSRS_MAX_DIFFICULTY, FSRS_MIN_DIFFICULTY,
+    FSRS_MIN_STABILITY, RULE_SECRET_EXPOSURE, SARIF_SCHEMA_URI, SARIF_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -477,6 +482,9 @@ fn eval_fixture(
     check_sync_pack_cases(&files, fixture, &mut checks_run, &mut failures)?;
     check_audit_cases(&files, fixture, &mut checks_run, &mut failures)?;
     check_pass12_e2e_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_fsrs_cases(&idx, &files, fixture, &mut checks_run, &mut failures)?;
+    check_diagram_cases(&idx, &files, fixture, &mut checks_run, &mut failures)?;
+    check_pass13_e2e_cases(&files, fixture, &mut checks_run, &mut failures)?;
 
     // Optional latency gate (debug builds get 5x headroom vs release threshold)
     if let Some(max_ms) = fixture
@@ -10818,6 +10826,1545 @@ fn check_pass12_e2e_cases(
     }
 
     let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+// ============================================================================
+// Pass 13 Checks: FSRS-4.5 Flashcards, Excalidraw & Mermaid SVG Renderers, E2E
+// ============================================================================
+
+fn check_fsrs_cases(
+    idx: &VaultIndex,
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(fc) = fixture.get("fsrs_checks") else {
+        return Ok(());
+    };
+
+    // 1. Extraction assertions (count, exact note_path, line, deck, front, back, direction, kind, forbidden_fronts)
+    let extracted = extract_fsrs_flashcards(idx);
+    if let Some(exp_cnt) = fc
+        .get("expected_extracted_count")
+        .and_then(serde_json::Value::as_u64)
+    {
+        *checks_run += 1;
+        if extracted.len() != exp_cnt as usize {
+            failures.push(format!(
+                "fsrs extracted count: got {}, expected {exp_cnt}",
+                extracted.len()
+            ));
+        }
+    }
+
+    if let Some(exp_cards) = fc
+        .get("expected_cards")
+        .and_then(serde_json::Value::as_array)
+    {
+        for item in exp_cards {
+            *checks_run += 1;
+            let front = item.get("front").and_then(|v| v.as_str()).unwrap_or("");
+            let dir = item
+                .get("direction")
+                .and_then(|v| v.as_str())
+                .map(FlashcardDirection::parse_str);
+            let matched = extracted
+                .iter()
+                .find(|c| c.front == front && dir.is_none_or(|d| c.direction == d));
+            match matched {
+                None => failures.push(format!("fsrs missing extracted card front='{front}'")),
+                Some(card) => {
+                    if let Some(p) = item.get("note_path").and_then(|v| v.as_str()) {
+                        if card.note_path != p {
+                            failures.push(format!(
+                                "fsrs card '{front}' note_path: got '{}', expected '{p}'",
+                                card.note_path
+                            ));
+                        }
+                    }
+                    if let Some(ln) = item.get("line").and_then(|v| v.as_u64()) {
+                        if card.line != ln as usize {
+                            failures.push(format!(
+                                "fsrs card '{front}' line: got {}, expected {ln}",
+                                card.line
+                            ));
+                        }
+                    }
+                    if let Some(dk) = item.get("deck").and_then(|v| v.as_str()) {
+                        if card.deck != dk {
+                            failures.push(format!(
+                                "fsrs card '{front}' deck: got '{}', expected '{dk}'",
+                                card.deck
+                            ));
+                        }
+                    }
+                    if let Some(bk) = item.get("back").and_then(|v| v.as_str()) {
+                        if card.back != bk {
+                            failures.push(format!(
+                                "fsrs card '{front}' back: got '{}', expected '{bk}'",
+                                card.back
+                            ));
+                        }
+                    }
+                    if let Some(kd) = item.get("kind").and_then(|v| v.as_str()) {
+                        if card.kind.as_str() != kd {
+                            failures.push(format!(
+                                "fsrs card '{front}' kind: got '{}', expected '{kd}'",
+                                card.kind.as_str()
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(forb) = fc
+        .get("forbidden_fronts")
+        .and_then(serde_json::Value::as_array)
+    {
+        for fval in forb {
+            if let Some(f) = fval.as_str() {
+                *checks_run += 1;
+                if extracted.iter().any(|c| c.front.contains(f)) {
+                    failures.push(format!("fsrs unexpectedly extracted forbidden front '{f}'"));
+                }
+            }
+        }
+    }
+
+    // 2. Forgetting curve exact math checks
+    if let Some(curve_checks) = fc
+        .get("forgetting_curve_checks")
+        .and_then(serde_json::Value::as_array)
+    {
+        for cc in curve_checks {
+            *checks_run += 1;
+            let t = cc
+                .get("elapsed_days")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
+            let s = cc.get("stability").and_then(|v| v.as_f64()).unwrap_or(1.0);
+            let exp_r = cc.get("expected_r").and_then(|v| v.as_f64()).unwrap_or(0.9);
+            let tol = cc.get("tolerance").and_then(|v| v.as_f64()).unwrap_or(1e-6);
+            let got = fsrs_retrievability(t, s);
+            if !(got > 0.0 && got <= 1.0) || (got - exp_r).abs() > tol {
+                failures.push(format!(
+                    "fsrs R(t={t}, S={s}): got {got:.8}, expected {exp_r:.8} +/- {tol}"
+                ));
+            }
+        }
+    }
+
+    // 3. Interval scaling checks
+    if let Some(ivl_checks) = fc
+        .get("interval_checks")
+        .and_then(serde_json::Value::as_array)
+    {
+        for ic in ivl_checks {
+            *checks_run += 1;
+            let s = ic.get("stability").and_then(|v| v.as_f64()).unwrap_or(1.0);
+            let r = ic
+                .get("retention")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(FSRS_DEFAULT_RETENTION);
+            let exp = ic
+                .get("expected_days")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1) as u32;
+            let got = fsrs_next_interval(s, r, FSRS_DEFAULT_MAX_INTERVAL);
+            if got != exp {
+                failures.push(format!(
+                    "fsrs_next_interval(S={s}, r={r}): got {got}, expected {exp}"
+                ));
+            }
+        }
+    }
+
+    // 4. Preview monotonicity & rating bounds check
+    if let Some(pc) = fc.get("preview_checks") {
+        *checks_run += 1;
+        let init_date = pc
+            .get("initial_date")
+            .and_then(|v| v.as_str())
+            .unwrap_or("2026-12-10");
+        let mut state = FsrsState::new(init_date)?;
+        if let Some(pre) = pc.get("pre_reviews").and_then(|v| v.as_array()) {
+            for step in pre {
+                let r_str = step
+                    .get("rating")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("good");
+                let dt = step
+                    .get("date")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(init_date);
+                let ret = step
+                    .get("retention")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(FSRS_DEFAULT_RETENTION);
+                let params = FsrsParameters::with_retention(ret)?;
+                let (ns, _) = state.apply_review(FsrsRating::parse_str(r_str)?, dt, &params)?;
+                state = ns;
+            }
+        }
+        let preview_date = pc
+            .get("preview_date")
+            .and_then(|v| v.as_str())
+            .unwrap_or(init_date);
+        let ret = pc
+            .get("retention")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(FSRS_DEFAULT_RETENTION);
+        let params = FsrsParameters::with_retention(ret)?;
+        let prev = state.preview_ratings(preview_date, &params)?;
+
+        if pc
+            .get("check_monotonicity")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true)
+        {
+            if !(prev.retrievability > 0.0 && prev.retrievability <= 1.0) {
+                failures.push(format!(
+                    "fsrs preview retrievability out of (0,1]: {}",
+                    prev.retrievability
+                ));
+            }
+            if !(prev.again.scheduled_days >= 1
+                && prev.hard.scheduled_days >= prev.again.scheduled_days
+                && prev.good.scheduled_days >= prev.hard.scheduled_days
+                && prev.easy.scheduled_days >= prev.good.scheduled_days)
+            {
+                failures.push(format!(
+                    "fsrs preview intervals not monotonic: again={}, hard={}, good={}, easy={}",
+                    prev.again.scheduled_days,
+                    prev.hard.scheduled_days,
+                    prev.good.scheduled_days,
+                    prev.easy.scheduled_days
+                ));
+            }
+            if !(prev.again.stability >= FSRS_MIN_STABILITY
+                && prev.hard.stability >= prev.again.stability
+                && prev.good.stability >= prev.hard.stability
+                && prev.easy.stability >= prev.good.stability)
+            {
+                failures.push(format!(
+                    "fsrs preview stability not monotonic: again={}, hard={}, good={}, easy={}",
+                    prev.again.stability,
+                    prev.hard.stability,
+                    prev.good.stability,
+                    prev.easy.stability
+                ));
+            }
+            if !(prev.easy.difficulty >= FSRS_MIN_DIFFICULTY
+                && prev.easy.difficulty <= prev.good.difficulty
+                && prev.good.difficulty <= prev.hard.difficulty
+                && prev.hard.difficulty <= prev.again.difficulty
+                && prev.again.difficulty <= FSRS_MAX_DIFFICULTY)
+            {
+                failures.push(format!(
+                    "fsrs preview difficulty bounds/order broken: easy={}, good={}, hard={}, again={}",
+                    prev.easy.difficulty,
+                    prev.good.difficulty,
+                    prev.hard.difficulty,
+                    prev.again.difficulty
+                ));
+            }
+        }
+        if let Some(exp_ivl) = pc.get("expected_intervals") {
+            for (k, actual) in [
+                ("again", prev.again.scheduled_days),
+                ("hard", prev.hard.scheduled_days),
+                ("good", prev.good.scheduled_days),
+                ("easy", prev.easy.scheduled_days),
+            ] {
+                if let Some(e) = exp_ivl.get(k).and_then(|v| v.as_u64()) {
+                    if actual != e as u32 {
+                        failures.push(format!(
+                            "fsrs preview interval '{k}': got {actual}, expected {e}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    // 5. Multi-step progression check
+    if let Some(prog) = fc.get("progression_check") {
+        let init_date = prog
+            .get("initial_date")
+            .and_then(|v| v.as_str())
+            .unwrap_or("2026-12-10");
+        let default_ret = prog
+            .get("retention")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(FSRS_DEFAULT_RETENTION);
+        let mut state = FsrsState::new(init_date)?;
+        if let Some(steps) = prog.get("steps").and_then(|v| v.as_array()) {
+            for (si, step) in steps.iter().enumerate() {
+                *checks_run += 1;
+                let r_str = step
+                    .get("rating")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("good");
+                let dt = step
+                    .get("date")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(init_date);
+                let ret = step
+                    .get("retention")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(default_ret);
+                let params = FsrsParameters::with_retention(ret)?;
+                let prev_s = state.stability;
+                let (ns, log) = state.apply_review(FsrsRating::parse_str(r_str)?, dt, &params)?;
+                if !(log.retrievability > 0.0 && log.retrievability <= 1.0) {
+                    failures.push(format!(
+                        "fsrs step[{si}] bad retrievability {}",
+                        log.retrievability
+                    ));
+                }
+                if let Some(ep) = step.get("expected_phase").and_then(|v| v.as_str()) {
+                    if ns.phase.as_str() != ep {
+                        failures.push(format!(
+                            "fsrs step[{si}] phase: got '{}', expected '{ep}'",
+                            ns.phase.as_str()
+                        ));
+                    }
+                }
+                if let Some(er) = step.get("expected_reps").and_then(|v| v.as_u64()) {
+                    if ns.reps != er as u32 {
+                        failures.push(format!(
+                            "fsrs step[{si}] reps: got {}, expected {er}",
+                            ns.reps
+                        ));
+                    }
+                }
+                if let Some(el) = step.get("expected_lapses").and_then(|v| v.as_u64()) {
+                    if ns.lapses != el as u32 {
+                        failures.push(format!(
+                            "fsrs step[{si}] lapses: got {}, expected {el}",
+                            ns.lapses
+                        ));
+                    }
+                }
+                if let Some(ed) = step.get("expected_scheduled_days").and_then(|v| v.as_u64()) {
+                    if ns.scheduled_days != ed as u32 {
+                        failures.push(format!(
+                            "fsrs step[{si}] scheduled_days: got {}, expected {ed}",
+                            ns.scheduled_days
+                        ));
+                    }
+                }
+                if let Some(edd) = step.get("expected_due_date").and_then(|v| v.as_str()) {
+                    if ns.due_date != edd {
+                        failures.push(format!(
+                            "fsrs step[{si}] due_date: got '{}', expected '{edd}'",
+                            ns.due_date
+                        ));
+                    }
+                }
+                if step
+                    .get("expect_stability_drop")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false)
+                    && ns.stability >= prev_s
+                {
+                    failures.push(format!(
+                        "fsrs step[{si}] expected stability drop: prev={prev_s}, new={}",
+                        ns.stability
+                    ));
+                }
+                if step
+                    .get("expect_stability_growth")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false)
+                    && ns.stability <= prev_s
+                {
+                    failures.push(format!(
+                        "fsrs step[{si}] expected stability growth: prev={prev_s}, new={}",
+                        ns.stability
+                    ));
+                }
+                if let Some(min_s) = step.get("min_stability").and_then(|v| v.as_f64()) {
+                    if ns.stability < min_s {
+                        failures.push(format!(
+                            "fsrs step[{si}] stability {} < min {min_s}",
+                            ns.stability
+                        ));
+                    }
+                }
+                if let Some(max_s) = step.get("max_stability").and_then(|v| v.as_f64()) {
+                    if ns.stability > max_s {
+                        failures.push(format!(
+                            "fsrs step[{si}] stability {} > max {max_s}",
+                            ns.stability
+                        ));
+                    }
+                }
+                state = ns;
+            }
+        }
+    }
+
+    // 6. Error validation checks
+    if let Some(errs) = fc.get("error_cases").and_then(|v| v.as_array()) {
+        for ec in errs {
+            *checks_run += 1;
+            let kind = ec.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+            let is_err = match kind {
+                "invalid_retention" => {
+                    let v = ec.get("value").and_then(|x| x.as_f64()).unwrap_or(0.0);
+                    FsrsParameters::with_retention(v).is_err()
+                }
+                "invalid_rating" => {
+                    let s = ec.get("value").and_then(|x| x.as_str()).unwrap_or("");
+                    FsrsRating::parse_str(s).is_err()
+                }
+                "invalid_date" => {
+                    let s = ec.get("value").and_then(|x| x.as_str()).unwrap_or("");
+                    FsrsState::new(s).is_err()
+                }
+                _ => false,
+            };
+            if !is_err {
+                failures.push(format!("fsrs error_case '{kind}' unexpectedly succeeded"));
+            }
+        }
+    }
+
+    // 7. Full on-disk SQLite WAL workflow
+    if let Some(wf) = fc.get("sqlite_workflow") {
+        let dir = make_temp_dir("fsrs_sqlite")?;
+        for (rel, body) in files {
+            let p = dir.join(rel);
+            if let Some(parent) = p.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(p, body)?;
+        }
+
+        let initial_date = wf
+            .get("initial_date")
+            .and_then(|v| v.as_str())
+            .unwrap_or("2026-12-10");
+        {
+            let mut store = VaultStore::open(&dir)?;
+            store.refresh()?;
+            let sync = store.sync_fsrs_flashcards(initial_date)?;
+            if let Some(ea) = wf.get("expected_sync_added").and_then(|v| v.as_u64()) {
+                *checks_run += 1;
+                if sync.added != ea as usize {
+                    failures.push(format!(
+                        "fsrs sqlite sync added: got {}, expected {ea}",
+                        sync.added
+                    ));
+                }
+            }
+            if let Some(ed) = wf.get("expected_decks").and_then(|v| v.as_array()) {
+                *checks_run += 1;
+                let exp_decks: Vec<String> = ed
+                    .iter()
+                    .filter_map(|v| v.as_str().map(ToString::to_string))
+                    .collect();
+                if sync.decks != exp_decks {
+                    failures.push(format!(
+                        "fsrs sqlite sync decks: got {:?}, expected {exp_decks:?}",
+                        sync.decks
+                    ));
+                }
+            }
+
+            if let Some(ratings) = wf.get("ratings").and_then(|v| v.as_array()) {
+                for r in ratings {
+                    *checks_run += 1;
+                    let front = r.get("front").and_then(|v| v.as_str()).unwrap_or("");
+                    let dir_opt = r
+                        .get("direction")
+                        .and_then(|v| v.as_str())
+                        .map(FlashcardDirection::parse_str);
+                    let r_str = r.get("rating").and_then(|v| v.as_str()).unwrap_or("good");
+                    let dt = r
+                        .get("date")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(initial_date);
+                    let ret = r
+                        .get("retention")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(FSRS_DEFAULT_RETENTION);
+                    let all_cards = store.list_fsrs_flashcards(None, None)?;
+                    let Some(target) = all_cards
+                        .iter()
+                        .find(|c| c.front == front && dir_opt.is_none_or(|d| c.direction == d))
+                    else {
+                        failures.push(format!("fsrs sqlite rating target '{front}' not found"));
+                        continue;
+                    };
+                    let params = FsrsParameters::with_retention(ret)?;
+                    let (updated, _) = store.rate_fsrs_flashcard(
+                        &target.card_id,
+                        FsrsRating::parse_str(r_str)?,
+                        dt,
+                        &params,
+                    )?;
+                    if let Some(ep) = r.get("expected_phase").and_then(|v| v.as_str()) {
+                        if updated.state.phase.as_str() != ep {
+                            failures.push(format!(
+                                "fsrs sqlite rate '{front}' phase: got '{}', expected '{ep}'",
+                                updated.state.phase.as_str()
+                            ));
+                        }
+                    }
+                    if let Some(ed) = r.get("expected_due_date").and_then(|v| v.as_str()) {
+                        if updated.state.due_date != ed {
+                            failures.push(format!(
+                                "fsrs sqlite rate '{front}' due_date: got '{}', expected '{ed}'",
+                                updated.state.due_date
+                            ));
+                        }
+                    }
+                    if let Some(es) = r.get("expected_scheduled_days").and_then(|v| v.as_u64()) {
+                        if updated.state.scheduled_days != es as u32 {
+                            failures.push(format!(
+                                "fsrs sqlite rate '{front}' scheduled_days: got {}, expected {es}",
+                                updated.state.scheduled_days
+                            ));
+                        }
+                    }
+                    if let Some(el) = r.get("expected_lapses").and_then(|v| v.as_u64()) {
+                        if updated.state.lapses != el as u32 {
+                            failures.push(format!(
+                                "fsrs sqlite rate '{front}' lapses: got {}, expected {el}",
+                                updated.state.lapses
+                            ));
+                        }
+                    }
+                    if let Some(er) = r.get("expected_reps").and_then(|v| v.as_u64()) {
+                        if updated.state.reps != er as u32 {
+                            failures.push(format!(
+                                "fsrs sqlite rate '{front}' reps: got {}, expected {er}",
+                                updated.state.reps
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        // Reopen DB fresh to verify WAL durability
+        let mut reopened = VaultStore::open(&dir)?;
+
+        if let Some(due_checks) = wf.get("reopen_verify_due").and_then(|v| v.as_array()) {
+            for dc in due_checks {
+                *checks_run += 1;
+                let dt = dc
+                    .get("date")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(initial_date);
+                let deck = dc.get("deck").and_then(|v| v.as_str());
+                let due = reopened.due_fsrs_flashcards(dt, deck, 200)?;
+                if let Some(ec) = dc.get("expected_count").and_then(|v| v.as_u64()) {
+                    if due.len() != ec as usize {
+                        failures.push(format!(
+                            "fsrs reopen due(date={dt}, deck={deck:?}): got {}, expected {ec}",
+                            due.len()
+                        ));
+                    }
+                }
+                if let Some(ef) = dc.get("expected_fronts").and_then(|v| v.as_array()) {
+                    let got_fronts: Vec<&str> = due.iter().map(|c| c.front.as_str()).collect();
+                    for fv in ef {
+                        if let Some(s) = fv.as_str() {
+                            if !got_fronts.contains(&s) {
+                                failures.push(format!(
+                                    "fsrs reopen due(date={dt}) missing front '{s}', got {got_fronts:?}"
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some(hist_checks) = wf.get("verify_history").and_then(|v| v.as_array()) {
+            let all = reopened.list_fsrs_flashcards(None, None)?;
+            for hc in hist_checks {
+                *checks_run += 1;
+                let front = hc.get("front").and_then(|v| v.as_str()).unwrap_or("");
+                let dir_opt = hc
+                    .get("direction")
+                    .and_then(|v| v.as_str())
+                    .map(FlashcardDirection::parse_str);
+                let exp_len = hc
+                    .get("expected_log_len")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0) as usize;
+                let Some(card) = all
+                    .iter()
+                    .find(|c| c.front == front && dir_opt.is_none_or(|d| c.direction == d))
+                else {
+                    failures.push(format!("fsrs history card '{front}' not found"));
+                    continue;
+                };
+                let hist = reopened.fsrs_review_history(&card.card_id)?;
+                if hist.len() != exp_len {
+                    failures.push(format!(
+                        "fsrs review_history '{front}': got {}, expected {exp_len}",
+                        hist.len()
+                    ));
+                }
+            }
+        }
+
+        // Optional disk edits + resync (line shift preservation, additions, pruning)
+        if let Some(edits) = wf.get("disk_edits").and_then(|v| v.as_object()) {
+            for (rel, val) in edits {
+                let target = dir.join(rel);
+                if val.is_null() {
+                    let _ = fs::remove_file(&target);
+                } else if let Some(body) = val.as_str() {
+                    if let Some(parent) = target.parent() {
+                        fs::create_dir_all(parent)?;
+                    }
+                    fs::write(&target, body)?;
+                }
+            }
+            reopened.refresh()?;
+            let resync = reopened.sync_fsrs_flashcards(initial_date)?;
+            if let Some(ea) = wf.get("expected_resync_added").and_then(|v| v.as_u64()) {
+                *checks_run += 1;
+                if resync.added != ea as usize {
+                    failures.push(format!(
+                        "fsrs resync added: got {}, expected {ea}",
+                        resync.added
+                    ));
+                }
+            }
+            if let Some(eu) = wf.get("expected_resync_updated").and_then(|v| v.as_u64()) {
+                *checks_run += 1;
+                if resync.updated != eu as usize {
+                    failures.push(format!(
+                        "fsrs resync updated: got {}, expected {eu}",
+                        resync.updated
+                    ));
+                }
+            }
+            if let Some(ep) = wf.get("expected_resync_pruned").and_then(|v| v.as_u64()) {
+                *checks_run += 1;
+                if resync.pruned != ep as usize {
+                    failures.push(format!(
+                        "fsrs resync pruned: got {}, expected {ep}",
+                        resync.pruned
+                    ));
+                }
+            }
+            if let Some(lchecks) = wf.get("verify_card_lines").and_then(|v| v.as_array()) {
+                let all = reopened.list_fsrs_flashcards(None, None)?;
+                for lc in lchecks {
+                    *checks_run += 1;
+                    let front = lc.get("front").and_then(|v| v.as_str()).unwrap_or("");
+                    let dir_opt = lc
+                        .get("direction")
+                        .and_then(|v| v.as_str())
+                        .map(FlashcardDirection::parse_str);
+                    let Some(card) = all
+                        .iter()
+                        .find(|c| c.front == front && dir_opt.is_none_or(|d| c.direction == d))
+                    else {
+                        failures.push(format!("fsrs verify_card_lines '{front}' not found"));
+                        continue;
+                    };
+                    if let Some(eln) = lc.get("expected_line").and_then(|v| v.as_u64()) {
+                        if card.line != eln as usize {
+                            failures.push(format!(
+                                "fsrs resync line '{front}': got {}, expected {eln}",
+                                card.line
+                            ));
+                        }
+                    }
+                    if let Some(mr) = lc.get("expected_min_reps").and_then(|v| v.as_u64()) {
+                        if card.state.reps < mr as u32 {
+                            failures.push(format!(
+                                "fsrs resync reps '{front}' not preserved: got {}, expected >= {mr}",
+                                card.state.reps
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        // Optional stats & 30-day review-load forecast check
+        if let Some(sc) = wf.get("stats_check") {
+            *checks_run += 1;
+            let as_of = sc
+                .get("as_of_date")
+                .and_then(|v| v.as_str())
+                .unwrap_or(initial_date);
+            let deck = sc.get("deck").and_then(|v| v.as_str());
+            let ret = sc
+                .get("retention")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(FSRS_DEFAULT_RETENTION);
+            let horizon = sc
+                .get("horizon_days")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(30) as u32;
+            let stats = reopened.fsrs_flashcard_stats(as_of, deck, ret, horizon)?;
+
+            if let Some(et) = sc.get("expected_total").and_then(|v| v.as_u64()) {
+                if stats.total_cards != et as usize {
+                    failures.push(format!(
+                        "fsrs stats total: got {}, expected {et}",
+                        stats.total_cards
+                    ));
+                }
+            }
+            if let Some(ed) = sc.get("expected_due").and_then(|v| v.as_u64()) {
+                if stats.due_cards != ed as usize {
+                    failures.push(format!(
+                        "fsrs stats due: got {}, expected {ed}",
+                        stats.due_cards
+                    ));
+                }
+            }
+            if let Some(eo) = sc.get("expected_overdue").and_then(|v| v.as_u64()) {
+                if stats.overdue_cards != eo as usize {
+                    failures.push(format!(
+                        "fsrs stats overdue: got {}, expected {eo}",
+                        stats.overdue_cards
+                    ));
+                }
+            }
+            if let Some(en) = sc.get("expected_new").and_then(|v| v.as_u64()) {
+                if stats.new_cards != en as usize {
+                    failures.push(format!(
+                        "fsrs stats new: got {}, expected {en}",
+                        stats.new_cards
+                    ));
+                }
+            }
+            if let Some(er) = sc.get("expected_review").and_then(|v| v.as_u64()) {
+                if stats.review_cards != er as usize {
+                    failures.push(format!(
+                        "fsrs stats review: got {}, expected {er}",
+                        stats.review_cards
+                    ));
+                }
+            }
+            if let Some(erl) = sc.get("expected_relearning").and_then(|v| v.as_u64()) {
+                if stats.relearning_cards != erl as usize {
+                    failures.push(format!(
+                        "fsrs stats relearning: got {}, expected {erl}",
+                        stats.relearning_cards
+                    ));
+                }
+            }
+            if let Some(efl) = sc.get("expected_forecast_len").and_then(|v| v.as_u64()) {
+                if stats.forecast_30d.len() != efl as usize {
+                    failures.push(format!(
+                        "fsrs stats forecast_30d len: got {}, expected {efl}",
+                        stats.forecast_30d.len()
+                    ));
+                }
+            }
+            // Verify monotonic cumulative_due & valid projected retrievability across forecast
+            let mut prev_cum = 0usize;
+            for day in &stats.forecast_30d {
+                if day.cumulative_due < prev_cum {
+                    failures.push(format!(
+                        "fsrs forecast cumulative_due decreased at offset {}",
+                        day.day_offset
+                    ));
+                }
+                if !(day.projected_avg_retrievability > 0.0
+                    && day.projected_avg_retrievability <= 1.0)
+                {
+                    failures.push(format!(
+                        "fsrs forecast retrievability out of range at offset {}: {}",
+                        day.day_offset, day.projected_avg_retrievability
+                    ));
+                }
+                prev_cum = day.cumulative_due;
+            }
+            if let Some(dd_arr) = sc.get("expected_day_dues").and_then(|v| v.as_array()) {
+                for dd in dd_arr {
+                    let off = dd.get("day_offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                    let exp_cnt =
+                        dd.get("due_count").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                    let got = stats.forecast_30d.get(off).map(|d| d.due_count);
+                    if got != Some(exp_cnt) {
+                        failures.push(format!(
+                            "fsrs forecast day[{off}] due_count: got {got:?}, expected {exp_cnt}"
+                        ));
+                    }
+                }
+            }
+            if let Some(efc) = sc.get("expected_final_cumulative").and_then(|v| v.as_u64()) {
+                let got = stats.forecast_30d.last().map(|d| d.cumulative_due);
+                if got != Some(efc as usize) {
+                    failures.push(format!(
+                        "fsrs forecast final cumulative_due: got {got:?}, expected {efc}"
+                    ));
+                }
+            }
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    Ok(())
+}
+
+fn check_diagram_cases(
+    idx: &VaultIndex,
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(dc) = fixture.get("diagram_checks") else {
+        return Ok(());
+    };
+
+    // 1. Excalidraw direct parsing & SVG checks
+    if let Some(exc_arr) = dc
+        .get("excalidraw_checks")
+        .and_then(serde_json::Value::as_array)
+    {
+        for ec in exc_arr {
+            *checks_run += 1;
+            let (source_path, content) = if let Some(cpath) =
+                ec.get("compress_from_path").and_then(|v| v.as_str())
+            {
+                let raw_json = files.get(cpath).cloned().unwrap_or_default();
+                let compressed = compress_excalidraw_lz_base64(&raw_json);
+                let wrapped = format!(
+                    "---\nexcalidraw-plugin: parsed\ntags: [excalidraw]\n---\n## Drawing\n```compressed-json\n{compressed}\n```\n"
+                );
+                (cpath.to_string(), wrapped)
+            } else {
+                let p = ec.get("path").and_then(|v| v.as_str()).unwrap_or("");
+                let body = ec
+                    .get("raw_markdown")
+                    .and_then(|v| v.as_str())
+                    .map(ToString::to_string)
+                    .or_else(|| files.get(p).cloned())
+                    .unwrap_or_default();
+                (p.to_string(), body)
+            };
+
+            let parsed = parse_excalidraw_from_markdown(&source_path, &content);
+            if let Some(exp_err) = ec.get("expect_error_contains").and_then(|v| v.as_str()) {
+                match parsed {
+                    Ok(_) => failures.push(format!(
+                        "excalidraw[{source_path}] expected error '{exp_err}', got Ok"
+                    )),
+                    Err(err) => {
+                        if !err
+                            .to_string()
+                            .to_ascii_lowercase()
+                            .contains(&exp_err.to_ascii_lowercase())
+                        {
+                            failures.push(format!(
+                                "excalidraw[{source_path}] error '{err}' did not contain '{exp_err}'"
+                            ));
+                        }
+                    }
+                }
+                continue;
+            }
+
+            let doc = match parsed {
+                Ok(d) => d,
+                Err(err) => {
+                    failures.push(format!("excalidraw[{source_path}] parse failed: {err}"));
+                    continue;
+                }
+            };
+            if let Some(ecnt) = ec.get("expected_element_count").and_then(|v| v.as_u64()) {
+                if doc.elements.len() != ecnt as usize {
+                    failures.push(format!(
+                        "excalidraw[{source_path}] element count: got {}, expected {ecnt}",
+                        doc.elements.len()
+                    ));
+                }
+            }
+            let svg = render_excalidraw_to_svg(&doc);
+            if !svg.starts_with("<svg ") || !svg.ends_with("</svg>") {
+                failures.push(format!(
+                    "excalidraw[{source_path}] SVG missing root <svg>...</svg>"
+                ));
+            }
+            if let Some(arr) = ec.get("expected_svg_contains").and_then(|v| v.as_array()) {
+                for pat in arr {
+                    if let Some(s) = pat.as_str() {
+                        if !svg.contains(s) {
+                            failures.push(format!("excalidraw[{source_path}] SVG missing '{s}'"));
+                        }
+                    }
+                }
+            }
+            if let Some(arr) = ec
+                .get("expected_svg_not_contains")
+                .and_then(|v| v.as_array())
+            {
+                for pat in arr {
+                    if let Some(s) = pat.as_str() {
+                        if svg.contains(s) {
+                            failures.push(format!(
+                                "excalidraw[{source_path}] SVG unexpectedly contained '{s}'"
+                            ));
+                        }
+                    }
+                }
+            }
+            let plain = extract_excalidraw_plain_text(&doc);
+            if let Some(arr) = ec
+                .get("expected_plain_text_contains")
+                .and_then(|v| v.as_array())
+            {
+                for pat in arr {
+                    if let Some(s) = pat.as_str() {
+                        if !plain.contains(s) {
+                            failures.push(format!(
+                                "excalidraw[{source_path}] plain text '{plain}' missing '{s}'"
+                            ));
+                        }
+                    }
+                }
+            }
+            if let Some(arr) = ec
+                .get("expected_plain_text_not_contains")
+                .and_then(|v| v.as_array())
+            {
+                for pat in arr {
+                    if let Some(s) = pat.as_str() {
+                        if plain.contains(s) {
+                            failures.push(format!(
+                                "excalidraw[{source_path}] plain text unexpectedly contained '{s}'"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Mermaid direct parsing & SVG checks
+    if let Some(mmd_arr) = dc
+        .get("mermaid_checks")
+        .and_then(serde_json::Value::as_array)
+    {
+        for mc in mmd_arr {
+            *checks_run += 1;
+            let src = if let Some(s) = mc.get("source").and_then(|v| v.as_str()) {
+                s.to_string()
+            } else if let Some(np) = mc.get("note_path").and_then(|v| v.as_str()) {
+                idx.notes
+                    .get(np)
+                    .and_then(|n| n.mermaid_blocks.first())
+                    .map(|b| b.code.clone())
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
+
+            let parsed = parse_mermaid(&src);
+            if let Some(exp_err) = mc.get("expect_error_contains").and_then(|v| v.as_str()) {
+                match parsed {
+                    Ok(_) => failures.push(format!("mermaid expected error '{exp_err}', got Ok")),
+                    Err(err) => {
+                        if !err
+                            .to_string()
+                            .to_ascii_lowercase()
+                            .contains(&exp_err.to_ascii_lowercase())
+                        {
+                            failures
+                                .push(format!("mermaid error '{err}' did not contain '{exp_err}'"));
+                        }
+                    }
+                }
+                continue;
+            }
+
+            let diagram = match parsed {
+                Ok(d) => d,
+                Err(err) => {
+                    failures.push(format!("mermaid parse failed: {err}"));
+                    continue;
+                }
+            };
+            match (&diagram, mc.get("expected_kind").and_then(|v| v.as_str())) {
+                (MermaidDiagram::Flowchart(fc), Some("flowchart"))
+                | (MermaidDiagram::Flowchart(fc), None) => {
+                    if let Some(ed) = mc.get("expected_direction").and_then(|v| v.as_str()) {
+                        if fc.direction.as_str() != ed {
+                            failures.push(format!(
+                                "mermaid direction: got '{}', expected '{ed}'",
+                                fc.direction.as_str()
+                            ));
+                        }
+                    }
+                    if let Some(en) = mc.get("expected_node_count").and_then(|v| v.as_u64()) {
+                        if fc.nodes.len() != en as usize {
+                            failures.push(format!(
+                                "mermaid node count: got {}, expected {en}",
+                                fc.nodes.len()
+                            ));
+                        }
+                    }
+                    if let Some(ee) = mc.get("expected_edge_count").and_then(|v| v.as_u64()) {
+                        if fc.edges.len() != ee as usize {
+                            failures.push(format!(
+                                "mermaid edge count: got {}, expected {ee}",
+                                fc.edges.len()
+                            ));
+                        }
+                    }
+                    if let Some(es) = mc.get("expected_subgraph_count").and_then(|v| v.as_u64()) {
+                        if fc.subgraphs.len() != es as usize {
+                            failures.push(format!(
+                                "mermaid subgraph count: got {}, expected {es}",
+                                fc.subgraphs.len()
+                            ));
+                        }
+                    }
+                }
+                (MermaidDiagram::Sequence(seq), Some("sequence"))
+                | (MermaidDiagram::Sequence(seq), None) => {
+                    if let Some(ep) = mc
+                        .get("expected_participant_count")
+                        .and_then(|v| v.as_u64())
+                    {
+                        if seq.participants.len() != ep as usize {
+                            failures.push(format!(
+                                "mermaid sequence participant count: got {}, expected {ep}",
+                                seq.participants.len()
+                            ));
+                        }
+                    }
+                    if let Some(ei) = mc.get("expected_item_count").and_then(|v| v.as_u64()) {
+                        if seq.items.len() != ei as usize {
+                            failures.push(format!(
+                                "mermaid sequence item count: got {}, expected {ei}",
+                                seq.items.len()
+                            ));
+                        }
+                    }
+                }
+                (_, Some(exp_k)) => {
+                    failures.push(format!("mermaid diagram kind mismatch: expected '{exp_k}'"));
+                }
+            }
+
+            let svg = render_mermaid_diagram_to_svg(&diagram);
+            if !svg.starts_with("<svg ") || !svg.ends_with("</svg>") {
+                failures.push("mermaid SVG missing root <svg>...</svg>".to_string());
+            }
+            if let Some(arr) = mc.get("expected_svg_contains").and_then(|v| v.as_array()) {
+                for pat in arr {
+                    if let Some(s) = pat.as_str() {
+                        if !svg.contains(s) {
+                            failures.push(format!("mermaid SVG missing '{s}'"));
+                        }
+                    }
+                }
+            }
+            if let Some(arr) = mc
+                .get("expected_svg_not_contains")
+                .and_then(|v| v.as_array())
+            {
+                for pat in arr {
+                    if let Some(s) = pat.as_str() {
+                        if svg.contains(s) {
+                            failures.push(format!("mermaid SVG unexpectedly contained '{s}'"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Multi-diagram determinism & unique marker IDs check
+    if let Some(srcs) = dc
+        .get("multi_diagram_determinism")
+        .and_then(serde_json::Value::as_array)
+    {
+        *checks_run += 1;
+        let mut marker_ids: BTreeSet<String> = BTreeSet::new();
+        for sv in srcs {
+            let Some(src) = sv.as_str() else { continue };
+            let svg1 = render_mermaid_to_svg(src)?;
+            let svg2 = render_mermaid_to_svg(src)?;
+            if svg1 != svg2 {
+                failures.push("mermaid render not byte-for-byte deterministic".to_string());
+            }
+            // Extract first marker id="..."
+            if let Some(pos) = svg1.find("<marker id=\"") {
+                let rest = svg1.get(pos + 12..).unwrap_or("");
+                if let Some(end) = rest.find('"') {
+                    let mid = rest.get(..end).unwrap_or("").to_string();
+                    if !marker_ids.insert(mid.clone()) {
+                        failures.push(format!(
+                            "mermaid duplicate marker id collision across diagrams: '{mid}'"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    // 4. render_note_to_html with explicit render_diagrams_svg toggle
+    if let Some(rchecks) = dc
+        .get("render_note_svg_checks")
+        .and_then(serde_json::Value::as_array)
+    {
+        for rc in rchecks {
+            *checks_run += 1;
+            let path = rc.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            let enable_svg = rc
+                .get("render_diagrams_svg")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            let Some(note) = idx.notes.get(path) else {
+                failures.push(format!("render_note_svg_check missing note '{path}'"));
+                continue;
+            };
+            let opts = RenderOptions {
+                render_diagrams_svg: enable_svg,
+                ..RenderOptions::default()
+            };
+            let html = render_note_to_html(note, Some(idx), &opts);
+            if let Some(arr) = rc.get("expected_html_contains").and_then(|v| v.as_array()) {
+                for pat in arr {
+                    if let Some(s) = pat.as_str() {
+                        if !html.contains(s) {
+                            failures.push(format!("render_note_svg[{path}] missing '{s}'"));
+                        }
+                    }
+                }
+            }
+            if let Some(arr) = rc
+                .get("expected_html_not_contains")
+                .and_then(|v| v.as_array())
+            {
+                for pat in arr {
+                    if let Some(s) = pat.as_str() {
+                        if html.contains(s) {
+                            failures.push(format!(
+                                "render_note_svg[{path}] unexpectedly contained '{s}'"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 5. export-book diagram integration check
+    if let Some(bc) = dc.get("book_diagram_check") {
+        *checks_run += 1;
+        let root = bc
+            .get("root_note")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Index.md");
+        let cfg = BookExportConfig::default();
+        let (html, rep) = export_book_in_memory(files, root, &cfg)?;
+        if let Some(ec) = bc.get("expected_chapter_count").and_then(|v| v.as_u64()) {
+            if rep.chapter_count != ec as usize {
+                failures.push(format!(
+                    "book_diagram chapter_count: got {}, expected {ec}",
+                    rep.chapter_count
+                ));
+            }
+        }
+        if let Some(ed) = bc
+            .get("expected_min_rendered_diagrams")
+            .and_then(|v| v.as_u64())
+        {
+            if rep.rendered_diagrams < ed as usize {
+                failures.push(format!(
+                    "book_diagram rendered_diagrams: got {}, expected >= {ed}",
+                    rep.rendered_diagrams
+                ));
+            }
+        }
+        if let Some(ecv) = bc
+            .get("expected_embedded_canvases")
+            .and_then(|v| v.as_u64())
+        {
+            if rep.embedded_canvases != ecv as usize {
+                failures.push(format!(
+                    "book_diagram embedded_canvases: got {}, expected {ecv}",
+                    rep.embedded_canvases
+                ));
+            }
+        }
+        if let Some(arr) = bc.get("expected_html_contains").and_then(|v| v.as_array()) {
+            for pat in arr {
+                if let Some(s) = pat.as_str() {
+                    if !html.contains(s) {
+                        failures.push(format!("book_diagram HTML missing '{s}'"));
+                    }
+                }
+            }
+        }
+        if let Some(arr) = bc
+            .get("expected_html_not_contains")
+            .and_then(|v| v.as_array())
+        {
+            for pat in arr {
+                if let Some(s) = pat.as_str() {
+                    if html.contains(s) {
+                        failures.push(format!("book_diagram HTML unexpectedly contained '{s}'"));
+                    }
+                }
+            }
+        }
+        if bc
+            .get("test_on_disk")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+        {
+            let dir = make_temp_dir("book_diagrams")?;
+            for (rel, body) in files {
+                let p = dir.join(rel);
+                if let Some(parent) = p.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(p, body)?;
+            }
+            let out_html = dir.join("book.html");
+            let (disk_html, disk_rep) = export_book_to_file(&dir, root, Some(&out_html), &cfg)?;
+            if disk_rep.rendered_diagrams != rep.rendered_diagrams || disk_html != html {
+                failures.push("book_diagram disk export diverged from in-memory export".into());
+            }
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+
+    // 6. publish diagram integration & privacy check
+    if let Some(pc) = dc.get("publish_diagram_check") {
+        *checks_run += 1;
+        let cfg = PublishConfig {
+            site_title: pc
+                .get("site_title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Diagram Garden")
+                .to_string(),
+            base_url: pc
+                .get("base_url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("https://diagrams.example.com")
+                .to_string(),
+            only_publish_true: pc
+                .get("only_publish_true")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            include_tags: pc
+                .get("include_tags")
+                .and_then(|v| v.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(ToString::to_string))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            ..PublishConfig::default()
+        };
+        let (site, rep) = publish_vault_in_memory(files, &cfg);
+        if let Some(ep) = pc.get("expected_published_notes").and_then(|v| v.as_u64()) {
+            if rep.published_notes != ep as usize {
+                failures.push(format!(
+                    "publish_diagram published_notes: got {}, expected {ep}",
+                    rep.published_notes
+                ));
+            }
+        }
+        if let Some(ed) = pc
+            .get("expected_min_rendered_diagrams")
+            .and_then(|v| v.as_u64())
+        {
+            if rep.rendered_diagrams < ed as usize {
+                failures.push(format!(
+                    "publish_diagram rendered_diagrams: got {}, expected >= {ed}",
+                    rep.rendered_diagrams
+                ));
+            }
+        }
+        if let Some(pchecks) = pc.get("page_checks").and_then(|v| v.as_array()) {
+            for pchk in pchecks {
+                let rel = pchk.get("rel_path").and_then(|v| v.as_str()).unwrap_or("");
+                let Some(body) = site.get(rel) else {
+                    failures.push(format!("publish_diagram missing file '{rel}'"));
+                    continue;
+                };
+                if let Some(arr) = pchk.get("contains").and_then(|v| v.as_array()) {
+                    for s in arr.iter().filter_map(|v| v.as_str()) {
+                        if !body.contains(s) {
+                            failures.push(format!("publish_diagram[{rel}] missing '{s}'"));
+                        }
+                    }
+                }
+                if let Some(arr) = pchk.get("not_contains").and_then(|v| v.as_array()) {
+                    for s in arr.iter().filter_map(|v| v.as_str()) {
+                        if body.contains(s) {
+                            failures.push(format!(
+                                "publish_diagram[{rel}] unexpectedly contained '{s}'"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(absent) = pc.get("absent_files").and_then(|v| v.as_array()) {
+            for rel in absent.iter().filter_map(|v| v.as_str()) {
+                if site.contains_key(rel) {
+                    failures.push(format!("publish_diagram leaked private file '{rel}'"));
+                }
+            }
+        }
+        if let Some(forb) = pc
+            .get("global_forbidden_strings")
+            .and_then(|v| v.as_array())
+        {
+            for needle in forb.iter().filter_map(|v| v.as_str()) {
+                for (rel, content) in &site {
+                    if content.contains(needle) {
+                        failures.push(format!(
+                            "publish_diagram global leak of '{needle}' inside '{rel}'"
+                        ));
+                    }
+                }
+            }
+        }
+        if let Some(schk) = pc.get("search_index_checks") {
+            let sjson = site
+                .get("search-index.json")
+                .map(String::as_str)
+                .unwrap_or("");
+            if let Some(arr) = schk.get("contains").and_then(|v| v.as_array()) {
+                for s in arr.iter().filter_map(|v| v.as_str()) {
+                    if !sjson.contains(s) {
+                        failures.push(format!("publish_diagram search-index.json missing '{s}'"));
+                    }
+                }
+            }
+            if let Some(arr) = schk.get("not_contains").and_then(|v| v.as_array()) {
+                for s in arr.iter().filter_map(|v| v.as_str()) {
+                    if sjson.contains(s) {
+                        failures.push(format!(
+                            "publish_diagram search-index.json unexpectedly contained '{s}'"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn check_pass13_e2e_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(e2e) = fixture.get("pass13_e2e_checks") else {
+        return Ok(());
+    };
+    let mode = e2e.get("mode").and_then(|v| v.as_str()).unwrap_or("");
+    *checks_run += 1;
+
+    if mode == "scale_1000_fsrs_and_50_diagrams" {
+        let dir = make_temp_dir("pass13_scale")?;
+        // 100 notes x 10 FSRS cards = 1,000 flashcards
+        for n in 0..100usize {
+            let mut body = format!("---\ntags: [flashcards/scale{}]\n---\n# Deck {n}\n", n % 5);
+            for k in 0..10usize {
+                body.push_str(&format!("Question {n}-{k} :: Answer {n}-{k}\n"));
+            }
+            fs::write(dir.join(format!("Deck_{n:03}.md")), body)?;
+        }
+        let mut store = VaultStore::open(&dir)?;
+        store.refresh()?;
+        let sync = store.sync_fsrs_flashcards("2026-12-10")?;
+        if sync.total_cards != 1_000 || sync.added != 1_000 {
+            failures.push(format!(
+                "pass13_scale expected 1000 FSRS cards, got {sync:?}"
+            ));
+        }
+        let due = store.due_fsrs_flashcards("2026-12-10", None, 20)?;
+        let params = FsrsParameters::default();
+        for (i, c) in due.iter().enumerate() {
+            let rating = match i % 4 {
+                0 => FsrsRating::Again,
+                1 => FsrsRating::Hard,
+                2 => FsrsRating::Good,
+                _ => FsrsRating::Easy,
+            };
+            let _ = store.rate_fsrs_flashcard(&c.card_id, rating, "2026-12-10", &params)?;
+        }
+        let stats = store.fsrs_flashcard_stats("2026-12-10", None, FSRS_DEFAULT_RETENTION, 30)?;
+        if stats.total_cards != 1_000 || stats.forecast_30d.len() != 30 {
+            failures.push(format!("pass13_scale unexpected stats: {stats:?}"));
+        }
+
+        // Render 25 Excalidraw + 25 Mermaid diagrams
+        let mut svg_ok = 0usize;
+        for d in 0..25usize {
+            let exc_md = format!(
+                "---\nexcalidraw-plugin: parsed\n---\n## Drawing\n```json\n{{\"type\":\"excalidraw\",\"version\":2,\"elements\":[{{\"id\":\"r{d}\",\"type\":\"rectangle\",\"x\":0,\"y\":0,\"width\":140,\"height\":60}},{{\"id\":\"t{d}\",\"type\":\"text\",\"x\":10,\"y\":20,\"width\":120,\"height\":24,\"text\":\"Node {d}\"}}]}}\n```\n"
+            );
+            let doc = parse_excalidraw_from_markdown(&format!("D{d}.excalidraw.md"), &exc_md)?;
+            let svg = render_excalidraw_to_svg(&doc);
+            if svg.contains("obsidian-excalidraw-svg") {
+                svg_ok += 1;
+            }
+            let mmd = if d % 2 == 0 {
+                format!("graph LR\n  A{d}[Start {d}] --> B{d}{{Check}} -->|ok| C{d}((End))\n")
+            } else {
+                format!(
+                    "sequenceDiagram\n  Client->>Server: Request {d}\n  Server-->>Client: OK {d}\n"
+                )
+            };
+            let msvg = render_mermaid_to_svg(&mmd)?;
+            if msvg.contains("obsidian-mermaid-svg") {
+                svg_ok += 1;
+            }
+        }
+        if svg_ok != 50 {
+            failures.push(format!("pass13_scale expected 50 SVGs, rendered {svg_ok}"));
+        }
+        let _ = fs::remove_dir_all(&dir);
+        return Ok(());
+    }
+
+    if mode == "full_workflow" {
+        let dir = make_temp_dir("pass13_e2e")?;
+        let vault_dir = dir.join("vault");
+        let pub_dir = dir.join("site");
+        let book_out = dir.join("handbook.html");
+        fs::create_dir_all(&vault_dir)?;
+
+        for (rel, body) in files {
+            let p = vault_dir.join(rel);
+            if let Some(parent) = p.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(p, body)?;
+        }
+
+        // 1. FSRS-4.5 SQLite WAL sync -> due -> rate -> reopen -> 30d forecast
+        let params = FsrsParameters::default();
+        let first_card_id: String;
+        {
+            let mut store = VaultStore::open(&vault_dir)?;
+            store.refresh()?;
+            let sync = store.sync_fsrs_flashcards("2026-12-10")?;
+            if sync.total_cards < 4 {
+                failures.push(format!("pass13_e2e expected >= 4 FSRS cards, got {sync:?}"));
+            }
+            let due = store.due_fsrs_flashcards("2026-12-10", None, 50)?;
+            first_card_id = due.first().map(|c| c.card_id.clone()).unwrap_or_default();
+            for (idx, c) in due.iter().enumerate() {
+                let rating = match idx % 4 {
+                    0 => FsrsRating::Good,
+                    1 => FsrsRating::Easy,
+                    2 => FsrsRating::Hard,
+                    _ => FsrsRating::Again,
+                };
+                let _ = store.rate_fsrs_flashcard(&c.card_id, rating, "2026-12-10", &params)?;
+            }
+        }
+        {
+            let reopened = VaultStore::open(&vault_dir)?;
+            let due_now = reopened.due_fsrs_flashcards("2026-12-10", None, 50)?;
+            if !due_now.is_empty() {
+                failures.push(format!(
+                    "pass13_e2e expected 0 due cards after rating all on 2026-12-10, got {}",
+                    due_now.len()
+                ));
+            }
+            let hist = reopened.fsrs_review_history(&first_card_id)?;
+            if hist.len() != 1 {
+                failures.push(format!(
+                    "pass13_e2e expected 1 review log entry after reopen, got {}",
+                    hist.len()
+                ));
+            }
+            let stats =
+                reopened.fsrs_flashcard_stats("2026-12-10", None, FSRS_DEFAULT_RETENTION, 30)?;
+            if stats.forecast_30d.len() != 30 || stats.total_reps < 4 {
+                failures.push(format!("pass13_e2e unexpected FSRS stats: {stats:?}"));
+            }
+        }
+
+        // 2. export-book with Excalidraw + Mermaid flowchart + Mermaid sequenceDiagram
+        let (book_html, book_rep) = export_book_to_file(
+            &vault_dir,
+            "Index.md",
+            Some(&book_out),
+            &BookExportConfig {
+                skip_drafts: true,
+                ..BookExportConfig::default()
+            },
+        )?;
+        if book_rep.rendered_diagrams < 3
+            || !book_html.contains("obsidian-excalidraw-svg")
+            || !book_html.contains("obsidian-mermaid-flowchart")
+            || !book_html.contains("obsidian-mermaid-sequence")
+            || book_html.contains("<script")
+            || book_html.contains("PRIVATE_DRAFT_CANARY")
+        {
+            failures.push(format!(
+                "pass13_e2e export-book diagram/security verification failed: rendered_diagrams={}",
+                book_rep.rendered_diagrams
+            ));
+        }
+
+        // 3. publish digital garden with Excalidraw + Mermaid SVGs & privacy isolation
+        let pub_rep = publish_vault(
+            &vault_dir,
+            &pub_dir,
+            &PublishConfig {
+                site_title: "Pass 13 Digital Garden".to_string(),
+                base_url: "https://garden.pass13.example".to_string(),
+                ..PublishConfig::default()
+            },
+        )?;
+        if pub_rep.rendered_diagrams < 3 {
+            failures.push(format!(
+                "pass13_e2e publish expected >= 3 rendered diagrams, got {}",
+                pub_rep.rendered_diagrams
+            ));
+        }
+        if pub_dir.join("Private.html").exists() {
+            failures.push("pass13_e2e published draft Private.md".to_string());
+        }
+        let arch_html = fs::read_to_string(pub_dir.join("Architecture.html")).unwrap_or_default();
+        if !arch_html.contains("obsidian-excalidraw-svg")
+            || !arch_html.contains("obsidian-mermaid-flowchart")
+            || !arch_html.contains("obsidian-mermaid-sequence")
+        {
+            failures.push(
+                "pass13_e2e Architecture.html missing embedded Excalidraw/Mermaid SVGs".into(),
+            );
+        }
+        for rel in &pub_rep.output_files {
+            let content = fs::read_to_string(pub_dir.join(rel)).unwrap_or_default();
+            if content.contains("PRIVATE_DRAFT_CANARY") {
+                failures.push(format!("pass13_e2e private leak in {rel}"));
+            }
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     Ok(())
 }
 

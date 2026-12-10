@@ -1,0 +1,38 @@
+{
+  "files": {
+    "Decks/Systems.md": "---\ntags: [flashcards/systems]\n---\nKeepCard :: Survives resync\nDropCard :: Will be deleted\n"
+  },
+  "expected_notes": 1,
+  "fsrs_checks": {
+    "sqlite_workflow": {
+      "initial_date": "2026-12-10",
+      "expected_sync_added": 2,
+      "ratings": [
+        {
+          "front": "KeepCard",
+          "rating": "good",
+          "date": "2026-12-10",
+          "expected_reps": 1
+        }
+      ],
+      "disk_edits": {
+        "Decks/Systems.md": "---\ntags: [flashcards/systems]\n---\n# Inserted Header\n\nIntro paragraph shifting lines down.\nKeepCard :: Survives resync\nFreshCard :: Added on resync\n"
+      },
+      "expected_resync_added": 1,
+      "expected_resync_updated": 1,
+      "expected_resync_pruned": 1,
+      "verify_card_lines": [
+        {
+          "front": "KeepCard",
+          "expected_line": 7,
+          "expected_min_reps": 1
+        },
+        {
+          "front": "FreshCard",
+          "expected_line": 8,
+          "expected_min_reps": 0
+        }
+      ]
+    }
+  }
+}

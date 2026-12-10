@@ -1,0 +1,9 @@
+{
+  "files": {
+    "Seed.md": "# Scale Gate\n"
+  },
+  "expected_notes": 1,
+  "pass13_e2e_checks": {
+    "mode": "scale_1000_fsrs_and_50_diagrams"
+  }
+}

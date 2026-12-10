@@ -1402,6 +1402,181 @@
       "id": "280_pass12_e2e_publish_sync_pack_and_sarif_audit_workflow",
       "description": "End-to-end Pass 12 workflow: diverged peers -> AEAD Merkle sync-pack + 3-way semantic+CRDT sync-apply -> SARIF 2.1.0 audit with redacted secret -> publish --include-tag public with RSS/sitemap/OG/local-graph & zero private leaks",
       "fixture": "fixtures/280_pass12_e2e_publish_sync_pack_and_sarif_audit_workflow.json"
+    },
+    {
+      "id": "281_fsrs_extract_inline_reversed_multiline_line_numbers_and_fences",
+      "description": "FSRS card extractor parses inline ::, reversed :::, and multiline ?/?? cards from #flashcards notes with exact 1-based line numbers while skipping code fences, comments, Dataview inline fields, and non-flashcard notes",
+      "fixture": "fixtures/281_fsrs_extract_inline_reversed_multiline_line_numbers_and_fences.json"
+    },
+    {
+      "id": "282_fsrs_exact_forgetting_curve_and_retention_interval_scaling",
+      "description": "FSRS-4.5 forgetting curve R(t, S) = (1 + (19/81)*t/S)^(-0.5) satisfies exact R(0, S)=1.0, R(S, S)=0.90, and desired-retention interval scaling",
+      "fixture": "fixtures/282_fsrs_exact_forgetting_curve_and_retention_interval_scaling.json"
+    },
+    {
+      "id": "283_fsrs_initial_card_four_rating_monotonicity_and_bounds",
+      "description": "FSRS-4.5 initial card scheduling for Again/Hard/Good/Easy enforces exact S0/D0 bounds and Easy >= Good >= Hard >= Again monotonicity",
+      "fixture": "fixtures/283_fsrs_initial_card_four_rating_monotonicity_and_bounds.json"
+    },
+    {
+      "id": "284_fsrs_multi_review_stability_growth_and_leap_year_dates",
+      "description": "FSRS-4.5 multi-step Good/Easy progression grows stability monotonically and computes leap-year-exact ISO due dates",
+      "fixture": "fixtures/284_fsrs_multi_review_stability_growth_and_leap_year_dates.json"
+    },
+    {
+      "id": "285_fsrs_lapse_relearning_and_stability_recovery",
+      "description": "FSRS-4.5 Again rating on a Review card transitions to Relearning, increments lapses, reduces stability via Sf <= S, schedules 1-day interval, and recovers on Good",
+      "fixture": "fixtures/285_fsrs_lapse_relearning_and_stability_recovery.json"
+    },
+    {
+      "id": "286_fsrs_hard_penalty_vs_good_vs_easy_bonus_review_monotonicity",
+      "description": "Reviewed FSRS-4.5 card strictly obeys Easy >= Good >= Hard >= Again on scheduled interval and stability and reverse monotonicity on difficulty",
+      "fixture": "fixtures/286_fsrs_hard_penalty_vs_good_vs_easy_bonus_review_monotonicity.json"
+    },
+    {
+      "id": "287_fsrs_custom_desired_retention_targets_and_error_validation",
+      "description": "Custom FSRS-4.5 retention targets scale intervals predictably and invalid retention/ratings/dates return typed errors",
+      "fixture": "fixtures/287_fsrs_custom_desired_retention_targets_and_error_validation.json"
+    },
+    {
+      "id": "288_fsrs_sqlite_wal_persistence_reopen_and_review_log_audit",
+      "description": "FSRS-4.5 card state and chronological fsrs_review_log audit entries persist durably across SQLite WAL close and reopen",
+      "fixture": "fixtures/288_fsrs_sqlite_wal_persistence_reopen_and_review_log_audit.json"
+    },
+    {
+      "id": "289_fsrs_resync_preserves_schedules_updates_lines_and_prunes_deleted",
+      "description": "Resyncing modified #flashcards notes updates source line numbers while preserving existing FSRS-4.5 scheduling state, adding new cards, and pruning deleted cards",
+      "fixture": "fixtures/289_fsrs_resync_preserves_schedules_updates_lines_and_prunes_deleted.json"
+    },
+    {
+      "id": "290_fsrs_deck_filtering_and_bidirectional_card_independence",
+      "description": "Reversed ::: cards maintain independent Forward and Reverse FSRS-4.5 schedules in SQLite and support exact per-deck filtering",
+      "fixture": "fixtures/290_fsrs_deck_filtering_and_bidirectional_card_independence.json"
+    },
+    {
+      "id": "291_fsrs_30_day_review_load_forecast_overdue_new_and_scheduled",
+      "description": "FSRS-4.5 stats computes a deterministic 30-day review-load forecast grouping overdue/new cards on day 0 and future scheduled cards at exact day offsets",
+      "fixture": "fixtures/291_fsrs_30_day_review_load_forecast_overdue_new_and_scheduled.json"
+    },
+    {
+      "id": "292_fsrs_same_day_review_and_heavily_overdue_retrievability_decay",
+      "description": "FSRS-4.5 cleanly handles both same-day (t=0, R=1.0) reviews and heavily overdue (t=90d) cards with valid retrievability and monotonic intervals",
+      "fixture": "fixtures/292_fsrs_same_day_review_and_heavily_overdue_retrievability_decay.json"
+    },
+    {
+      "id": "293_fsrs_multi_section_deck_switching_and_overdue_stats",
+      "description": "Inline #flashcards/<deck> section switching assigns each card to its active deck and tracks overdue counts on later reference dates",
+      "fixture": "fixtures/293_fsrs_multi_section_deck_switching_and_overdue_stats.json"
+    },
+    {
+      "id": "294_excalidraw_all_seven_primitive_elements_to_svg",
+      "description": "Excalidraw parser & SVG renderer handles rectangle, ellipse, diamond, line, arrow, text, and freedraw pressure points while omitting deleted elements",
+      "fixture": "fixtures/294_excalidraw_all_seven_primitive_elements_to_svg.json"
+    },
+    {
+      "id": "295_excalidraw_multiline_text_alignment_fonts_and_container_binding",
+      "description": "Excalidraw text renderer handles multiline tspan lines, fontFamily 1/2/3, alignment, containerId centering fallback, and ## Text Elements ^id hydration",
+      "fixture": "fixtures/295_excalidraw_multiline_text_alignment_fonts_and_container_binding.json"
+    },
+    {
+      "id": "296_excalidraw_styles_dashed_dotted_opacity_rotation_and_arrowheads",
+      "description": "Excalidraw renderer supports dashed/dotted strokes, hachure fill opacity, rotation transforms, closed line polygons, and arrow/triangle/dot/bar arrowheads",
+      "fixture": "fixtures/296_excalidraw_styles_dashed_dotted_opacity_rotation_and_arrowheads.json"
+    },
+    {
+      "id": "297_excalidraw_negative_dimensions_empty_scene_and_raw_json",
+      "description": "Excalidraw renderer normalizes negative width/height boxes, renders empty placeholder SVGs cleanly, and parses raw .excalidraw JSON",
+      "fixture": "fixtures/297_excalidraw_negative_dimensions_empty_scene_and_raw_json.json"
+    },
+    {
+      "id": "298_excalidraw_compressed_json_lz_string_base64_block",
+      "description": "Excalidraw parser natively decodes Obsidian Excalidraw compressed-json LZ-String Base64 blocks in pure safe Rust and emits full SVG",
+      "fixture": "fixtures/298_excalidraw_compressed_json_lz_string_base64_block.json"
+    },
+    {
+      "id": "299_excalidraw_xss_sanitization_colors_links_ids_and_text",
+      "description": "Excalidraw SVG renderer blocks XSS in text, element IDs, CSS colors, and javascript:/data: links while permitting safe https:// links with rel=noopener",
+      "fixture": "fixtures/299_excalidraw_xss_sanitization_colors_links_ids_and_text.json"
+    },
+    {
+      "id": "300_excalidraw_note_embed_and_standalone_render_in_markdown",
+      "description": "Markdown renderer resolves ![[System.excalidraw]] and ![[System.excalidraw.md]] embeds and standalone .excalidraw.md notes directly into inline Excalidraw SVGs",
+      "fixture": "fixtures/300_excalidraw_note_embed_and_standalone_render_in_markdown.json"
+    },
+    {
+      "id": "301_excalidraw_invalid_json_and_missing_block_typed_errors",
+      "description": "Malformed Excalidraw JSON, wrong type field, missing drawing block, and invalid compressed-json return typed VaultError::Diagram without panicking",
+      "fixture": "fixtures/301_excalidraw_invalid_json_and_missing_block_typed_errors.json"
+    },
+    {
+      "id": "302_excalidraw_plain_text_extraction_for_search_index",
+      "description": "extract_excalidraw_plain_text extracts visible text labels while omitting deleted text elements and JSON schema syntax",
+      "fixture": "fixtures/302_excalidraw_plain_text_extraction_for_search_index.json"
+    },
+    {
+      "id": "303_mermaid_flowchart_td_all_node_shapes_and_edge_styles",
+      "description": "Mermaid flowchart TD parser & SVG renderer supports all 8 node shapes and solid/dotted/thick/bidirectional labeled edges",
+      "fixture": "fixtures/303_mermaid_flowchart_td_all_node_shapes_and_edge_styles.json"
+    },
+    {
+      "id": "304_mermaid_flowchart_lr_rl_bt_directions_and_chained_multi_edges",
+      "description": "Mermaid flowchart supports LR/RL/BT orientations, chained edges (A --> B --> C), & fan-out/fan-in syntax, and semicolon-separated statements",
+      "fixture": "fixtures/304_mermaid_flowchart_lr_rl_bt_directions_and_chained_multi_edges.json"
+    },
+    {
+      "id": "305_mermaid_flowchart_subgraphs_comments_cycles_and_self_loops",
+      "description": "Mermaid flowchart handles subgraphs, %% comments, safe ignoring of click/style directives, cycle back-edges, and self-loops deterministically",
+      "fixture": "fixtures/305_mermaid_flowchart_subgraphs_comments_cycles_and_self_loops.json"
+    },
+    {
+      "id": "306_mermaid_sequence_participants_actors_arrows_and_autonumber",
+      "description": "Mermaid sequenceDiagram renderer supports title, autonumber, actor/participant aliases, all 8 arrow variants, and self-messages",
+      "fixture": "fixtures/306_mermaid_sequence_participants_actors_arrows_and_autonumber.json"
+    },
+    {
+      "id": "307_mermaid_sequence_activations_notes_and_uml_control_blocks",
+      "description": "Mermaid sequenceDiagram renders +/- and explicit activation bars, left/right/over multi-participant notes, and loop/alt/else/opt UML fragment frames",
+      "fixture": "fixtures/307_mermaid_sequence_activations_notes_and_uml_control_blocks.json"
+    },
+    {
+      "id": "308_mermaid_xss_escape_and_unsupported_dialect_fallback",
+      "description": "Mermaid SVG renderer strictly escapes XSS payloads and line breaks while unsupported dialects return typed errors and gracefully fall back to <pre class=mermaid>",
+      "fixture": "fixtures/308_mermaid_xss_escape_and_unsupported_dialect_fallback.json"
+    },
+    {
+      "id": "309_mermaid_deterministic_unique_marker_ids_across_multiple_diagrams",
+      "description": "Multiple Mermaid SVGs on the same page are byte-for-byte deterministic and emit distinct content-hashed marker IDs without DOM collisions",
+      "fixture": "fixtures/309_mermaid_deterministic_unique_marker_ids_across_multiple_diagrams.json"
+    },
+    {
+      "id": "310_mermaid_render_options_compat_vs_svg_mode",
+      "description": "RenderOptions::default preserves <pre class=mermaid> compatibility while render_diagrams_svg=true emits standalone inline SVG",
+      "fixture": "fixtures/310_mermaid_render_options_compat_vs_svg_mode.json"
+    },
+    {
+      "id": "311_export_book_embeds_excalidraw_mermaid_flowchart_and_sequence_svgs",
+      "description": "export-book automatically embeds Excalidraw .excalidraw.md SVGs, Mermaid flowchart SVGs, Mermaid sequenceDiagram SVGs, and Canvas SVGs with print CSS",
+      "fixture": "fixtures/311_export_book_embeds_excalidraw_mermaid_flowchart_and_sequence_svgs.json"
+    },
+    {
+      "id": "312_publish_embeds_excalidraw_and_mermaid_svgs_with_clean_search_index",
+      "description": "Digital garden publish automatically embeds Excalidraw and Mermaid SVGs on HTML pages and indexes clean Excalidraw text in search-index.json instead of raw JSON",
+      "fixture": "fixtures/312_publish_embeds_excalidraw_and_mermaid_svgs_with_clean_search_index.json"
+    },
+    {
+      "id": "313_publish_privacy_blocks_draft_excalidraw_and_private_flashcard_notes",
+      "description": "Publish strictly excludes draft/publish:false Excalidraw drawings and private #flashcards notes from HTML, search-index.json, graph.json, RSS, and sitemap",
+      "fixture": "fixtures/313_publish_privacy_blocks_draft_excalidraw_and_private_flashcard_notes.json"
+    },
+    {
+      "id": "314_pass13_scale_1000_fsrs_cards_and_50_diagrams_gate",
+      "description": "Scale gate: 1,000 FSRS-4.5 flashcards synced/rated/30-day-forecasted in SQLite WAL plus 50 Excalidraw & Mermaid diagrams rendered to SVG cleanly",
+      "fixture": "fixtures/314_pass13_scale_1000_fsrs_cards_and_50_diagrams_gate.json"
+    },
+    {
+      "id": "315_pass13_e2e_fsrs_spaced_repetition_excalidraw_mermaid_book_and_publish",
+      "description": "End-to-end Pass 13 workflow: #flashcards FSRS-4.5 SQLite WAL sync/due/rate/reopen/30d-forecast + Excalidraw & Mermaid SVG rendering integrated across export-book and publish with zero leaks",
+      "fixture": "fixtures/315_pass13_e2e_fsrs_spaced_repetition_excalidraw_mermaid_book_and_publish.json"
     }
   ]
 }

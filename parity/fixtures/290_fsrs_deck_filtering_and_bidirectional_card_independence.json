@@ -1,0 +1,54 @@
+{
+  "files": {
+    "Vocab/French.md": "---\ntags: [flashcards/french]\n---\nBonjour ::: Hello\n",
+    "Vocab/Rust.md": "# Study #flashcards/rust\nTrait :: Shared behavior interface\n"
+  },
+  "expected_notes": 2,
+  "fsrs_checks": {
+    "expected_extracted_count": 3,
+    "sqlite_workflow": {
+      "initial_date": "2026-12-10",
+      "expected_sync_added": 3,
+      "expected_decks": [
+        "french",
+        "rust"
+      ],
+      "ratings": [
+        {
+          "front": "Bonjour",
+          "direction": "forward",
+          "rating": "easy",
+          "date": "2026-12-10",
+          "expected_due_date": "2026-12-24"
+        }
+      ],
+      "reopen_verify_due": [
+        {
+          "date": "2026-12-10",
+          "deck": "french",
+          "expected_count": 1,
+          "expected_fronts": [
+            "Hello"
+          ]
+        },
+        {
+          "date": "2026-12-10",
+          "deck": "rust",
+          "expected_count": 1,
+          "expected_fronts": [
+            "Trait"
+          ]
+        },
+        {
+          "date": "2026-12-24",
+          "deck": "french",
+          "expected_count": 2,
+          "expected_fronts": [
+            "Bonjour",
+            "Hello"
+          ]
+        }
+      ]
+    }
+  }
+}

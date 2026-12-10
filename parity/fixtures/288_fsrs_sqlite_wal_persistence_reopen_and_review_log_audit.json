@@ -1,0 +1,65 @@
+{
+  "files": {
+    "Decks/Core.md": "---\ntags: [flashcards/core]\n---\nWhat is FTS5? :: SQLite full-text search extension\nWhat is WAL? :: Write-Ahead Logging\n"
+  },
+  "expected_notes": 1,
+  "fsrs_checks": {
+    "sqlite_workflow": {
+      "initial_date": "2026-12-10",
+      "expected_sync_added": 2,
+      "expected_decks": [
+        "core"
+      ],
+      "ratings": [
+        {
+          "front": "What is FTS5?",
+          "rating": "good",
+          "date": "2026-12-10",
+          "expected_phase": "review",
+          "expected_scheduled_days": 4,
+          "expected_due_date": "2026-12-14",
+          "expected_reps": 1
+        },
+        {
+          "front": "What is FTS5?",
+          "rating": "good",
+          "date": "2026-12-14",
+          "expected_phase": "review",
+          "expected_reps": 2
+        },
+        {
+          "front": "What is WAL?",
+          "rating": "easy",
+          "date": "2026-12-10",
+          "expected_phase": "review",
+          "expected_scheduled_days": 14,
+          "expected_due_date": "2026-12-24",
+          "expected_reps": 1
+        }
+      ],
+      "reopen_verify_due": [
+        {
+          "date": "2026-12-10",
+          "expected_count": 0
+        },
+        {
+          "date": "2026-12-24",
+          "expected_count": 1,
+          "expected_fronts": [
+            "What is WAL?"
+          ]
+        }
+      ],
+      "verify_history": [
+        {
+          "front": "What is FTS5?",
+          "expected_log_len": 2
+        },
+        {
+          "front": "What is WAL?",
+          "expected_log_len": 1
+        }
+      ]
+    }
+  }
+}

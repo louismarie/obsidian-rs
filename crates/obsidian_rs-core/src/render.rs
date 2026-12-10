@@ -59,6 +59,8 @@ pub struct RenderOptions {
     pub id_prefix: Option<String>,
     /// Optional mapping `canonical_note_path -> (chapter_anchor_id, chapter_id_prefix)` for rewriting internal links into single-file anchor links (used by `export-book`).
     pub note_anchor_map: Option<BTreeMap<String, (String, String)>>,
+    /// Render supported ` ```mermaid ` flowcharts/sequence diagrams natively to inline standalone SVGs (enabled automatically in `publish` and `export-book`).
+    pub render_diagrams_svg: bool,
 }
 
 impl Default for RenderOptions {
@@ -76,6 +78,7 @@ impl Default for RenderOptions {
             include_table_sort_meta: false,
             id_prefix: None,
             note_anchor_map: None,
+            render_diagrams_svg: false,
         }
     }
 }
@@ -307,6 +310,18 @@ fn render_note_inner(
     }
 
     let stripped_content = strip_obsidian_comments(&note.content);
+    if crate::diagrams::is_excalidraw_note(note) {
+        if let Ok(doc) = crate::diagrams::parse_excalidraw_from_markdown(&note.path, &note.content)
+        {
+            out.push_str(&format!(
+                "<div class=\"excalidraw-diagram\" data-diagram=\"excalidraw\" data-source=\"{}\"><div class=\"excalidraw-svg-wrap\">{}</div></div>\n",
+                escape_html(&note.path),
+                crate::diagrams::render_excalidraw_to_svg(&doc)
+            ));
+            return out;
+        }
+    }
+
     let lines: Vec<&str> = stripped_content.lines().collect();
     let (_, body_start) = parse_frontmatter(&lines);
     let body_lines = lines.get(body_start..).unwrap_or(&[]);
@@ -492,6 +507,16 @@ fn render_blocks(
             }
 
             if lang.eq_ignore_ascii_case("mermaid") {
+                if opts.render_diagrams_svg {
+                    if let Ok(svg) = crate::diagrams::render_mermaid_to_svg(&code_body) {
+                        out.push_str(
+                            "<div class=\"mermaid-diagram mermaid-svg-diagram\" data-diagram=\"mermaid\" data-rendered=\"svg\"><div class=\"mermaid-svg-wrap\">",
+                        );
+                        out.push_str(&svg);
+                        out.push_str("</div></div>\n");
+                        continue;
+                    }
+                }
                 out.push_str("<div class=\"mermaid-diagram\" data-diagram=\"mermaid\"><pre class=\"mermaid\">");
                 out.push_str(&escape_html(&code_body));
                 out.push_str("</pre></div>\n");
@@ -1470,6 +1495,22 @@ fn render_embed_html(
 
         if depth < opts.max_embed_depth {
             if let Some(target_note) = v.notes.get(res_path) {
+                if matches!(anchor, EmbedAnchor::Full)
+                    && crate::diagrams::is_excalidraw_note(target_note)
+                {
+                    if let Ok(doc) = crate::diagrams::parse_excalidraw_from_markdown(
+                        &target_note.path,
+                        &target_note.content,
+                    ) {
+                        return format!(
+                            "<div class=\"internal-embed excalidraw-embed\" data-target=\"{}\" data-diagram=\"excalidraw\"><div class=\"embed-title\">{}</div><div class=\"embed-body excalidraw-svg-wrap\">{}</div></div>",
+                            escape_html(&data_target),
+                            escape_html(alias.unwrap_or(res_path)),
+                            crate::diagrams::render_excalidraw_to_svg(&doc)
+                        );
+                    }
+                }
+
                 let mut child_opts = opts.clone();
                 child_opts.include_frontmatter = false;
 

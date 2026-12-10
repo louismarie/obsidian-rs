@@ -87,6 +87,8 @@ pub struct PublishReport {
     pub tag_pages: usize,
     pub copied_assets: usize,
     pub rss_items: usize,
+    #[serde(default)]
+    pub rendered_diagrams: usize,
     pub output_files: Vec<String>,
     pub elapsed_ms: f64,
 }
@@ -149,7 +151,8 @@ pub fn publish_vault(
     let (pub_idx, skipped_drafts, skipped_unpublished) =
         filter_published_vault(&raw_idx, &attachments, config);
 
-    let (generated, rss_items) = build_static_site_files(&pub_idx, &attachments, config);
+    let (generated, rss_items, rendered_diagrams) =
+        build_static_site_files(&pub_idx, &attachments, config);
 
     fs::create_dir_all(out_dir).map_err(|source| VaultError::Io {
         path: out_dir.to_path_buf(),
@@ -203,6 +206,7 @@ pub fn publish_vault(
         tag_pages,
         copied_assets,
         rss_items,
+        rendered_diagrams,
         output_files: output_files.into_iter().collect(),
         elapsed_ms,
     })
@@ -228,7 +232,8 @@ pub fn publish_vault_in_memory(
     let (pub_idx, skipped_drafts, skipped_unpublished) =
         filter_published_vault(&raw_idx, &attachments, config);
 
-    let (generated, rss_items) = build_static_site_files(&pub_idx, &attachments, config);
+    let (generated, rss_items, rendered_diagrams) =
+        build_static_site_files(&pub_idx, &attachments, config);
     let output_files: Vec<String> = generated.keys().cloned().collect();
     let report = PublishReport {
         site_title: config.site_title.clone(),
@@ -239,6 +244,7 @@ pub fn publish_vault_in_memory(
         tag_pages: pub_idx.tags.len(),
         copied_assets: 0,
         rss_items,
+        rendered_diagrams,
         output_files,
         elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
     };
@@ -379,7 +385,7 @@ fn build_static_site_files(
     idx: &VaultIndex,
     attachments: &BTreeSet<String>,
     config: &PublishConfig,
-) -> (BTreeMap<String, String>, usize) {
+) -> (BTreeMap<String, String>, usize, usize) {
     let mut out: BTreeMap<String, String> = BTreeMap::new();
     let safe_base_url = sanitize_base_url(&config.base_url);
 
@@ -412,6 +418,7 @@ fn build_static_site_files(
     let mut search_docs: Vec<SearchIndexDoc> = Vec::with_capacity(idx.notes.len());
     let mut graph_nodes: Vec<StaticGraphNode> = Vec::with_capacity(idx.notes.len());
     let mut sitemap_urls: BTreeMap<String, Option<String>> = BTreeMap::new();
+    let mut rendered_diagrams = 0usize;
     sitemap_urls.insert("index.html".to_string(), None);
 
     for note in idx.notes.values() {
@@ -428,10 +435,15 @@ fn build_static_site_files(
             asset_link_prefix: format!("{rel_root}assets/"),
             max_embed_depth: config.max_embed_depth,
             include_table_sort_meta: false,
+            render_diagrams_svg: true,
             ..RenderOptions::default()
         };
 
         let body_html = render_note_to_html(note, Some(idx), &render_opts);
+        rendered_diagrams += body_html
+            .matches("class=\"obsidian-excalidraw-svg\"")
+            .count()
+            + body_html.matches("class=\"obsidian-mermaid-svg ").count();
         let local_graph_html = if config.include_local_graph {
             render_local_graph_svg(note, idx, &rel_root)
         } else {
@@ -458,8 +470,14 @@ fn build_static_site_files(
         out.insert(html_rel.clone(), page_html);
         sitemap_urls.insert(html_rel.clone(), note_date);
 
-        // Search index entry (comments + dangerous HTML stripped)
-        let plain_body = strip_frontmatter_for_search(&note.content);
+        // Search index entry (comments + dangerous HTML stripped; Excalidraw extracts clean text labels)
+        let plain_body = if crate::diagrams::is_excalidraw_note(note) {
+            crate::diagrams::parse_excalidraw_from_markdown(&note.path, &note.content)
+                .map(|doc| crate::diagrams::extract_excalidraw_plain_text(&doc))
+                .unwrap_or_else(|_| strip_frontmatter_for_search(&note.content))
+        } else {
+            strip_frontmatter_for_search(&note.content)
+        };
         let excerpt: String = plain_body.chars().take(220).collect();
         search_docs.push(SearchIndexDoc {
             path: note.path.clone(),
@@ -514,6 +532,7 @@ fn build_static_site_files(
             asset_link_prefix: "assets/".to_string(),
             max_embed_depth: config.max_embed_depth,
             include_table_sort_meta: false,
+            render_diagrams_svg: true,
             ..RenderOptions::default()
         };
         let rendered = render_note_to_html(note, Some(idx), &render_opts);
@@ -727,7 +746,7 @@ fn build_static_site_files(
     let (feed_xml, rss_items) = build_rss_feed_xml(idx, &safe_base_url, config);
     out.insert("feed.xml".to_string(), feed_xml);
 
-    (out, rss_items)
+    (out, rss_items, rendered_diagrams)
 }
 
 /// Build an inline, zero-JS, strictly sanitized local-neighborhood SVG graph for a published note.
@@ -1584,7 +1603,9 @@ th { background: var(--elevated); }
 .frontmatter-properties { background: var(--elevated); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; font-size: 12.5px; }
 .prop-row { display: flex; gap: 12px; }
 .prop-key { color: var(--muted); min-width: 110px; font-weight: 600; }
-.internal-embed.note-embed { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 10px 14px; margin: 12px 0; }
+.internal-embed.note-embed, .internal-embed.excalidraw-embed { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 10px 14px; margin: 12px 0; }
+.excalidraw-svg-wrap, .mermaid-svg-wrap, .canvas-svg-wrap { overflow-x: auto; text-align: center; margin: 10px 0; }
+.obsidian-excalidraw-svg, .obsidian-mermaid-svg, .obsidian-canvas-svg { max-width: 100%; height: auto; display: block; margin: 0 auto; border-radius: 6px; }
 .internal-embed.embed-cycle { border: 1px solid var(--red); border-left: 3px solid var(--red); border-radius: 6px; padding: 8px 12px; margin: 10px 0; color: var(--red); font-size: 13px; }
 .base-view { margin: 16px 0; }
 .base-view-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; font-weight: 600; }

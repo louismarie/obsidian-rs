@@ -1,0 +1,41 @@
+{
+  "files": {
+    "A.md": "# Leap\n"
+  },
+  "expected_notes": 1,
+  "fsrs_checks": {
+    "progression_check": {
+      "initial_date": "2024-02-26",
+      "retention": 0.9,
+      "steps": [
+        {
+          "rating": "good",
+          "date": "2024-02-26",
+          "expected_phase": "review",
+          "expected_reps": 1,
+          "expected_lapses": 0,
+          "expected_scheduled_days": 4,
+          "expected_due_date": "2024-03-01"
+        },
+        {
+          "rating": "good",
+          "date": "2024-03-01",
+          "expected_phase": "review",
+          "expected_reps": 2,
+          "expected_lapses": 0,
+          "expect_stability_growth": true,
+          "min_stability": 10.0
+        },
+        {
+          "rating": "easy",
+          "date": "2024-03-16",
+          "expected_phase": "review",
+          "expected_reps": 3,
+          "expected_lapses": 0,
+          "expect_stability_growth": true,
+          "min_stability": 40.0
+        }
+      ]
+    }
+  }
+}
