@@ -1,0 +1,30 @@
+{
+  "files": {
+    "Index.md": "# Science Book\n[[Ch1]]\n[[Ch2]]\n",
+    "Ch1.md": "# Physics\n> [!tip]+ Key Law\n> Energy is $E = mc^2$[^1].\n\n| Quantity | Unit |\n| :--- | ---: |\n| Energy | J |\n\n%%PRIVATE_DRAFT_SECRET%%\n\n[^1]: Einstein 1905.\n",
+    "Ch2.md": "# Computing\n$$O(n \\log n)$$\n\nLower bound note[^1].\n\n[^1]: Comparison sorting lower bound.\n"
+  },
+  "book_export_checks": [
+    {
+      "root_note": "Index.md",
+      "expected_chapters": [
+        "Index.md",
+        "Ch1.md",
+        "Ch2.md"
+      ],
+      "expected_html_contains": [
+        "callout-tip",
+        "math-inline",
+        "math-block",
+        "id=\"ch1-fn-1\"",
+        "id=\"ch2-fn-1\"",
+        "href=\"#ch1-fnref-1\"",
+        "href=\"#ch2-fnref-1\"",
+        "<table>"
+      ],
+      "expected_html_not_contains": [
+        "PRIVATE_DRAFT_SECRET"
+      ]
+    }
+  ]
+}

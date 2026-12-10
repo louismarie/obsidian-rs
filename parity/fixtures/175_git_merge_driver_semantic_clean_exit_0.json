@@ -1,0 +1,23 @@
+{
+  "files": {},
+  "git_merge_driver_checks": [
+    {
+      "strategy": "semantic",
+      "base": "---\ntags:\n  - core\nstatus: draft\n---\n# Intro\nBase intro.\n\n# Tasks\n- [ ] Task A\n",
+      "ours": "---\ntags:\n  - core\n  - rust\nstatus: active\n---\n# Intro\nUpdated intro.\n\n# Tasks\n- [ ] Task A\n",
+      "theirs": "---\ntags:\n  - core\n  - git\nstatus: draft\n---\n# Intro\nBase intro.\n\n# Tasks\n- [x] Task A\n",
+      "expected_exit_code": 0,
+      "expected_clean": true,
+      "expected_contains": [
+        "rust",
+        "git",
+        "status: active",
+        "Updated intro.",
+        "- [x] Task A"
+      ],
+      "expected_not_contains": [
+        "<<<<<<<"
+      ]
+    }
+  ]
+}

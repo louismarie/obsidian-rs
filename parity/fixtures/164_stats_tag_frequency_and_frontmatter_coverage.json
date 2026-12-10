@@ -1,0 +1,26 @@
+{
+  "files": {
+    "A.md": "---\nstatus: active\nowner: alice\ntags: [rust, core]\n---\nBody #rust\n",
+    "B.md": "---\nstatus: review\n---\nBody #rust #cli\n",
+    "C.md": "Plain note #core\n",
+    "D.md": "Untagged note without frontmatter.\n"
+  },
+  "vault_stats_check": {
+    "expected_fields": {
+      "note_count": 4,
+      "tags.unique_tags": 3,
+      "tags.tagged_notes": 3,
+      "tags.untagged_notes": 1,
+      "frontmatter.notes_with_frontmatter": 2,
+      "frontmatter.notes_without_frontmatter": 2,
+      "frontmatter.coverage_pct": 50.0,
+      "frontmatter.unique_properties": 3,
+      "frontmatter.property_coverage.status": 2,
+      "frontmatter.property_coverage.owner": 1
+    },
+    "expected_markdown_contains": [
+      "## Top Tags",
+      "#rust"
+    ]
+  }
+}

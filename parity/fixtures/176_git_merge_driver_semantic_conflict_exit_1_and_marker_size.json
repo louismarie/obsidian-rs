@@ -1,0 +1,21 @@
+{
+  "files": {},
+  "git_merge_driver_checks": [
+    {
+      "strategy": "semantic",
+      "marker_size": 9,
+      "show_base": true,
+      "base": "---\nstatus: draft\n---\n# Body\nOriginal line.\n",
+      "ours": "---\nstatus: active\n---\n# Body\nOurs line.\n",
+      "theirs": "---\nstatus: archived\n---\n# Body\nTheirs line.\n",
+      "expected_exit_code": 1,
+      "expected_clean": false,
+      "expected_contains": [
+        "<<<<<<<<< ours",
+        "||||||||| base",
+        "=========",
+        ">>>>>>>>> theirs"
+      ]
+    }
+  ]
+}

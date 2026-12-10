@@ -1,0 +1,15 @@
+{
+  "files": {
+    "Work/Alpha/Design.md": "# Work Alpha Design\n",
+    "Personal/Alpha/Design.md": "# Personal Alpha Design\n",
+    "Work/Alpha/Index.md": "See [[Alpha/Design]].\n"
+  },
+  "fix_links_check": {
+    "expected_total_rewrites": 1,
+    "expected_file_contains": {
+      "Work/Alpha/Index.md": [
+        "[[Work/Alpha/Design|Alpha/Design]]"
+      ]
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "files": {
+    "Handbook.md": "---\ntitle: Complete Engineering Guide\nstatus: draft\n---\n# Complete Engineering Guide\n- [[Projects/Alpha/Overview|Alpha]]\n- [[Projects/Beta/Overview|Beta]]\n- [[Projects/Alpha/Tasks]]\n",
+    "Projects/Alpha/Overview.md": "# Alpha Overview\n![[Architecture.canvas]]\n",
+    "Projects/Beta/Overview.md": "# Beta Overview\nBeta operations.\n",
+    "Projects/Alpha/Tasks.md": "# Alpha Tasks\nSee [[Overview]] and [[Overview]].\n- [x] Ship exporter\n",
+    "Architecture.canvas": "{\"nodes\": [{\"id\": \"a\", \"type\": \"file\", \"x\": 0, \"y\": 0, \"width\": 200, \"height\": 90, \"file\": \"Projects/Alpha/Overview.md\"}, {\"id\": \"b\", \"type\": \"text\", \"x\": 260, \"y\": 0, \"width\": 200, \"height\": 90, \"text\": \"Print HTML Book\"}], \"edges\": [{\"id\": \"e1\", \"fromNode\": \"a\", \"toNode\": \"b\", \"label\": \"exports\"}]}"
+  },
+  "pass9_e2e_check": {
+    "mode": "workflow"
+  }
+}

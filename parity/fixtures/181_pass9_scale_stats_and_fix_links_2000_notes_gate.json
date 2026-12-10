@@ -1,0 +1,10 @@
+{
+  "synthetic": {
+    "note_count": 2000
+  },
+  "expected_notes": 2000,
+  "pass9_e2e_check": {
+    "mode": "scale_stats_fix_links",
+    "max_stats_ms": 250.0
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "files": {
+    "TOC.md": "# Guide\n[[Setup]]\n[[Usage]]\n",
+    "Setup.md": "# Setup\nAfter installing, jump to [[Usage]], [[Usage#CLI Flags|Flags]], [[Usage#^tip1]], or [Usage MD](Usage.md#CLI%20Flags).\n",
+    "Usage.md": "# Usage\n## CLI Flags\nPass `--json` for machine output ^tip1\n"
+  },
+  "book_export_checks": [
+    {
+      "root_note": "TOC.md",
+      "expected_html_contains": [
+        "book-cross-ref",
+        "href=\"#chapter-2-usage\"",
+        "href=\"#ch2-cli-flags\"",
+        "href=\"#ch2-block-tip1\"",
+        "id=\"ch2-cli-flags\"",
+        "id=\"ch2-block-tip1\""
+      ]
+    }
+  ]
+}

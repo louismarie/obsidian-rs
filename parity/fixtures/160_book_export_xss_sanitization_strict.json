@@ -1,0 +1,23 @@
+{
+  "files": {
+    "Root.md": "---\ntitle: Safe <script>alert(1)</script> Book\nauthor: <img src=x onerror=alert(2)>\n---\n# Root\n[[Evil]]\n",
+    "Evil.md": "# Evil\n<script>alert(3)</script>\n<iframe src=\"https://evil.test\"></iframe>\n<svg onload=alert(4)><foreignObject><script>alert(5)</script></foreignObject></svg>\n[click](javascript:alert(6))\n![[Bad.canvas]]\n",
+    "Bad.canvas": "{\"nodes\": [{\"id\": \"n1\", \"type\": \"text\", \"x\": 0, \"y\": 0, \"width\": 200, \"height\": 80, \"text\": \"<script>alert(7)</script>\", \"color\": \"javascript:alert(8)\"}, {\"id\": \"n2\", \"type\": \"link\", \"x\": 240, \"y\": 0, \"width\": 200, \"height\": 80, \"url\": \"javascript:alert(9)\"}], \"edges\": []}"
+  },
+  "book_export_checks": [
+    {
+      "root_note": "Root.md",
+      "expected_html_contains": [
+        "[unsafe url]"
+      ],
+      "expected_html_not_contains": [
+        "<script>",
+        "<iframe",
+        "<foreignObject",
+        "<foreignobject",
+        "href=\"javascript:",
+        "javascript:alert"
+      ]
+    }
+  ]
+}

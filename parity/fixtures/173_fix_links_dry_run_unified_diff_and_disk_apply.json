@@ -1,0 +1,18 @@
+{
+  "files": {
+    "TeamA/Roadmap.md": "# Team A Roadmap\n",
+    "TeamB/Roadmap.md": "# Team B Roadmap\n",
+    "TeamA/Sprint.md": "Tracks [[Roadmap]].\n",
+    "TeamB/Sprint.md": "Tracks [[Roadmap]].\n"
+  },
+  "fix_links_check": {
+    "expected_ambiguous_stems": 2,
+    "expected_total_rewrites": 2,
+    "verify_disk_apply": true,
+    "expected_diff_contains": [
+      "--- a/TeamA/Sprint.md",
+      "+++ b/TeamA/Sprint.md",
+      "+Tracks [[TeamA/Roadmap|Roadmap]]."
+    ]
+  }
+}

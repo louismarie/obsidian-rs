@@ -1,0 +1,19 @@
+{
+  "files": {
+    "Dir1/Note.md": "# Note 1\n",
+    "Dir2/Note.md": "# Note 2\n",
+    "Unique.md": "# Unique\n",
+    "Dir1/Doc.md": "---\nref: \"[[Note]]\"\n---\nReal [[Note]] and [[Unique]] and `[[Note]]`.\n```markdown\n[[Note]]\n```\n"
+  },
+  "fix_links_check": {
+    "expected_ambiguous_stems": 1,
+    "expected_total_rewrites": 1,
+    "expected_file_contains": {
+      "Dir1/Doc.md": [
+        "ref: \"[[Note]]\"",
+        "Real [[Dir1/Note|Note]] and [[Unique]] and `[[Note]]`.",
+        "```markdown\n[[Note]]\n```"
+      ]
+    }
+  }
+}

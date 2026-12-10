@@ -1,0 +1,24 @@
+{
+  "files": {
+    "TOC.md": "# Published Book\n[[PublicCh]]\n[[DraftCh]]\n",
+    "PublicCh.md": "---\npublish: true\n---\n# Public Chapter\nReady for print.\n",
+    "DraftCh.md": "---\ndraft: true\n---\n# Work In Progress\nDo not print.\n"
+  },
+  "book_export_checks": [
+    {
+      "root_note": "TOC.md",
+      "skip_drafts": true,
+      "disk_roundtrip": true,
+      "expected_chapters": [
+        "TOC.md",
+        "PublicCh.md"
+      ],
+      "expected_html_contains": [
+        "Ready for print."
+      ],
+      "expected_html_not_contains": [
+        "Do not print."
+      ]
+    }
+  ]
+}

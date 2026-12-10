@@ -1,0 +1,21 @@
+{
+  "files": {
+    "A/Spec.md": "# Spec A\n## API\nLine ^b1\n",
+    "B/Spec.md": "# Spec B\n",
+    "A/Guide.md": "Links: [[Spec|Custom]], [[Spec#API]], [[Spec#API|API Ref]], [[Spec#^b1]], ![[Spec#API]].\n| Col |\n| --- |\n| [[Spec\\|TableAlias]] |\n"
+  },
+  "fix_links_check": {
+    "expected_ambiguous_stems": 1,
+    "expected_total_rewrites": 6,
+    "expected_file_contains": {
+      "A/Guide.md": [
+        "[[A/Spec|Custom]]",
+        "[[A/Spec#API]]",
+        "[[A/Spec#API|API Ref]]",
+        "[[A/Spec#^b1]]",
+        "![[A/Spec#API]]",
+        "[[A/Spec\\|TableAlias]]"
+      ]
+    }
+  }
+}

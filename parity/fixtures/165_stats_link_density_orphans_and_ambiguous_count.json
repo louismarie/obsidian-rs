@@ -1,0 +1,20 @@
+{
+  "files": {
+    "Projects/Alpha/Overview.md": "Alpha overview.\n",
+    "Projects/Beta/Overview.md": "Beta overview.\n",
+    "Projects/Alpha/Index.md": "See [[Overview]] and [[MissingNote]].\n",
+    "Orphan.md": "Isolated note.\n"
+  },
+  "vault_stats_check": {
+    "expected_fields": {
+      "note_count": 4,
+      "links.resolved_links": 1,
+      "links.unresolved_links": 1,
+      "links.link_density": 0.25,
+      "links.orphan_count": 2,
+      "links.orphan_pct": 50.0,
+      "links.dead_link_count": 1,
+      "links.ambiguous_wikilink_count": 1
+    }
+  }
+}

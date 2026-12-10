@@ -1,0 +1,33 @@
+{
+  "files": {
+    "Projects/Alpha/Overview.md": "# Alpha Overview\n",
+    "Projects/Beta/Overview.md": "# Beta Overview\n",
+    "Projects/Alpha/Tasks.md": "Refer to [[Overview]].\n",
+    "Projects/Beta/Sub/Deep.md": "Refer to [[Overview]].\n",
+    "Home.md": "Top-level [[Overview]].\n"
+  },
+  "fix_links_check": {
+    "expected_ambiguous_stems": 1,
+    "expected_total_rewrites": 3,
+    "expected_files_modified": [
+      "Home.md",
+      "Projects/Alpha/Tasks.md",
+      "Projects/Beta/Sub/Deep.md"
+    ],
+    "expected_file_contains": {
+      "Projects/Alpha/Tasks.md": [
+        "[[Projects/Alpha/Overview|Overview]]"
+      ],
+      "Projects/Beta/Sub/Deep.md": [
+        "[[Projects/Beta/Overview|Overview]]"
+      ],
+      "Home.md": [
+        "[[Projects/Beta/Overview|Overview]]"
+      ]
+    },
+    "expected_diff_contains": [
+      "--- a/Projects/Alpha/Tasks.md",
+      "+Refer to [[Projects/Alpha/Overview|Overview]]."
+    ]
+  }
+}

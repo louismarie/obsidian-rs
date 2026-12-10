@@ -1,0 +1,20 @@
+{
+  "files": {},
+  "vault_stats_check": {
+    "expected_fields": {
+      "note_count": 0,
+      "word_counts.total_words": 0,
+      "word_counts.mean_words": 0.0,
+      "links.orphan_pct": 0.0,
+      "graph.diameter": 0,
+      "graph.clustering_coefficient": 0.0,
+      "tasks.completion_rate_pct": 0.0,
+      "flashcards.retention_rate_pct": 0.0,
+      "frontmatter.coverage_pct": 0.0
+    },
+    "expected_markdown_contains": [
+      "# Vault Health Metrics",
+      "**Notes:** 0"
+    ]
+  }
+}

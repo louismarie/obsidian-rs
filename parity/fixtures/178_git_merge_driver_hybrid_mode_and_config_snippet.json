@@ -1,0 +1,35 @@
+{
+  "files": {},
+  "git_merge_driver_checks": [
+    {
+      "strategy": "hybrid",
+      "check_config_snippet": true,
+      "base": "---\nstatus: draft\ntags: [sync]\n---\n# Section\nSame base line.\n",
+      "ours": "---\nstatus: active\ntags: [sync, local]\n---\n# Section\nSame base line.\nAdded by ours.\n",
+      "theirs": "---\nstatus: review\ntags: [sync, remote]\n---\n# Section\nSame base line.\n",
+      "expected_exit_code": 0,
+      "expected_clean": true,
+      "expected_contains": [
+        "local",
+        "remote",
+        "Added by ours."
+      ],
+      "expected_not_contains": [
+        "<<<<<<<"
+      ]
+    },
+    {
+      "strategy": "hybrid",
+      "base": "---\nstatus: draft\n---\n# Section\nLine X\n",
+      "ours": "---\nstatus: active\n---\n# Section\nLine Ours\n",
+      "theirs": "---\nstatus: review\n---\n# Section\nLine Theirs\n",
+      "expected_exit_code": 1,
+      "expected_clean": false,
+      "expected_contains": [
+        "<<<<<<< ours",
+        "Line Ours",
+        "Line Theirs"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "files": {},
+  "git_merge_driver_checks": [
+    {
+      "strategy": "semantic",
+      "disk_in_place": true,
+      "logical_path": "Notes/Spec.md",
+      "base": "# Spec\n## Part A\nAlpha\n\n## Part B\nBeta\n",
+      "ours": "# Spec\n## Part A\nAlpha v2\n\n## Part B\nBeta\n",
+      "theirs": "# Spec\n## Part A\nAlpha\n\n## Part B\nBeta v2\n",
+      "expected_exit_code": 0,
+      "expected_clean": true,
+      "expected_contains": [
+        "Alpha v2",
+        "Beta v2"
+      ]
+    }
+  ]
+}

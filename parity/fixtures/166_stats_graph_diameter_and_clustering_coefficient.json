@@ -1,0 +1,22 @@
+{
+  "files": {
+    "N1.md": "[[N2]]\n",
+    "N2.md": "[[N3]]\n",
+    "N3.md": "[[N4]]\n",
+    "N4.md": "End of path.\n",
+    "T1.md": "[[T2]] [[T3]]\n",
+    "T2.md": "[[T3]]\n",
+    "T3.md": "Triangle vertex.\n"
+  },
+  "vault_stats_check": {
+    "expected_fields": {
+      "note_count": 7,
+      "graph.connected_components": 2,
+      "graph.largest_component_size": 4,
+      "graph.diameter": 3,
+      "graph.average_shortest_path": 1.6667,
+      "graph.clustering_coefficient": 0.428571,
+      "graph.global_transitivity": 0.6
+    }
+  }
+}

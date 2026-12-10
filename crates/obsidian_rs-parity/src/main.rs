@@ -2,25 +2,30 @@
 
 use clap::{Parser, Subcommand};
 use obsidian_rs_core::{
-    apply_refactor_prop_in_memory, apply_refactor_tag_in_memory, apply_rename_in_memory,
-    auto_layout_canvas, auto_layout_canvas_in_vault, canvas_group_contains_node, crdt_merge_notes,
-    create_encrypted_snapshot, create_encrypted_snapshot_bytes, create_note_from_template,
-    create_or_open_daily_note, create_unvalidated_zip_for_test, create_zip_bytes,
-    decrypt_snapshot_bytes, detect_dangling_canvas_refs, diagnose_footnotes, dispatch_obsidian_uri,
-    dispatch_obsidian_uri_multi_vault, doctor_vault, encrypt_raw_archive_payload,
-    expand_template_with_metadata, export_hugo_in_memory, export_json_graph,
-    extract_vault_flashcards, find_related_notes, generate_synthetic_vault,
-    generate_synthetic_vault_in_memory, hybrid_search, hybrid_search_with_store,
-    import_logseq_in_memory, import_notion_zip_bytes, import_roam_json_in_memory, index_directory,
-    index_vault, inspect_canvas_graph_sync, lint_directory, lint_index, lint_vault,
-    merge_markdown_three_way, pack_unvalidated_archive_for_test, parse_base, parse_canvas,
-    parse_lint_schema, parse_obsidian_uri, publish_vault, publish_vault_in_memory, quick_switch,
-    refactor_prop_in_vault, refactor_tag_in_vault, rename_note_in_vault, render_base_view_to_html,
-    render_note_to_html, render_synthetic_note, restore_encrypted_snapshot, sanitize_html,
-    start_server, start_vault_watch, strip_obsidian_comments, validate_safe_vault_rel_path,
-    verify_encrypted_snapshot, CanvasLayoutAlgorithm, CanvasLayoutConfig, CanvasLayoutDirection,
-    CanvasNodeKind, CrdtNoteDoc, DailyNoteConfig, DataviewResult, FederatedSearchConfig,
-    FederatedSearchMode, FederatedVaults, FoldState, GraphAnalyticsConfig, HugoExportConfig,
+    apply_fix_links_in_memory, apply_refactor_prop_in_memory, apply_refactor_tag_in_memory,
+    apply_rename_in_memory, auto_layout_canvas, auto_layout_canvas_in_vault,
+    canvas_group_contains_node, compute_vault_stats, compute_vault_stats_from_directory,
+    crdt_merge_notes, create_encrypted_snapshot, create_encrypted_snapshot_bytes,
+    create_note_from_template, create_or_open_daily_note, create_unvalidated_zip_for_test,
+    create_zip_bytes, decrypt_snapshot_bytes, detect_dangling_canvas_refs, diagnose_footnotes,
+    dispatch_obsidian_uri, dispatch_obsidian_uri_multi_vault, doctor_vault,
+    encrypt_raw_archive_payload, expand_template_with_metadata, export_book_in_memory,
+    export_book_to_file, export_hugo_in_memory, export_json_graph, extract_vault_flashcards,
+    find_related_notes, fix_links_in_vault, generate_synthetic_vault,
+    generate_synthetic_vault_in_memory, git_merge_driver_config_snippet, hybrid_search,
+    hybrid_search_with_store, import_logseq_in_memory, import_notion_zip_bytes,
+    import_roam_json_in_memory, index_directory, index_vault, inspect_canvas_graph_sync,
+    lint_directory, lint_index, lint_vault, merge_markdown_three_way,
+    pack_unvalidated_archive_for_test, parse_base, parse_canvas, parse_lint_schema,
+    parse_obsidian_uri, plan_fix_links_in_memory, publish_vault, publish_vault_in_memory,
+    quick_switch, refactor_prop_in_vault, refactor_tag_in_vault, rename_note_in_vault,
+    render_base_view_to_html, render_canvas_to_svg, render_note_to_html, render_synthetic_note,
+    restore_encrypted_snapshot, run_git_merge_driver_files, run_git_merge_driver_in_memory,
+    sanitize_html, start_server, start_vault_watch, strip_obsidian_comments,
+    validate_safe_vault_rel_path, verify_encrypted_snapshot, BookExportConfig,
+    CanvasLayoutAlgorithm, CanvasLayoutConfig, CanvasLayoutDirection, CanvasNodeKind, CrdtNoteDoc,
+    DailyNoteConfig, DataviewResult, FederatedSearchConfig, FederatedSearchMode, FederatedVaults,
+    FoldState, GitMergeDriverOptions, GitMergeStrategy, GraphAnalyticsConfig, HugoExportConfig,
     HybridSearchConfig, LogseqImportOptions, MergeOptions, NewNoteConfig, NotionImportOptions,
     PublishConfig, RelatedNotesConfig, RenderOptions, RoamImportOptions, ServerConfig,
     SnapshotCreateOptions, SnapshotRestoreOptions, TableAlign, TableSortType, TemplateContext,
@@ -55,7 +60,7 @@ enum Command {
     },
     Bench {
         /// Number of notes for the full-scale disk + FTS5 + Dataview + .base + PageRank benchmark
-        #[arg(long, default_value_t = 100_000)]
+        #[arg(long, default_value_t = 200_000)]
         notes: usize,
     },
 }
@@ -445,6 +450,12 @@ fn eval_fixture(
     check_notion_zip_import_cases(fixture, &mut checks_run, &mut failures)?;
     check_crdt_merge_cases(fixture, &mut checks_run, &mut failures)?;
     check_pass8_e2e_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_book_export_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_canvas_svg_cases(&idx, fixture, &mut checks_run, &mut failures)?;
+    check_vault_stats_cases(&idx, &files, fixture, &mut checks_run, &mut failures)?;
+    check_fix_links_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_git_merge_driver_cases(fixture, &mut checks_run, &mut failures)?;
+    check_pass9_e2e_cases(&files, fixture, &mut checks_run, &mut failures)?;
 
     // Optional latency gate (debug builds get 5x headroom vs release threshold)
     if let Some(max_ms) = fixture
@@ -6789,6 +6800,802 @@ fn check_pass8_e2e_cases(
             failures.push(format!(
                 "pass8_lint_scale_gate elapsed {:.2}ms exceeded {:.2}ms gate",
                 lint_rep.elapsed_ms, eff_limit
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+fn check_book_export_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("book_export_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+
+    for check in checks {
+        *checks_run += 1;
+        let root_note = check
+            .get("root_note")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("book_export_check missing root_note")?;
+        let mut cfg = BookExportConfig::default();
+        if let Some(t) = check.get("title").and_then(serde_json::Value::as_str) {
+            cfg.title = Some(t.to_string());
+        }
+        if let Some(a) = check.get("author").and_then(serde_json::Value::as_str) {
+            cfg.author = Some(a.to_string());
+        }
+        if let Some(d) = check.get("max_depth").and_then(serde_json::Value::as_u64) {
+            cfg.max_depth = d as usize;
+        }
+        if let Some(c) = check
+            .get("max_chapters")
+            .and_then(serde_json::Value::as_u64)
+        {
+            cfg.max_chapters = c as usize;
+        }
+        if let Some(e) = check
+            .get("max_embed_depth")
+            .and_then(serde_json::Value::as_u64)
+        {
+            cfg.max_embed_depth = e as usize;
+        }
+        if let Some(fm) = check
+            .get("include_frontmatter")
+            .and_then(serde_json::Value::as_bool)
+        {
+            cfg.include_frontmatter = fm;
+        }
+        if let Some(sd) = check
+            .get("skip_drafts")
+            .and_then(serde_json::Value::as_bool)
+        {
+            cfg.skip_drafts = sd;
+        }
+
+        let disk_roundtrip = check
+            .get("disk_roundtrip")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+
+        let (html, report) = if disk_roundtrip {
+            let tmp = make_temp_dir("book_export")?;
+            for (rel, content) in files {
+                let p = tmp.join(rel);
+                if let Some(parent) = p.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(&p, content)?;
+            }
+            let out_html = tmp.join("exported-book.html");
+            let res = export_book_to_file(&tmp, root_note, Some(&out_html), &cfg);
+            let disk_html = fs::read_to_string(&out_html).ok();
+            let _ = fs::remove_dir_all(&tmp);
+            let (html, rep) = res?;
+            if disk_html.as_deref() != Some(html.as_str()) {
+                failures.push("book_export disk_roundtrip file content mismatch".into());
+            }
+            (html, rep)
+        } else {
+            export_book_in_memory(files, root_note, &cfg)?
+        };
+
+        if let Some(exp_title) = check
+            .get("expected_title")
+            .and_then(serde_json::Value::as_str)
+        {
+            if report.title != exp_title {
+                failures.push(format!(
+                    "book_export title: got '{}', expected '{exp_title}'",
+                    report.title
+                ));
+            }
+        }
+        if let Some(exp_author) = check
+            .get("expected_author")
+            .and_then(serde_json::Value::as_str)
+        {
+            if report.author.as_deref() != Some(exp_author) {
+                failures.push(format!(
+                    "book_export author: got {:?}, expected Some('{exp_author}')",
+                    report.author
+                ));
+            }
+        }
+        if let Some(exp_chapters) = check
+            .get("expected_chapters")
+            .and_then(serde_json::Value::as_array)
+        {
+            let expected: Vec<String> = exp_chapters
+                .iter()
+                .filter_map(|v| v.as_str().map(ToString::to_string))
+                .collect();
+            if report.chapters != expected {
+                failures.push(format!(
+                    "book_export chapters: got {:?}, expected {:?}",
+                    report.chapters, expected
+                ));
+            }
+        }
+        if let Some(exp_toc_nums) = check
+            .get("expected_toc_numbers")
+            .and_then(serde_json::Value::as_array)
+        {
+            let expected: Vec<String> = exp_toc_nums
+                .iter()
+                .filter_map(|v| v.as_str().map(ToString::to_string))
+                .collect();
+            let got: Vec<String> = report.toc.iter().map(|t| t.number.clone()).collect();
+            if got != expected {
+                failures.push(format!(
+                    "book_export toc_numbers: got {got:?}, expected {expected:?}"
+                ));
+            }
+        }
+        if let Some(exp_cycles) = check
+            .get("expected_cycles_min")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.cycles_detected.len() < exp_cycles as usize {
+                failures.push(format!(
+                    "book_export cycles_detected: got {}, expected >= {exp_cycles}",
+                    report.cycles_detected.len()
+                ));
+            }
+        }
+        if let Some(exp_trunc) = check
+            .get("expected_depth_truncated_min")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.depth_truncated_links < exp_trunc as usize {
+                failures.push(format!(
+                    "book_export depth_truncated_links: got {}, expected >= {exp_trunc}",
+                    report.depth_truncated_links
+                ));
+            }
+        }
+        if let Some(exp_limit) = check
+            .get("expected_chapter_limit_reached")
+            .and_then(serde_json::Value::as_bool)
+        {
+            if report.chapter_limit_reached != exp_limit {
+                failures.push(format!(
+                    "book_export chapter_limit_reached: got {}, expected {exp_limit}",
+                    report.chapter_limit_reached
+                ));
+            }
+        }
+        if let Some(exp_canvases) = check
+            .get("expected_embedded_canvases")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.embedded_canvases != exp_canvases as usize {
+                failures.push(format!(
+                    "book_export embedded_canvases: got {}, expected {exp_canvases}",
+                    report.embedded_canvases
+                ));
+            }
+        }
+        if let Some(exp_trans) = check
+            .get("expected_transclusions_min")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.transclusions_inlined < exp_trans as usize {
+                failures.push(format!(
+                    "book_export transclusions_inlined: got {}, expected >= {exp_trans}",
+                    report.transclusions_inlined
+                ));
+            }
+        }
+        if let Some(arr) = check
+            .get("expected_html_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            for needle in arr.iter().filter_map(serde_json::Value::as_str) {
+                if !html.contains(needle) {
+                    failures.push(format!("book_export html missing '{needle}'"));
+                }
+            }
+        }
+        if let Some(arr) = check
+            .get("expected_html_not_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            for needle in arr.iter().filter_map(serde_json::Value::as_str) {
+                if html.contains(needle) {
+                    failures.push(format!(
+                        "book_export html unexpectedly contained '{needle}'"
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_canvas_svg_cases(
+    idx: &VaultIndex,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("canvas_svg_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+
+    for check in checks {
+        *checks_run += 1;
+        let path = check
+            .get("path")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("canvas_svg_check missing path")?;
+        let Some(doc) = idx.canvases.get(path) else {
+            failures.push(format!("canvas_svg_check canvas '{path}' not found"));
+            continue;
+        };
+        let svg = render_canvas_to_svg(doc);
+        let sanitized = sanitize_html(&svg);
+        if let Some(arr) = check
+            .get("expected_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            for needle in arr.iter().filter_map(serde_json::Value::as_str) {
+                if !svg.contains(needle) || !sanitized.contains(needle) {
+                    failures.push(format!(
+                        "canvas_svg '{path}' missing '{needle}' (after sanitize)"
+                    ));
+                }
+            }
+        }
+        if let Some(arr) = check
+            .get("expected_not_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            for needle in arr.iter().filter_map(serde_json::Value::as_str) {
+                if svg.contains(needle) || sanitized.contains(needle) {
+                    failures.push(format!(
+                        "canvas_svg '{path}' unexpectedly contained '{needle}'"
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_vault_stats_cases(
+    idx: &VaultIndex,
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(check) = fixture.get("vault_stats_check") else {
+        return Ok(());
+    };
+    *checks_run += 1;
+
+    let as_of = check
+        .get("as_of_date")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("2026-12-10");
+
+    let report = if let Some(reviews) = check
+        .get("flashcard_reviews")
+        .and_then(serde_json::Value::as_array)
+    {
+        let tmp = make_temp_dir("stats_fc")?;
+        for (rel, content) in files {
+            let p = tmp.join(rel);
+            if let Some(parent) = p.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&p, content)?;
+        }
+        let mut store = VaultStore::open(&tmp)?;
+        let _ = store.refresh()?;
+        let _ = store.sync_flashcards(as_of)?;
+        let cards = store.list_flashcards(None)?;
+        for rev in reviews {
+            let card_idx = rev
+                .get("card_index")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0) as usize;
+            let quality = rev
+                .get("quality")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(4) as u8;
+            let review_date = rev
+                .get("date")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or(as_of);
+            if let Some(card) = cards.get(card_idx) {
+                let _ = store.review_flashcard(&card.card_id, quality, review_date)?;
+            }
+        }
+        drop(store);
+        let rep = compute_vault_stats_from_directory(&tmp, Some(as_of))?;
+        let _ = fs::remove_dir_all(&tmp);
+        rep
+    } else {
+        compute_vault_stats(idx, None, Some(as_of))
+    };
+
+    // Ensure JSON serialization has no NaN/Inf and round-trips cleanly
+    let json_val = serde_json::to_value(&report)?;
+    if let Some(expected_map) = check
+        .get("expected_fields")
+        .and_then(serde_json::Value::as_object)
+    {
+        for (dot_key, exp_val) in expected_map {
+            let mut cur = &json_val;
+            for seg in dot_key.split('.') {
+                cur = cur.get(seg).unwrap_or(&serde_json::Value::Null);
+            }
+            if let (Some(got_f), Some(exp_f)) = (cur.as_f64(), exp_val.as_f64()) {
+                if (got_f - exp_f).abs() > 0.01 {
+                    failures.push(format!(
+                        "vault_stats.{dot_key}: got {got_f}, expected {exp_f}"
+                    ));
+                }
+            } else if cur != exp_val {
+                failures.push(format!(
+                    "vault_stats.{dot_key}: got {cur}, expected {exp_val}"
+                ));
+            }
+        }
+    }
+
+    if let Some(arr) = check
+        .get("expected_markdown_contains")
+        .and_then(serde_json::Value::as_array)
+    {
+        let md = report.render_markdown();
+        for needle in arr.iter().filter_map(serde_json::Value::as_str) {
+            if !md.contains(needle) {
+                failures.push(format!("vault_stats markdown missing '{needle}'"));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_fix_links_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(check) = fixture.get("fix_links_check") else {
+        return Ok(());
+    };
+    *checks_run += 1;
+
+    let plan = plan_fix_links_in_memory(files, true);
+    let (applied_files, apply_rep) = apply_fix_links_in_memory(files);
+
+    if let Some(exp_stems) = check
+        .get("expected_ambiguous_stems")
+        .and_then(serde_json::Value::as_u64)
+    {
+        if plan.report.ambiguous_stems.len() != exp_stems as usize {
+            failures.push(format!(
+                "fix_links ambiguous_stems: got {}, expected {exp_stems}",
+                plan.report.ambiguous_stems.len()
+            ));
+        }
+    }
+    if let Some(exp_aliases) = check
+        .get("expected_duplicate_aliases")
+        .and_then(serde_json::Value::as_u64)
+    {
+        if plan.report.duplicate_aliases.len() != exp_aliases as usize {
+            failures.push(format!(
+                "fix_links duplicate_aliases: got {}, expected {exp_aliases}",
+                plan.report.duplicate_aliases.len()
+            ));
+        }
+    }
+    if let Some(exp_total) = check
+        .get("expected_total_rewrites")
+        .and_then(serde_json::Value::as_u64)
+    {
+        if plan.report.total_ambiguous_links != exp_total as usize {
+            failures.push(format!(
+                "fix_links total_ambiguous_links: got {}, expected {exp_total}",
+                plan.report.total_ambiguous_links
+            ));
+        }
+    }
+    if let Some(exp_files) = check
+        .get("expected_files_modified")
+        .and_then(sorted_string_array)
+    {
+        let mut got = apply_rep.files_modified.clone();
+        got.sort();
+        if got != exp_files {
+            failures.push(format!(
+                "fix_links files_modified: got {got:?}, expected {exp_files:?}"
+            ));
+        }
+    }
+    if let Some(diff_needles) = check
+        .get("expected_diff_contains")
+        .and_then(serde_json::Value::as_array)
+    {
+        for needle in diff_needles.iter().filter_map(serde_json::Value::as_str) {
+            if !plan.report.unified_diff.contains(needle) {
+                failures.push(format!("fix_links unified_diff missing '{needle}'"));
+            }
+        }
+    }
+    if let Some(file_checks) = check
+        .get("expected_file_contains")
+        .and_then(serde_json::Value::as_object)
+    {
+        for (path, needles_val) in file_checks {
+            let content = applied_files.get(path).map(String::as_str).unwrap_or("");
+            if let Some(arr) = needles_val.as_array() {
+                for needle in arr.iter().filter_map(serde_json::Value::as_str) {
+                    if !content.contains(needle) {
+                        failures.push(format!(
+                            "fix_links applied '{path}' missing '{needle}' (got: {content})"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    // Verify strict idempotence on second pass
+    let second_plan = plan_fix_links_in_memory(&applied_files, true);
+    if second_plan.report.total_ambiguous_links != 0 {
+        failures.push(format!(
+            "fix_links not idempotent: {} ambiguous links remain after apply",
+            second_plan.report.total_ambiguous_links
+        ));
+    }
+
+    // Optional on-disk dry-run + apply check
+    if check
+        .get("verify_disk_apply")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+    {
+        let tmp = make_temp_dir("fix_links")?;
+        for (rel, content) in files {
+            let p = tmp.join(rel);
+            if let Some(parent) = p.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&p, content)?;
+        }
+        let dry_rep = fix_links_in_vault(&tmp, true)?;
+        if dry_rep.total_ambiguous_links != plan.report.total_ambiguous_links {
+            failures.push("fix_links disk dry-run count mismatch".into());
+        }
+        // Verify dry-run did not modify files
+        for (rel, orig) in files {
+            let cur = fs::read_to_string(tmp.join(rel))?;
+            if cur != *orig {
+                failures.push(format!("fix_links dry-run modified '{rel}' on disk"));
+            }
+        }
+        let app_rep = fix_links_in_vault(&tmp, false)?;
+        if app_rep.total_ambiguous_links != plan.report.total_ambiguous_links {
+            failures.push("fix_links disk apply count mismatch".into());
+        }
+        let after_rep = fix_links_in_vault(&tmp, true)?;
+        let _ = fs::remove_dir_all(&tmp);
+        if after_rep.total_ambiguous_links != 0 {
+            failures.push("fix_links disk second pass still found ambiguous links".into());
+        }
+    }
+
+    Ok(())
+}
+
+fn check_git_merge_driver_cases(
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(checks) = fixture
+        .get("git_merge_driver_checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+
+    for check in checks {
+        *checks_run += 1;
+        let base = check
+            .get("base")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("git_merge_driver_check missing base")?;
+        let ours = check
+            .get("ours")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("git_merge_driver_check missing ours")?;
+        let theirs = check
+            .get("theirs")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("git_merge_driver_check missing theirs")?;
+        let strategy_str = check
+            .get("strategy")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("semantic");
+        let strategy = GitMergeStrategy::parse_str(strategy_str)?;
+        let marker_size = check
+            .get("marker_size")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(7) as usize;
+        let show_base = check
+            .get("show_base")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+
+        let opts = GitMergeDriverOptions {
+            strategy,
+            marker_size,
+            show_base,
+            logical_path: check
+                .get("logical_path")
+                .and_then(serde_json::Value::as_str)
+                .map(ToString::to_string),
+            ..GitMergeDriverOptions::default()
+        };
+
+        let disk_contract = check
+            .get("disk_in_place")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+
+        let report = if disk_contract {
+            let tmp = make_temp_dir("git_merge_driver")?;
+            let bp = tmp.join("base.md");
+            let op = tmp.join("ours.md");
+            let tp = tmp.join("theirs.md");
+            fs::write(&bp, base)?;
+            fs::write(&op, ours)?;
+            fs::write(&tp, theirs)?;
+            let rep = run_git_merge_driver_files(&bp, &op, &tp, None, &opts)?;
+            let on_disk_ours = fs::read_to_string(&op)?;
+            let on_disk_base = fs::read_to_string(&bp)?;
+            let on_disk_theirs = fs::read_to_string(&tp)?;
+            let _ = fs::remove_dir_all(&tmp);
+            if on_disk_ours != rep.merged {
+                failures.push("git_merge_driver did not write merged output into %A (ours)".into());
+            }
+            if on_disk_base != base || on_disk_theirs != theirs {
+                failures.push("git_merge_driver unexpectedly mutated %O or %B".into());
+            }
+            rep
+        } else {
+            run_git_merge_driver_in_memory(base, ours, theirs, &opts)?
+        };
+
+        if let Some(exp_code) = check
+            .get("expected_exit_code")
+            .and_then(serde_json::Value::as_i64)
+        {
+            if i64::from(report.exit_code) != exp_code {
+                failures.push(format!(
+                    "git_merge_driver exit_code: got {}, expected {exp_code}",
+                    report.exit_code
+                ));
+            }
+        }
+        if let Some(exp_clean) = check
+            .get("expected_clean")
+            .and_then(serde_json::Value::as_bool)
+        {
+            if report.clean != exp_clean {
+                failures.push(format!(
+                    "git_merge_driver clean: got {}, expected {exp_clean}",
+                    report.clean
+                ));
+            }
+        }
+        if let Some(arr) = check
+            .get("expected_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            for needle in arr.iter().filter_map(serde_json::Value::as_str) {
+                if !report.merged.contains(needle) {
+                    failures.push(format!("git_merge_driver merged output missing '{needle}'"));
+                }
+            }
+        }
+        if let Some(arr) = check
+            .get("expected_not_contains")
+            .and_then(serde_json::Value::as_array)
+        {
+            for needle in arr.iter().filter_map(serde_json::Value::as_str) {
+                if report.merged.contains(needle) {
+                    failures.push(format!(
+                        "git_merge_driver merged output unexpectedly contained '{needle}'"
+                    ));
+                }
+            }
+        }
+        if check
+            .get("check_config_snippet")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+        {
+            let snippet = git_merge_driver_config_snippet(strategy);
+            if !snippet.contains("[merge \"obsidian-rs\"]")
+                || !snippet.contains("*.md merge=obsidian-rs")
+                || !snippet.contains("%O %A %B")
+            {
+                failures.push("git_merge_driver config snippet missing required git fields".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_pass9_e2e_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(e2e) = fixture.get("pass9_e2e_check") else {
+        return Ok(());
+    };
+    *checks_run += 1;
+    let mode = e2e
+        .get("mode")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("workflow");
+
+    if mode == "workflow" {
+        // 1. Disambiguate ambiguous wikilinks
+        let (mut fixed_files, fix_rep) = apply_fix_links_in_memory(files);
+        if fix_rep.total_ambiguous_links < 2 {
+            failures.push(format!(
+                "pass9_e2e expected >= 2 ambiguous link fixes, got {}",
+                fix_rep.total_ambiguous_links
+            ));
+        }
+
+        // 2. Run Git CRDT merge driver on concurrent edits to MOC
+        let base_moc = fixed_files.get("Handbook.md").cloned().unwrap_or_default();
+        let ours_moc = base_moc.replace("status: draft", "status: published");
+        let theirs_moc = format!("{base_moc}\n> [!tip] Synced\n> Merged cleanly via CRDT.\n");
+        let gmd = run_git_merge_driver_in_memory(
+            &base_moc,
+            &ours_moc,
+            &theirs_moc,
+            &GitMergeDriverOptions {
+                strategy: GitMergeStrategy::Hybrid,
+                ..GitMergeDriverOptions::default()
+            },
+        )?;
+        if gmd.exit_code != 0 || !gmd.clean {
+            failures.push("pass9_e2e hybrid git-merge-driver expected clean exit 0".into());
+        }
+        fixed_files.insert("Handbook.md".to_string(), gmd.merged);
+
+        // 3. Compute Vault Health Stats
+        let idx = index_vault(&fixed_files);
+        let stats = compute_vault_stats(&idx, None, Some("2026-12-10"));
+        if stats.links.ambiguous_wikilink_count != 0 {
+            failures.push(format!(
+                "pass9_e2e expected 0 ambiguous wikilinks after fix-links, got {}",
+                stats.links.ambiguous_wikilink_count
+            ));
+        }
+        if stats.note_count < 4 || stats.graph.diameter == 0 {
+            failures.push("pass9_e2e unexpected stats note_count or graph diameter".into());
+        }
+
+        // 4. Export print-ready book from Handbook.md
+        let (html, book_rep) =
+            export_book_in_memory(&fixed_files, "Handbook.md", &BookExportConfig::default())?;
+        if book_rep.chapter_count < 4 || book_rep.embedded_canvases < 1 {
+            failures.push(format!(
+                "pass9_e2e book export chapters={} canvases={}",
+                book_rep.chapter_count, book_rep.embedded_canvases
+            ));
+        }
+        if !html.contains("@media print")
+            || !html.contains("<svg class=\"obsidian-canvas-svg\"")
+            || !html.contains("callout-tip")
+            || html.contains("<script")
+        {
+            failures.push(
+                "pass9_e2e book HTML missing expected print/SVG/callout or failed XSS check".into(),
+            );
+        }
+    } else if mode == "scale_stats_fix_links" {
+        let idx = index_vault(files);
+        let stats = compute_vault_stats(&idx, None, Some("2026-12-10"));
+        if stats.note_count != files.len()
+            || !stats.word_counts.mean_words.is_finite()
+            || !stats.graph.clustering_coefficient.is_finite()
+            || !stats.links.orphan_pct.is_finite()
+        {
+            failures.push("pass9_scale_stats produced invalid/NaN metrics".into());
+        }
+        let max_ms = e2e
+            .get("max_stats_ms")
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(250.0);
+        let eff_limit = if cfg!(debug_assertions) {
+            max_ms * 15.0
+        } else {
+            max_ms
+        };
+        if stats.elapsed_ms > eff_limit {
+            failures.push(format!(
+                "pass9_scale_stats elapsed {:.2}ms exceeded {:.2}ms gate",
+                stats.elapsed_ms, eff_limit
+            ));
+        }
+    } else if mode == "large_moc_book_gate" {
+        let chapter_n = e2e
+            .get("chapter_count")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(100) as usize;
+        let mut book_files: BTreeMap<String, String> = BTreeMap::new();
+        let mut moc = String::from("---\ntitle: Large Scale Manual\nauthor: Benchmark Suite\n---\n# Large Scale Manual\n\n");
+        for i in 1..chapter_n {
+            moc.push_str(&format!("- [[Chapter_{i:03}]]\n"));
+            let next_link = if i + 1 < chapter_n {
+                format!("Next: [[Chapter_{:03}]].", i + 1)
+            } else {
+                "Back to [[MOC]].".to_string()
+            };
+            book_files.insert(
+                format!("Chapter_{i:03}.md"),
+                format!(
+                    "# Chapter {i}\n\n## Details\nContent for chapter {i} with math $x_{i} = {i}^2$ and note[^n{i}]. {next_link}\n\n[^n{i}]: Footnote for chapter {i}.\n"
+                ),
+            );
+        }
+        book_files.insert("MOC.md".to_string(), moc);
+        let cfg = BookExportConfig {
+            max_chapters: chapter_n + 5,
+            max_depth: 10,
+            ..BookExportConfig::default()
+        };
+        let (html, rep) = export_book_in_memory(&book_files, "MOC.md", &cfg)?;
+        if rep.chapter_count != chapter_n {
+            failures.push(format!(
+                "pass9_large_moc chapters: got {}, expected {chapter_n}",
+                rep.chapter_count
+            ));
+        }
+        if html.contains("<script") || !html.contains("@media print") {
+            failures.push("pass9_large_moc HTML failed print/XSS invariants".into());
+        }
+        let max_ms = e2e
+            .get("max_book_ms")
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(150.0);
+        let eff_limit = if cfg!(debug_assertions) {
+            max_ms * 15.0
+        } else {
+            max_ms
+        };
+        if rep.elapsed_ms > eff_limit {
+            failures.push(format!(
+                "pass9_large_moc elapsed {:.2}ms exceeded {:.2}ms gate",
+                rep.elapsed_ms, eff_limit
             ));
         }
     }

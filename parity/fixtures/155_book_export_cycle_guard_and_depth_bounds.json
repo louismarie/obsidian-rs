@@ -1,0 +1,33 @@
+{
+  "files": {
+    "Root.md": "# Root\n[[A]]\n",
+    "A.md": "# Chapter A\n[[B]] and back to [[Root]]\n",
+    "B.md": "# Chapter B\n[[C]] and loop to [[A]]\n",
+    "C.md": "# Chapter C\n[[D]]\n",
+    "D.md": "# Chapter D\nDeep leaf.\n"
+  },
+  "book_export_checks": [
+    {
+      "root_note": "Root.md",
+      "max_depth": 2,
+      "expected_chapters": [
+        "Root.md",
+        "A.md",
+        "B.md"
+      ],
+      "expected_cycles_min": 2,
+      "expected_depth_truncated_min": 1
+    },
+    {
+      "root_note": "Root.md",
+      "max_depth": 10,
+      "max_chapters": 3,
+      "expected_chapters": [
+        "Root.md",
+        "A.md",
+        "B.md"
+      ],
+      "expected_chapter_limit_reached": true
+    }
+  ]
+}

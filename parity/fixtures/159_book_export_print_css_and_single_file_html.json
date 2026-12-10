@@ -1,0 +1,24 @@
+{
+  "files": {
+    "Manual.md": "# Print Manual\n[[Section1]]\n",
+    "Section1.md": "# Section One\nPrint-ready body text.\n"
+  },
+  "book_export_checks": [
+    {
+      "root_note": "Manual.md",
+      "expected_html_contains": [
+        "<!DOCTYPE html>",
+        "@page",
+        "@media print",
+        "break-before: page",
+        "break-inside: avoid",
+        "break-after: avoid"
+      ],
+      "expected_html_not_contains": [
+        "<script",
+        "https://cdn.",
+        "<link rel=\"stylesheet\""
+      ]
+    }
+  ]
+}

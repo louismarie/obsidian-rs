@@ -1,0 +1,10 @@
+{
+  "files": {
+    "Placeholder.md": "# Placeholder\n"
+  },
+  "pass9_e2e_check": {
+    "mode": "large_moc_book_gate",
+    "chapter_count": 100,
+    "max_book_ms": 150.0
+  }
+}

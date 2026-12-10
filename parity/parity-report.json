@@ -1,8 +1,8 @@
 {
   "repo": "obsidian-rs",
   "upstream": "Obsidian (Electron / Markdown Vault Format)",
-  "passed": 152,
-  "total": 152,
+  "passed": 182,
+  "total": 182,
   "pass_rate_pct": 100.0,
   "live_oracle": false,
   "cases": [
@@ -10,1065 +10,1275 @@
       "id": "01_wikilinks_and_backlinks",
       "description": "Wikilinks with aliases, headings, embeds, and frontmatter tags",
       "passed": true,
-      "elapsed_us": 279,
+      "elapsed_us": 240,
       "detail": "notes=2 links=3 tags=3 tasks=0 checks=5"
     },
     {
       "id": "02_tasks_and_dataview",
       "description": "Task extraction and property filtering across folder hierarchy",
       "passed": true,
-      "elapsed_us": 198,
+      "elapsed_us": 189,
       "detail": "notes=2 links=0 tags=0 tasks=3 checks=4"
     },
     {
       "id": "03_shortest_path_disambiguation",
       "description": "Shortest-path, explicit path, suffix path, and relative ./ ../ link resolution",
       "passed": true,
-      "elapsed_us": 819,
+      "elapsed_us": 197,
       "detail": "notes=6 links=8 tags=0 tasks=0 checks=6"
     },
     {
       "id": "04_aliases_and_case_insensitivity",
       "description": "YAML aliases (singular & multiline) and case-insensitive link resolution",
       "passed": true,
-      "elapsed_us": 523,
+      "elapsed_us": 174,
       "detail": "notes=2 links=4 tags=0 tasks=0 checks=8"
     },
     {
       "id": "05_headings_and_block_ids",
       "description": "H1-H6 heading outline, anchor slugs, block IDs, and self-links",
       "passed": true,
-      "elapsed_us": 175,
+      "elapsed_us": 173,
       "detail": "notes=2 links=5 tags=0 tasks=0 checks=7"
     },
     {
       "id": "06_embeds_vs_links",
       "description": "Embeds (![[Note]], ![[Image.png|300]]) vs wikilinks and Markdown links",
       "passed": true,
-      "elapsed_us": 168,
+      "elapsed_us": 182,
       "detail": "notes=2 links=2 tags=0 tasks=0 checks=7"
     },
     {
       "id": "07_code_block_and_url_tag_exclusion",
       "description": "Strict tag & link exclusion in fenced code blocks, inline code, URLs, and hex colors",
       "passed": true,
-      "elapsed_us": 163,
+      "elapsed_us": 164,
       "detail": "notes=1 links=0 tags=4 tasks=0 checks=5"
     },
     {
       "id": "08_yaml_frontmatter_complex",
       "description": "YAML scalars, dates, inline & multiline lists, cssclasses, and nested maps",
       "passed": true,
-      "elapsed_us": 179,
+      "elapsed_us": 183,
       "detail": "notes=2 links=0 tags=4 tasks=0 checks=13"
     },
     {
       "id": "09_callouts_and_footnotes",
       "description": "Obsidian callouts (standard, collapsed -, expanded +) and multiline footnotes",
       "passed": true,
-      "elapsed_us": 400,
+      "elapsed_us": 169,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=4"
     },
     {
       "id": "10_tasks_and_inline_fields",
       "description": "Task statuses ([ ], [x], [/], [-], [>]) and Dataview inline fields",
       "passed": true,
-      "elapsed_us": 178,
+      "elapsed_us": 210,
       "detail": "notes=1 links=0 tags=1 tasks=5 checks=12"
     },
     {
       "id": "11_dataview_table_query",
       "description": "Dataview TABLE with FROM #tag OR folder, WHERE, SORT, LIMIT, WITHOUT ID, AS",
       "passed": true,
-      "elapsed_us": 187,
+      "elapsed_us": 217,
       "detail": "notes=5 links=0 tags=3 tasks=0 checks=4"
     },
     {
       "id": "12_dataview_list_and_task_queries",
       "description": "Dataview LIST and TASK queries with !completed, !archived, and inline due sorting",
       "passed": true,
-      "elapsed_us": 191,
+      "elapsed_us": 205,
       "detail": "notes=3 links=0 tags=1 tasks=4 checks=6"
     },
     {
       "id": "13_obsidian_search_queries",
       "description": "Obsidian search syntax: tag:, path:, file:, line:(), exact phrase, OR, -exclude",
       "passed": true,
-      "elapsed_us": 145,
+      "elapsed_us": 186,
       "detail": "notes=3 links=0 tags=3 tasks=0 checks=6"
     },
     {
       "id": "14_backlinks_orphans_and_cycles",
       "description": "Bidirectional backlinks graph, orphan detection, dead links, and cycle detection",
       "passed": true,
-      "elapsed_us": 269,
+      "elapsed_us": 212,
       "detail": "notes=7 links=6 tags=0 tasks=0 checks=14"
     },
     {
       "id": "15_unicode_filenames_and_tags",
       "description": "Unicode filenames, percent-encoded Markdown links, headings, and nested Unicode tags",
       "passed": true,
-      "elapsed_us": 213,
+      "elapsed_us": 201,
       "detail": "notes=3 links=5 tags=3 tasks=0 checks=9"
     },
     {
       "id": "16_scale_2000_notes_parity_gate",
       "description": "2,000-note synthetic vault parity, Dataview/search accuracy, and latency gate",
       "passed": true,
-      "elapsed_us": 30568,
+      "elapsed_us": 54907,
       "detail": "notes=2000 links=4000 tags=21 tasks=4000 checks=11"
     },
     {
       "id": "17_canvas_parsing_and_graph",
       "description": "JSON Canvas 1.0 text/file/link/group nodes, directed edges, and .canvas backlinks",
       "passed": true,
-      "elapsed_us": 315,
+      "elapsed_us": 275,
       "detail": "notes=3 links=0 tags=0 tasks=0 checks=8"
     },
     {
       "id": "18_canvas_validation_and_edges",
       "description": "JSON Canvas 1.0 structural validation (duplicate IDs, dangling edges, negative dimensions)",
       "passed": true,
-      "elapsed_us": 171,
+      "elapsed_us": 3262,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=7"
     },
     {
       "id": "19_rename_wikilinks_and_aliases",
       "description": "Vault-wide note rename updating wikilinks, aliases, headings, block IDs, table pipes, and embeds",
       "passed": true,
-      "elapsed_us": 147,
+      "elapsed_us": 224,
       "detail": "notes=2 links=6 tags=0 tasks=0 checks=5"
     },
     {
       "id": "20_rename_code_exclusion_and_disambiguation",
       "description": "Safe rename ignoring fenced/inline code blocks and disambiguating same-stem notes",
       "passed": true,
-      "elapsed_us": 163,
+      "elapsed_us": 187,
       "detail": "notes=3 links=2 tags=0 tasks=0 checks=4"
     },
     {
       "id": "21_rename_markdown_links_and_canvas",
       "description": "Safe rename updating Markdown links, percent-encoding, relative links, and .canvas nodes",
       "passed": true,
-      "elapsed_us": 221,
+      "elapsed_us": 207,
       "detail": "notes=3 links=4 tags=0 tasks=0 checks=4"
     },
     {
       "id": "22_dataview_group_by",
       "description": "Dataview GROUP BY with rows aggregations (length, sum, min, avg), WITHOUT ID, and SORT",
       "passed": true,
-      "elapsed_us": 175,
+      "elapsed_us": 186,
       "detail": "notes=4 links=0 tags=0 tasks=0 checks=4"
     },
     {
       "id": "23_dataview_flatten",
       "description": "Dataview FLATTEN unwinding list fields with WHERE filtering and GROUP BY aggregation",
       "passed": true,
-      "elapsed_us": 182,
+      "elapsed_us": 189,
       "detail": "notes=3 links=0 tags=4 tasks=0 checks=4"
     },
     {
       "id": "24_dataview_contains_and_date",
       "description": "Dataview contains(), icontains(), date() comparisons, date sub-properties, and choice()",
       "passed": true,
-      "elapsed_us": 174,
+      "elapsed_us": 221,
       "detail": "notes=3 links=0 tags=4 tasks=0 checks=4"
     },
     {
       "id": "25_render_ofm_to_html",
       "description": "OFM-to-HTML rendering: heading anchors, foldable callouts, wikilinks, embeds, tasks, tables, math, XSS safety",
       "passed": true,
-      "elapsed_us": 281,
+      "elapsed_us": 221,
       "detail": "notes=2 links=1 tags=0 tasks=2 checks=3"
     },
     {
       "id": "26_render_live_dataview_blocks",
       "description": "OFM-to-HTML renderer evaluating live inline dataview fenced code blocks",
       "passed": true,
-      "elapsed_us": 201,
+      "elapsed_us": 202,
       "detail": "notes=4 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "27_fts5_bm25_ranked_search",
       "description": "SQLite FTS5 BM25 ranked search, title boost, phrases, prefixes, and unicode diacritics",
       "passed": true,
-      "elapsed_us": 246,
+      "elapsed_us": 219,
       "detail": "notes=3 links=0 tags=4 tasks=0 checks=6"
     },
     {
       "id": "28_incremental_sqlite_refresh",
       "description": "Incremental SQLite FTS5 refresh: skip unchanged mtime/size, update modified, prune deleted",
       "passed": true,
-      "elapsed_us": 244,
+      "elapsed_us": 261,
       "detail": "notes=4 links=0 tags=0 tasks=0 checks=6"
     },
     {
       "id": "29_live_http_server_api",
       "description": "Live HTTP server API parity: UI, /api/notes, /api/note, /api/search, /api/graph, /api/dataview, /api/rename",
       "passed": true,
-      "elapsed_us": 251,
+      "elapsed_us": 262,
       "detail": "notes=2 links=2 tags=1 tasks=0 checks=11"
     },
     {
       "id": "30_rename_dry_run_and_collisions",
       "description": "Rename --dry-run immutability and error handling for collisions, missing files, and traversal",
       "passed": true,
-      "elapsed_us": 229,
+      "elapsed_us": 302,
       "detail": "notes=3 links=2 tags=0 tasks=0 checks=6"
     },
     {
       "id": "31_canvas_text_wikilinks_and_embeds",
       "description": "Bidirectional graph symmetry between Markdown canvas embeds and .canvas text-node wikilinks",
       "passed": true,
-      "elapsed_us": 168,
+      "elapsed_us": 293,
       "detail": "notes=2 links=1 tags=0 tasks=0 checks=10"
     },
     {
       "id": "32_scale_5000_fts5_incremental_gate",
       "description": "5,000-note synthetic vault parity, SQLite FTS5 index, and incremental update latency gate",
       "passed": true,
-      "elapsed_us": 53532,
+      "elapsed_us": 171772,
       "detail": "notes=5000 links=10000 tags=21 tasks=10000 checks=11"
     },
     {
       "id": "33_live_put_note_etag_and_fts5_refresh",
       "description": "Live PUT /api/note with ETag verification and instant FTS5, backlinks, and Dataview update",
       "passed": true,
-      "elapsed_us": 320,
+      "elapsed_us": 5413,
       "detail": "notes=2 links=1 tags=1 tasks=0 checks=7"
     },
     {
       "id": "34_live_put_etag_409_conflict_protection",
       "description": "Optimistic concurrency: concurrent PUT with stale ETag returns 412 Precondition Failed without data loss",
       "passed": true,
-      "elapsed_us": 1044,
+      "elapsed_us": 241,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=6"
     },
     {
       "id": "35_live_post_create_and_delete_broken_links",
       "description": "POST /api/note template creation (201/409) and DELETE /api/note with broken-link report",
       "passed": true,
-      "elapsed_us": 233,
+      "elapsed_us": 285,
       "detail": "notes=2 links=0 tags=1 tasks=0 checks=8"
     },
     {
       "id": "36_live_sse_events_stream",
       "description": "GET /api/events real-time Server-Sent Events stream for API writes and disk watcher sync",
       "passed": true,
-      "elapsed_us": 192,
+      "elapsed_us": 246,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "37_publish_static_site_full",
       "description": "Obsidian Publish static site export: HTML wikilinks, embeds, callouts, footnotes, Dataview, tags, backlinks, search-index.json, graph.json, sitemap.xml",
       "passed": true,
-      "elapsed_us": 259,
+      "elapsed_us": 301,
       "detail": "notes=3 links=2 tags=3 tasks=0 checks=3"
     },
     {
       "id": "38_publish_draft_and_publish_flag_filtering",
       "description": "Static publish filtering: draft: true and publish: false exclusion + strict publish: true opt-in mode",
       "passed": true,
-      "elapsed_us": 238,
+      "elapsed_us": 288,
       "detail": "notes=4 links=2 tags=4 tasks=0 checks=4"
     },
     {
       "id": "39_publish_nested_folders_assets_and_backlinks",
       "description": "Static publish nested folder relative paths, embedded image asset copying, and nested tag pages",
       "passed": true,
-      "elapsed_us": 233,
+      "elapsed_us": 323,
       "detail": "notes=2 links=2 tags=1 tasks=0 checks=3"
     },
     {
       "id": "40_daily_notes_template_expansion",
       "description": "Daily notes with deterministic {{date}}, {{date:format}}, {{time}}, {{title}}, {{yesterday}}, {{tomorrow}} and idempotent open",
       "passed": true,
-      "elapsed_us": 3049,
+      "elapsed_us": 268,
       "detail": "notes=1 links=0 tags=1 tasks=0 checks=5"
     },
     {
       "id": "41_doctor_broken_links_and_duplicate_aliases",
       "description": "Vault doctor auditing broken wikilinks, Markdown links, embeds, and case-insensitive duplicate aliases",
       "passed": true,
-      "elapsed_us": 495,
+      "elapsed_us": 308,
       "detail": "notes=2 links=2 tags=0 tasks=0 checks=3"
     },
     {
       "id": "42_doctor_invalid_yaml_and_unclosed_blocks",
       "description": "Vault doctor auditing unclosed YAML frontmatter, invalid YAML syntax, duplicate keys, and unclosed fences/callouts/math",
       "passed": true,
-      "elapsed_us": 176,
+      "elapsed_us": 232,
       "detail": "notes=3 links=0 tags=2 tasks=0 checks=3"
     },
     {
       "id": "43_doctor_orphaned_attachments_and_circular_embeds",
       "description": "Vault doctor auditing orphaned attachments (respecting canvas refs) and circular note embeds",
       "passed": true,
-      "elapsed_us": 434,
+      "elapsed_us": 315,
       "detail": "notes=3 links=0 tags=0 tasks=0 checks=4"
     },
     {
       "id": "44_dataview_choice_link_length_multikey_sort",
       "description": "Dataview CHOICE(), LINK(), file.link, LENGTH(), multi-key SORT DESC/ASC, and clickable link HTML rendering",
       "passed": true,
-      "elapsed_us": 212,
+      "elapsed_us": 295,
       "detail": "notes=5 links=0 tags=6 tasks=0 checks=5"
     },
     {
       "id": "45_live_http_security_and_edge_cases",
       "description": "Live HTTP API security: path traversal 403, hidden dotfiles 403, missing template 404, bad JSON 400, delete ETag 412",
       "passed": true,
-      "elapsed_us": 174,
+      "elapsed_us": 213,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=8"
     },
     {
       "id": "46_doctor_healthy_vault_zero_issues",
       "description": "Vault doctor reports healthy=true and 0 issues on a clean vault with valid links, YAML, callouts, fences, and math",
       "passed": true,
-      "elapsed_us": 236,
+      "elapsed_us": 288,
       "detail": "notes=2 links=2 tags=0 tasks=0 checks=3"
     },
     {
       "id": "47_dataview_inline_fields_and_tasks_emoji",
       "description": "Obsidian inline fields (status::, [priority::], (owner::), **stage**::) and Obsidian Tasks emoji metadata (📅 ⏫ 🔁 ⏳ 🛫 ➕ ✅) in Dataview TABLE & TASK",
       "passed": true,
-      "elapsed_us": 200,
+      "elapsed_us": 281,
       "detail": "notes=2 links=0 tags=3 tasks=5 checks=15"
     },
     {
       "id": "48_dataview_sqlite_indexed_fields_and_tasks",
       "description": "Persistent SQLite note_fields & note_tasks indexing for inline fields and Obsidian Tasks metadata with incremental delete pruning",
       "passed": true,
-      "elapsed_us": 289,
+      "elapsed_us": 247,
       "detail": "notes=2 links=0 tags=1 tasks=3 checks=8"
     },
     {
       "id": "49_dataview_from_boolean_negation_and_links",
       "description": "Dataview FROM #tag, folder, [[Note]], outgoing([[Note]]), AND, OR, - negation and WHERE with file.* & contains()",
       "passed": true,
-      "elapsed_us": 283,
+      "elapsed_us": 288,
       "detail": "notes=5 links=6 tags=4 tasks=0 checks=6"
     },
     {
       "id": "50_dataview_flatten_group_by_sort_limit_pipeline",
       "description": "Multi-clause Dataview DQL pipeline: FLATTEN -> WHERE -> GROUP BY -> multi-key SORT -> LIMIT",
       "passed": true,
-      "elapsed_us": 188,
+      "elapsed_us": 194,
       "detail": "notes=3 links=0 tags=1 tasks=0 checks=3"
     },
     {
       "id": "51_transclusion_exact_heading_extraction",
       "description": "Exact ![[Note#Heading|Alias]] transclusion extracting only targeted section & subheadings in serve HTML and static publish",
       "passed": true,
-      "elapsed_us": 178,
+      "elapsed_us": 191,
       "detail": "notes=2 links=0 tags=0 tasks=0 checks=4"
     },
     {
       "id": "52_transclusion_exact_block_id_extraction",
       "description": "Exact ![[Note#^block-id]] transclusion for paragraphs, task items, standalone table block IDs, and unresolved fallback",
       "passed": true,
-      "elapsed_us": 226,
+      "elapsed_us": 272,
       "detail": "notes=2 links=0 tags=0 tasks=2 checks=4"
     },
     {
       "id": "53_transclusion_cycle_protection_and_self_embed",
       "description": "Strict transclusion cycle detection (A->B->A, self-embed, cross-heading cycle) terminating cleanly with deterministic cycle marker",
       "passed": true,
-      "elapsed_us": 191,
+      "elapsed_us": 282,
       "detail": "notes=5 links=0 tags=0 tasks=0 checks=6"
     },
     {
       "id": "54_rename_heading_block_embeds_and_canvas_atomic",
       "description": "Atomic on-disk vault rename updating [[Old#Section|Alias]], ![[Old#^blk1]], table pipes, Markdown heading links, and JSON Canvas file/text nodes",
       "passed": true,
-      "elapsed_us": 233,
+      "elapsed_us": 279,
       "detail": "notes=2 links=3 tags=0 tasks=0 checks=4"
     },
     {
       "id": "55_xss_sanitization_markdown_and_publish",
       "description": "Defense-in-depth XSS sanitization neutralizing <script>, <iframe>, <object>, on*= handlers, and javascript:/vbscript:/data:text/html URLs in render & publish",
       "passed": true,
-      "elapsed_us": 204,
+      "elapsed_us": 243,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=5"
     },
     {
       "id": "56_http_path_confinement_traversal_abs_nul",
       "description": "HTTP path confinement rejecting ../, %2e%2e%2f, backslashes, absolute paths, and NUL bytes across GET/PUT/POST/DELETE/raw/rename",
       "passed": true,
-      "elapsed_us": 179,
+      "elapsed_us": 211,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=13"
     },
     {
       "id": "57_http_etag_412_precondition_and_413_body_limit",
       "description": "HTTP optimistic concurrency returning 412 Precondition Failed on stale If-Match / If-None-Match:* and 413 Payload Too Large over 2 MiB limit",
       "passed": true,
-      "elapsed_us": 192,
+      "elapsed_us": 264,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=9"
     },
     {
       "id": "58_symlink_escape_confinement_http_and_rename",
       "description": "Strict symlink escape confinement blocking reads, writes, deletes, and renames through escaping or dangling symlinks without touching external files",
       "passed": true,
-      "elapsed_us": 209,
+      "elapsed_us": 246,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=13"
     },
     {
       "id": "59_dataview_file_mtime_and_disk_metadata",
       "description": "Disk and SQLite vault index exposing real file.mtime & file.mday in Dataview WHERE & SORT clauses",
       "passed": true,
-      "elapsed_us": 205,
+      "elapsed_us": 9856,
       "detail": "notes=2 links=0 tags=1 tasks=0 checks=4"
     },
     {
       "id": "60_transclusion_publish_static_site_links_and_embeds",
       "description": "Static publish combining nested heading/block transclusions with live Dataview queries over Tasks emoji metadata",
       "passed": true,
-      "elapsed_us": 243,
+      "elapsed_us": 298,
       "detail": "notes=2 links=0 tags=2 tasks=2 checks=3"
     },
     {
       "id": "61_dataview_http_api_get_and_post_parity",
       "description": "Live HTTP serve API parity for both POST /api/dataview and GET /api/dataview?q=... with inline fields, Tasks emoji metadata, and 400 on invalid DQL",
       "passed": true,
-      "elapsed_us": 229,
+      "elapsed_us": 284,
       "detail": "notes=2 links=0 tags=1 tasks=2 checks=5"
     },
     {
       "id": "62_atomic_write_and_concurrent_integrity",
       "description": "Atomic temp-file + rename writes leaving zero temp files behind with strict 412 concurrency and instant FTS5/Dataview consistency",
       "passed": true,
-      "elapsed_us": 201,
+      "elapsed_us": 254,
       "detail": "notes=1 links=0 tags=1 tasks=1 checks=8"
     },
     {
       "id": "63_base_yaml_parse_and_table_view",
       "description": "Obsidian .base YAML parsing, table view, order columns, properties displayName, multi-key sort, and limit",
       "passed": true,
-      "elapsed_us": 283,
+      "elapsed_us": 327,
       "detail": "notes=4 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "64_base_boolean_and_or_not_filters",
       "description": "Obsidian .base recursive and/or/not filter trees with property, tag (file.hasTag), folder (file.inFolder), and link (file.hasLink) predicates",
       "passed": true,
-      "elapsed_us": 242,
+      "elapsed_us": 411,
       "detail": "notes=6 links=4 tags=4 tasks=0 checks=3"
     },
     {
       "id": "65_base_computed_formulas_and_file_props",
       "description": "Obsidian .base computed formulas (price * qty, chained formula.*, round, if, file.name, file.links.length, file.backlinks.length)",
       "passed": true,
-      "elapsed_us": 237,
+      "elapsed_us": 323,
       "detail": "notes=4 links=3 tags=0 tasks=0 checks=3"
     },
     {
       "id": "66_base_formula_cycle_rejection",
       "description": "Obsidian .base strict formula dependency cycle detection rejecting self, 2-node, and 3-node cycles with typed error",
       "passed": true,
-      "elapsed_us": 166,
+      "elapsed_us": 202,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=5"
     },
     {
       "id": "67_base_cards_view_and_group_by",
       "description": "Obsidian .base cards layout view, groupBy bucketing, cover image property, and HTML/Markdown cards rendering",
       "passed": true,
-      "elapsed_us": 198,
+      "elapsed_us": 268,
       "detail": "notes=3 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "68_base_sqlite_store_and_inline_fields",
       "description": "Obsidian .base view evaluation over persistent SQLite store combining frontmatter, inline key:: value fields, and graph links",
       "passed": true,
-      "elapsed_us": 210,
+      "elapsed_us": 20646,
       "detail": "notes=3 links=2 tags=0 tasks=0 checks=3"
     },
     {
       "id": "69_base_http_api_and_eval",
       "description": "Live HTTP /api/bases, /api/bases/<path>?view=..., POST /api/bases/eval, 400 cycle rejection, and 403 path confinement",
       "passed": true,
-      "elapsed_us": 233,
+      "elapsed_us": 286,
       "detail": "notes=2 links=0 tags=0 tasks=0 checks=8"
     },
     {
       "id": "70_base_publish_static_site_rendering",
       "description": "Static publish rendering dedicated .base.html pages, embedded ![[Catalog.base#Card View]], and inline ```base blocks while excluding drafts",
       "passed": true,
-      "elapsed_us": 250,
+      "elapsed_us": 7207,
       "detail": "notes=3 links=0 tags=0 tasks=0 checks=2"
     },
     {
       "id": "71_graph_pagerank_authority_ranking",
       "description": "Deterministic power-iteration PageRank over wikilink graph with dangling-node mass conservation and authority ordering",
       "passed": true,
-      "elapsed_us": 182,
+      "elapsed_us": 245,
       "detail": "notes=6 links=7 tags=0 tasks=0 checks=3"
     },
     {
       "id": "72_graph_connected_components_clusters",
       "description": "Knowledge Graph connected components / topic clusters with cluster size ordering, hub selection, and top topic tags",
       "passed": true,
-      "elapsed_us": 190,
+      "elapsed_us": 236,
       "detail": "notes=6 links=6 tags=4 tasks=0 checks=3"
     },
     {
       "id": "73_graph_shortest_path_directed_and_undirected",
       "description": "Knowledge Graph deterministic BFS shortest path (directed, undirected, unreachable, and self-path)",
       "passed": true,
-      "elapsed_us": 169,
+      "elapsed_us": 2037,
       "detail": "notes=6 links=5 tags=0 tasks=0 checks=8"
     },
     {
       "id": "74_graph_hubs_bridges_articulation_orphans",
       "description": "Knowledge Graph iterative Tarjan bridges, articulation points, top hubs, orphans, and grouped unresolved-link frequency report",
       "passed": true,
-      "elapsed_us": 196,
+      "elapsed_us": 1490,
       "detail": "notes=8 links=14 tags=0 tasks=0 checks=3"
     },
     {
       "id": "75_graph_analytics_http_api",
       "description": "Live HTTP GET /api/graph/analytics and GET /api/graph/path endpoints returning PageRank, clusters, bridges, and shortest path",
       "passed": true,
-      "elapsed_us": 206,
+      "elapsed_us": 251,
       "detail": "notes=6 links=5 tags=2 tasks=0 checks=5"
     },
     {
       "id": "76_watch_daemon_create_modify_delete_md",
       "description": "Live OS notify watch daemon + debouncer syncing created, modified, renamed, and deleted .md files into SQLite WAL",
       "passed": true,
-      "elapsed_us": 211,
+      "elapsed_us": 1485,
       "detail": "notes=2 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "77_watch_daemon_canvas_and_base_updates",
       "description": "Live OS notify watch daemon tracking .canvas and .base file creations, updates, and deletions in SQLite WAL",
       "passed": true,
-      "elapsed_us": 242,
+      "elapsed_us": 251,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "78_serve_watch_live_sse_granular_events",
       "description": "Live serve --watch pushing granular SSE events (note_updated, base_updated, note_deleted) on external disk edits",
       "passed": true,
-      "elapsed_us": 226,
+      "elapsed_us": 246,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "79_base_edge_cases_unicode_null_divzero",
       "description": "Obsidian .base edge cases: Unicode filenames/properties/tags, missing fields, default() fallback, and safe division-by-zero",
       "passed": true,
-      "elapsed_us": 193,
+      "elapsed_us": 267,
       "detail": "notes=2 links=0 tags=2 tasks=0 checks=3"
     },
     {
       "id": "80_base_and_graph_scale_2000_gate",
       "description": "2,000-note synthetic vault verifying .base view query, PageRank, connected components, and shortest path accuracy & latency gate",
       "passed": true,
-      "elapsed_us": 33185,
+      "elapsed_us": 61339,
       "detail": "notes=2000 links=4000 tags=21 tasks=4000 checks=6"
     },
     {
       "id": "81_graph_embeds_and_canvas_analytics",
       "description": "Knowledge Graph analytics incorporating note-to-note ![[Embed]] edges and .canvas backlinks into clusters and shortest paths",
       "passed": true,
-      "elapsed_us": 264,
+      "elapsed_us": 302,
       "detail": "notes=2 links=0 tags=0 tasks=0 checks=5"
     },
     {
       "id": "82_base_view_filters_and_xss_sanitization",
       "description": "Obsidian .base view-level filters combined with top-level filters and XSS sanitization of script/javascript: values in cards HTML",
       "passed": true,
-      "elapsed_us": 208,
+      "elapsed_us": 9364,
       "detail": "notes=2 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "83_merge_disjoint_frontmatter_and_nested_maps",
       "description": "3-way YAML frontmatter merge cleanly combining disjoint property additions, recursive nested maps, and set-style tags/aliases lists with zero conflicts",
       "passed": true,
-      "elapsed_us": 155,
+      "elapsed_us": 197,
       "detail": "notes=1 links=0 tags=1 tasks=0 checks=3"
     },
     {
       "id": "84_merge_section_aware_markdown_body_clean",
       "description": "Section-aware 3-way Markdown body merge cleanly combining disjoint section edits, identical concurrent changes, and disjoint appended sections",
       "passed": true,
-      "elapsed_us": 141,
+      "elapsed_us": 173,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "85_merge_overlapping_frontmatter_and_body_conflicts",
       "description": "3-way Markdown merge emitting exact diff3 conflict blocks only on true overlapping frontmatter/body edits while cleanly merging non-conflicting parts",
       "passed": true,
-      "elapsed_us": 149,
+      "elapsed_us": 188,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "86_merge_section_deletion_vs_modification_and_code_fences",
       "description": "3-way Markdown merge ignoring headings inside fenced code blocks, cleanly applying uncontested section deletions, and flagging delete-vs-edit conflicts",
       "passed": true,
-      "elapsed_us": 162,
+      "elapsed_us": 174,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=4"
     },
     {
       "id": "87_snapshot_aes256_gcm_roundtrip_and_disk_restore",
       "description": "Authenticated AES-256-GCM + PBKDF2-HMAC-SHA256 encrypted vault snapshot create, verify, and byte-exact disk restore skipping hidden dotfiles",
       "passed": true,
-      "elapsed_us": 178,
+      "elapsed_us": 221,
       "detail": "notes=2 links=1 tags=1 tasks=0 checks=4"
     },
     {
       "id": "88_snapshot_tamper_wrong_passphrase_and_header_aad_rejection",
       "description": "Encrypted vault snapshot tamper rejection on wrong passphrase, 1-bit ciphertext/tag flip, 1-bit AAD header flip, and truncated blobs",
       "passed": true,
-      "elapsed_us": 192,
+      "elapsed_us": 1629,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "89_snapshot_zip_bomb_and_path_traversal_rejection",
       "description": "Encrypted vault snapshot zip-bomb (byte limit + compression ratio) and path-traversal / escaping-symlink confinement rejection on restore",
       "passed": true,
-      "elapsed_us": 233,
+      "elapsed_us": 231,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "90_templater_core_and_tp_date_offset_macros",
       "description": "Templater-compatible macro expansion supporting {{title}}, {{date:FORMAT}}, {{time:HH:mm}}, <% tp.file.title %>, <% tp.file.folder() %>, and <% tp.date.now(fmt, offset) %>",
       "passed": true,
-      "elapsed_us": 259,
+      "elapsed_us": 252,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=4"
     },
     {
       "id": "91_templater_cursor_and_frontmatter_property_merging",
       "description": "Templater <% tp.file.cursor() %> stripping with accurate cursor coordinates plus YAML frontmatter property merging and tag list unioning",
       "passed": true,
-      "elapsed_us": 243,
+      "elapsed_us": 227,
       "detail": "notes=1 links=0 tags=2 tasks=0 checks=4"
     },
     {
       "id": "92_templater_path_confinement_and_overwrite_guard",
       "description": "Templater note creation strict path confinement rejecting traversal/absolute paths in both note_path and --template plus overwrite protection",
       "passed": true,
-      "elapsed_us": 220,
+      "elapsed_us": 194,
       "detail": "notes=2 links=0 tags=0 tasks=0 checks=7"
     },
     {
       "id": "93_refactor_tag_nested_frontmatter_body_dataview_base",
       "description": "Vault-wide tag refactor (#old/nested -> #new/path) rewriting frontmatter lists, nested body tags, Dataview FROM/WHERE queries, and .base file.hasTag filters",
       "passed": true,
-      "elapsed_us": 269,
+      "elapsed_us": 319,
       "detail": "notes=2 links=0 tags=5 tasks=0 checks=3"
     },
     {
       "id": "94_refactor_tag_preserves_code_fences_inline_code_urls",
       "description": "Vault-wide tag refactor skipping backtick/tilde code fences, inline code spans, and URL anchors while generating deterministic --dry-run unified diffs",
       "passed": true,
-      "elapsed_us": 166,
+      "elapsed_us": 184,
       "detail": "notes=2 links=0 tags=1 tasks=0 checks=4"
     },
     {
       "id": "95_refactor_prop_frontmatter_inline_dataview_base",
       "description": "Vault-wide property refactor (old_key -> new_key) rewriting frontmatter, inline key:: val fields, Dataview clauses, and .base filters/formulas/order/sort/groupBy",
       "passed": true,
-      "elapsed_us": 202,
+      "elapsed_us": 835,
       "detail": "notes=1 links=0 tags=0 tasks=1 checks=3"
     },
     {
       "id": "96_refactor_prop_collision_guard_and_dry_run_diff",
       "description": "Vault-wide property refactor collision guard rejecting silent overwrites plus deterministic --dry-run unified diff preview",
       "passed": true,
-      "elapsed_us": 164,
+      "elapsed_us": 200,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=4"
     },
     {
       "id": "97_interop_roam_import_blocks_uids_tasks_daily_pages",
       "description": "Roam Research JSON import converting nested bullets, ((uid)) -> ^uid & [[Note#^uid]], daily page titles, tasks, and highlights with zero broken links",
       "passed": true,
-      "elapsed_us": 146,
+      "elapsed_us": 179,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "98_interop_roam_import_security_path_depth_size_limits",
       "description": "Roam Research JSON import adversarial security confinement sanitizing traversal titles and enforcing max_depth, max_pages, and max_input_bytes",
       "passed": true,
-      "elapsed_us": 148,
+      "elapsed_us": 4046,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=6"
     },
     {
       "id": "99_interop_export_hugo_links_frontmatter_drafts_assets",
       "description": "Hugo/Astro static Markdown export converting wikilinks/embeds to relative Markdown links, normalizing frontmatter dates/tags, filtering drafts, and copying assets",
       "passed": true,
-      "elapsed_us": 186,
+      "elapsed_us": 237,
       "detail": "notes=3 links=2 tags=2 tasks=0 checks=3"
     },
     {
       "id": "100_interop_export_json_graph_with_analytics",
       "description": "Deterministic JSON graph export with nodes, link/embed/canvas edges, degrees, PageRank scores, cluster IDs, and Tarjan bridge flags",
       "passed": true,
-      "elapsed_us": 228,
+      "elapsed_us": 303,
       "detail": "notes=7 links=15 tags=2 tasks=0 checks=5"
     },
     {
       "id": "101_end_to_end_power_user_workflow_merge_refactor_snapshot",
       "description": "End-to-end Pass 6 workflow: Templater creation -> 3-way merge -> vault-wide tag & prop refactor -> AES-256-GCM snapshot & restore -> .base verification",
       "passed": true,
-      "elapsed_us": 231,
+      "elapsed_us": 227,
       "detail": "notes=1 links=0 tags=1 tasks=0 checks=3"
     },
     {
       "id": "102_pass6_scale_refactor_and_snapshot_500_notes_gate",
       "description": "500-note scale gate verifying vault-wide tag/prop refactoring, AES-256-GCM snapshot create & restore, and analytics JSON graph export latency & integrity",
       "passed": true,
-      "elapsed_us": 13634,
+      "elapsed_us": 28002,
       "detail": "notes=500 links=1000 tags=21 tasks=1000 checks=4"
     },
     {
       "id": "103_hybrid_search_rrf_bm25_tfidf_fuzzy_ranking",
       "description": "Hybrid Reciprocal Rank Fusion (RRF) search combining Okapi BM25, TF-IDF cosine similarity, and fuzzy subsequence title/alias scoring",
       "passed": true,
-      "elapsed_us": 227,
+      "elapsed_us": 268,
       "detail": "notes=4 links=0 tags=4 tasks=0 checks=4"
     },
     {
       "id": "104_hybrid_search_sqlite_fts5_rrf_disk_fusion",
       "description": "Disk-backed SQLite WAL FTS5 BM25 + TF-IDF cosine + fuzzy subsequence RRF search with snippet extraction",
       "passed": true,
-      "elapsed_us": 212,
+      "elapsed_us": 257,
       "detail": "notes=3 links=0 tags=3 tasks=0 checks=3"
     },
     {
       "id": "105_quick_switcher_fuzzy_paths_aliases_headings",
       "description": "Sub-5ms fuzzy Quick Switcher matching note stems, YAML aliases, vault-relative paths, camelCase/boundary subsequences, and headings",
       "passed": true,
-      "elapsed_us": 225,
+      "elapsed_us": 267,
       "detail": "notes=3 links=0 tags=0 tasks=0 checks=6"
     },
     {
       "id": "106_related_notes_links_two_hop_jaccard_tags_tfidf",
       "description": "Related Notes ranking combining direct/shared links, 2-hop undirected Jaccard graph similarity, hierarchical tags, and TF-IDF cosine overlap",
       "passed": true,
-      "elapsed_us": 195,
+      "elapsed_us": 4488,
       "detail": "notes=5 links=6 tags=4 tasks=0 checks=3"
     },
     {
       "id": "107_related_notes_alias_resolution_and_missing_target_error",
       "description": "Related Notes flexible lookup by YAML alias and shortest-path stem with typed error on missing target",
       "passed": true,
-      "elapsed_us": 173,
+      "elapsed_us": 307,
       "detail": "notes=3 links=1 tags=2 tasks=0 checks=4"
     },
     {
       "id": "108_canvas_auto_layout_sugiyama_dag_top_down_and_left_right",
       "description": "Deterministic Canvas hierarchical Sugiyama DAG auto-layout (top-down & left-right) eliminating overlaps, preserving edges, and enforcing layer monotonicity",
       "passed": true,
-      "elapsed_us": 178,
+      "elapsed_us": 220,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=5"
     },
     {
       "id": "109_canvas_auto_layout_groups_bounding_box_and_cyclic_graph",
       "description": "Canvas auto-layout preserving and resizing group bounding boxes around member nodes while deterministically breaking feedback cycles with zero overlap",
       "passed": true,
-      "elapsed_us": 152,
+      "elapsed_us": 192,
       "detail": "notes=0 links=0 tags=0 tasks=0 checks=4"
     },
     {
       "id": "110_canvas_auto_layout_grid_and_disk_atomic_roundtrip",
       "description": "Deterministic Canvas grid layout with heterogeneous node sizes and atomic on-disk roundtrip verification",
       "passed": true,
-      "elapsed_us": 149,
+      "elapsed_us": 204,
       "detail": "notes=0 links=0 tags=0 tasks=0 checks=4"
     },
     {
       "id": "111_canvas_bidirectional_graph_sync_and_dangling_file_nodes",
       "description": "Bidirectional .canvas <-> Markdown backlink graph sync, implied file-to-file edges, and dangling file-node / text-wikilink detection",
       "passed": true,
-      "elapsed_us": 186,
+      "elapsed_us": 280,
       "detail": "notes=3 links=0 tags=0 tasks=0 checks=7"
     },
     {
       "id": "112_obsidian_uri_open_heading_block_and_search_dispatch",
       "description": "obsidian://open (percent-encoded path, #heading, #^block) and obsidian://search (structured & hybrid RRF) URI dispatch",
       "passed": true,
-      "elapsed_us": 154,
+      "elapsed_us": 200,
       "detail": "notes=2 links=1 tags=1 tasks=0 checks=6"
     },
     {
       "id": "113_obsidian_uri_new_append_prepend_template_and_daily",
       "description": "obsidian://new (create, append, prepend, template) and obsidian://daily URI dispatch with atomic writes",
       "passed": true,
-      "elapsed_us": 154,
+      "elapsed_us": 234,
       "detail": "notes=2 links=0 tags=0 tasks=0 checks=7"
     },
     {
       "id": "114_obsidian_uri_security_traversal_nul_xss_vault_escape",
       "description": "Adversarial obsidian:// URI security rejection for ../, %2e%2e%2f, %00 NUL bytes, absolute paths, XSS payloads, non-obsidian schemes, and vault escapes",
       "passed": true,
-      "elapsed_us": 163,
+      "elapsed_us": 221,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=12"
     },
     {
       "id": "115_obsidian_uri_multi_vault_routing_and_unknown_vault_rejection",
       "description": "Multi-vault obsidian:// URI registry routing with strict named vault isolation and unknown vault rejection",
       "passed": true,
-      "elapsed_us": 156,
+      "elapsed_us": 185,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=5"
     },
     {
       "id": "116_flashcards_inline_bidirectional_and_multiline_blocks",
       "description": "Flashcard parser extracting inline :: / bidirectional ::: and #flashcards multiline ? / ?? blocks while skipping frontmatter, code fences, and Dataview fields",
       "passed": true,
-      "elapsed_us": 182,
+      "elapsed_us": 219,
       "detail": "notes=2 links=0 tags=2 tasks=0 checks=3"
     },
     {
       "id": "117_flashcards_sm2_scheduling_progression_and_lapse_sqlite_wal",
       "description": "Deterministic SM-2 spaced-repetition scheduling progression, lapse reset with 1.3 ease floor, SQLite WAL persistence across reopen, and deletion pruning",
       "passed": true,
-      "elapsed_us": 161,
+      "elapsed_us": 2151,
       "detail": "notes=2 links=0 tags=2 tasks=0 checks=3"
     },
     {
       "id": "118_federated_search_multi_vault_hybrid_and_structured",
       "description": "Multi-vault federated search across isolated vaults in hybrid RRF and structured Obsidian modes with vault_filter confinement",
       "passed": true,
-      "elapsed_us": 138,
+      "elapsed_us": 192,
       "detail": "notes=0 links=0 tags=0 tasks=0 checks=2"
     },
     {
       "id": "119_federated_search_disk_fts5_and_cross_vault_symlink_confinement",
       "description": "Disk-backed multi-vault federation with per-vault isolated SQLite WAL FTS5 caches and cross-vault escaping-symlink blocking",
       "passed": true,
-      "elapsed_us": 103,
+      "elapsed_us": 153,
       "detail": "notes=0 links=0 tags=0 tasks=0 checks=2"
     },
     {
       "id": "120_pass7_e2e_uri_flashcards_canvas_hybrid_related_workflow",
       "description": "End-to-end Pass 7 workflow: obsidian://new -> SQLite WAL SM-2 flashcard review -> Canvas DAG auto-layout -> FTS5+RRF hybrid search -> Quick Switcher -> Related Notes -> Canvas graph sync",
       "passed": true,
-      "elapsed_us": 236,
+      "elapsed_us": 2008,
       "detail": "notes=1 links=0 tags=2 tasks=0 checks=4"
     },
     {
       "id": "121_pass7_scale_quick_switch_sub5ms_and_rrf_1000_notes_gate",
       "description": "1,000-note synthetic vault scale gate verifying sub-5ms fuzzy Quick Switcher, Hybrid RRF search, and Related Notes ranking",
       "passed": true,
-      "elapsed_us": 19695,
+      "elapsed_us": 38892,
       "detail": "notes=1000 links=2000 tags=21 tasks=2000 checks=3"
     },
     {
       "id": "122_flashcards_deck_filtering_and_bidirectional_sm2_independence",
       "description": "Bidirectional flashcard forward/reverse independent card IDs and independent SM-2 review schedules persisted in SQLite WAL",
       "passed": true,
-      "elapsed_us": 244,
+      "elapsed_us": 286,
       "detail": "notes=1 links=0 tags=1 tasks=0 checks=3"
     },
     {
       "id": "123_ofm_nested_callouts_collapsible_and_depth",
       "description": "Nested Obsidian callouts (> [!warning]+ / > > [!note]- / > > > [!tip]) parsed into recursive callout AST and rendered to nested HTML <details>/<div> callouts",
       "passed": true,
-      "elapsed_us": 207,
+      "elapsed_us": 251,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=4"
     },
     {
       "id": "124_ofm_footnotes_bidirectional_anchors_and_multiline",
       "description": "Obsidian footnotes [^1] / [^named] with duplicate references, multiline definitions, and bi-directional fnref-* <-> fn-* anchor back-links",
       "passed": true,
-      "elapsed_us": 140,
+      "elapsed_us": 181,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=5"
     },
     {
       "id": "125_ofm_footnote_diagnostics_missing_unused_duplicate",
       "description": "Footnote diagnostics accurately detect missing footnote definitions, unused definitions, and duplicate definitions",
       "passed": true,
-      "elapsed_us": 138,
+      "elapsed_us": 189,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=4"
     },
     {
       "id": "126_ofm_latex_math_protects_tags_links_and_fields",
       "description": "Inline $math$ and block $$math$$ protect #tags, [[wikilinks]], key:: fields, and [^footnotes] from Markdown extraction while distinguishing currency $5 and $10",
       "passed": true,
-      "elapsed_us": 150,
+      "elapsed_us": 203,
       "detail": "notes=2 links=1 tags=2 tasks=0 checks=7"
     },
     {
       "id": "127_ofm_mermaid_fenced_diagrams_and_xss_escape",
       "description": "Mermaid fenced code blocks parsed into mermaid_blocks AST and rendered to sanitized mermaid-diagram HTML containers with strict XSS escaping",
       "passed": true,
-      "elapsed_us": 144,
+      "elapsed_us": 189,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=4"
     },
     {
       "id": "128_ofm_gfm_tables_alignment_escaped_pipes_and_sort_meta",
       "description": "GFM tables parse column alignments (:---, :---:, ---:), decode escaped pipes and wikilink aliases, and emit sorting metadata",
       "passed": true,
-      "elapsed_us": 148,
+      "elapsed_us": 195,
       "detail": "notes=2 links=1 tags=0 tasks=0 checks=5"
     },
     {
       "id": "129_ofm_highlights_and_comments_stripped_from_html",
       "description": "Obsidian ==highlights== render to <mark> while inline and multiline %%hidden%% comments are stripped from parser metadata and rendered HTML (preserving %% inside code/math)",
       "passed": true,
-      "elapsed_us": 140,
+      "elapsed_us": 184,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=8"
     },
     {
       "id": "130_ofm_comments_stripped_from_search_fts5_and_publish",
       "description": "Obsidian %%hidden%% comments are stripped from structured search, hybrid search, SQLite FTS5 BM25 search, and static Publish search-index.json",
       "passed": true,
-      "elapsed_us": 138,
+      "elapsed_us": 427,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=8"
     },
     {
       "id": "131_ofm_xss_sanitization_callouts_footnotes_tables_math",
       "description": "Strict XSS sanitization neutralizes <script>, on*= handlers, and javascript: URIs inside callouts, footnotes, tables, highlights, and math blocks",
       "passed": true,
-      "elapsed_us": 215,
+      "elapsed_us": 249,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=4"
     },
     {
       "id": "132_lint_schema_passing_vault_all_types",
       "description": "Typed vault schema linter passes cleanly when notes satisfy string, number, boolean, date, list, enum, regex pattern, allowed_tags, and broken link rules",
       "passed": true,
-      "elapsed_us": 190,
+      "elapsed_us": 223,
       "detail": "notes=2 links=1 tags=3 tasks=0 checks=3"
     },
     {
       "id": "133_lint_schema_missing_required_and_type_mismatches",
       "description": "Typed vault schema linter reports structured multi-error diagnostics for missing required properties and type mismatches across string/number/boolean/date/list",
       "passed": true,
-      "elapsed_us": 175,
+      "elapsed_us": 299,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "134_lint_schema_regex_patterns_and_enum_bounds",
       "description": "Typed vault schema linter enforces ReDoS-proof NFA regex patterns, enum values, numeric min/max, and string/list length bounds",
       "passed": true,
-      "elapsed_us": 159,
+      "elapsed_us": 183,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "135_lint_schema_folder_and_tag_scoped_rules",
       "description": "Folder-scoped and tag-scoped lint rules fire only on matching notes and enforce forbid_unknown_properties",
       "passed": true,
-      "elapsed_us": 159,
+      "elapsed_us": 197,
       "detail": "notes=3 links=0 tags=1 tasks=0 checks=3"
     },
     {
       "id": "136_lint_schema_tag_taxonomy_broken_links_and_footnotes",
       "description": "Vault schema linter enforces allowed_tags taxonomy, max_broken_links vault threshold, and missing/unused footnote diagnostics",
       "passed": true,
-      "elapsed_us": 160,
+      "elapsed_us": 196,
       "detail": "notes=1 links=0 tags=2 tasks=0 checks=3"
     },
     {
       "id": "137_lint_schema_disk_cli_and_yaml_schema_loading",
       "description": "Disk-backed lint_directory auto-discovers .obsidian-rs-schema.yaml and validates vault deterministically",
       "passed": true,
-      "elapsed_us": 185,
+      "elapsed_us": 187,
       "detail": "notes=2 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "138_import_logseq_pages_journals_properties_and_tasks",
       "description": "Logseq importer converts pages/, journals/YYYY_MM_DD.md, page property:: val -> YAML frontmatter, TODO/DOING/DONE/CANCELLED tasks, SCHEDULED/DEADLINE, and strips :LOGBOOK:",
       "passed": true,
-      "elapsed_us": 148,
+      "elapsed_us": 183,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "139_import_logseq_block_refs_embeds_and_namespaces",
       "description": "Logseq importer resolves cross-page ((uuid)) block refs, {{embed ((uuid))}}, {{embed [[Page]]}}, and converts Namespace___Child.md into Namespace/Child.md",
       "passed": true,
-      "elapsed_us": 135,
+      "elapsed_us": 183,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "140_import_logseq_security_path_traversal_and_limits",
       "description": "Logseq importer rejects path traversal, NUL bytes, excessive file counts, and oversized payloads",
       "passed": true,
-      "elapsed_us": 130,
+      "elapsed_us": 177,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=5"
     },
     {
       "id": "141_import_notion_zip_uuid_stripping_and_link_rewriting",
       "description": "Notion ZIP importer strips 32-hex UUID suffixes from folders and filenames and rewrites URL-encoded relative links into Obsidian wikilinks",
       "passed": true,
-      "elapsed_us": 137,
+      "elapsed_us": 171,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "142_import_notion_zip_csv_database_to_base_and_notes",
       "description": "Notion ZIP importer converts RFC 4180 CSV databases into valid evaluatable .base views + typed Markdown notes and merges properties with existing detail pages",
       "passed": true,
-      "elapsed_us": 136,
+      "elapsed_us": 202,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "143_import_notion_zip_nested_export_and_assets",
       "description": "Notion ZIP importer safely unpacks Notion's double-wrapped nested .zip archives with image attachments and rewrites image embeds",
       "passed": true,
-      "elapsed_us": 132,
+      "elapsed_us": 171,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "144_import_notion_zip_security_zip_bomb_and_path_traversal",
       "description": "Notion ZIP importer rejects zip bombs (ratio & total byte caps), path traversal (../), absolute paths, and excessive nested ZIP depth",
       "passed": true,
-      "elapsed_us": 202,
+      "elapsed_us": 184,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=6"
     },
     {
       "id": "145_crdt_merge_concurrent_frontmatter_lww_and_tag_set",
       "description": "CRDT note sync merges concurrent scalar frontmatter via deterministic LWW clocks and unions concurrent tag/alias additions via Add-Wins LWW-Element-Sets",
       "passed": true,
-      "elapsed_us": 184,
+      "elapsed_us": 230,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "146_crdt_merge_concurrent_body_edits_conflict_free",
       "description": "CRDT RGA body sync merges concurrent insertions, modifications, and deletions across distinct lines with zero conflict markers",
       "passed": true,
-      "elapsed_us": 144,
+      "elapsed_us": 180,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "147_crdt_merge_three_replicas_commutativity_associativity",
       "description": "3-replica concurrent CRDT sync proves exact Strong Eventual Consistency commutativity, associativity, and idempotence across all merge orderings",
       "passed": true,
-      "elapsed_us": 139,
+      "elapsed_us": 167,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "148_crdt_merge_code_fences_and_headings_preservation",
       "description": "CRDT sync preserves fenced code blocks, callouts, and concurrent section additions conflict-free",
       "passed": true,
-      "elapsed_us": 143,
+      "elapsed_us": 184,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "149_pass8_e2e_logseq_notion_lint_render_publish_crdt",
       "description": "End-to-end Pass 8 workflow: import-logseq + import-notion-zip -> CRDT concurrent merge -> typed schema lint -> .base evaluation -> Publish with stripped %%comments%%",
       "passed": true,
-      "elapsed_us": 134,
+      "elapsed_us": 167,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=3"
     },
     {
       "id": "150_pass8_scale_lint_1000_notes_sub10ms_gate",
       "description": "1,000-note synthetic vault schema lint scale gate verifying sub-10ms validation with regex patterns, enums, numeric bounds, tag taxonomy, and broken-link checking",
       "passed": true,
-      "elapsed_us": 16759,
+      "elapsed_us": 29236,
       "detail": "notes=1000 links=2000 tags=21 tasks=2000 checks=3"
     },
     {
       "id": "151_ofm_callout_custom_types_and_block_content",
       "description": "Callouts with custom types containing GFM tables, fenced code blocks, math blocks, and lists render cleanly and safely",
       "passed": true,
-      "elapsed_us": 208,
+      "elapsed_us": 272,
       "detail": "notes=1 links=0 tags=0 tasks=2 checks=4"
     },
     {
       "id": "152_ofm_inline_footnotes_and_escaped_syntax",
       "description": "Escaped dollar signs \\$100, currency $5 and $10, inline footnotes ^[note], and %% inside code/math remain intact",
       "passed": true,
-      "elapsed_us": 181,
+      "elapsed_us": 206,
       "detail": "notes=1 links=0 tags=0 tasks=0 checks=4"
+    },
+    {
+      "id": "153_book_export_moc_multi_chapter_traversal_and_numbered_toc",
+      "description": "Book exporter traverses multi-level MOC in authored link order and builds hierarchical numbered TOC (0, 1, 1.1, 1.2, 2)",
+      "passed": true,
+      "elapsed_us": 251,
+      "detail": "notes=5 links=4 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "154_book_export_transclusions_heading_and_block",
+      "description": "Book exporter inlines full note, heading section (![[Note#Heading]]), and block (![[Note#^block]]) transclusions",
+      "passed": true,
+      "elapsed_us": 292,
+      "detail": "notes=3 links=1 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "155_book_export_cycle_guard_and_depth_bounds",
+      "description": "Book exporter enforces strict MOC cycle detection, max_depth truncation, and max_chapters upper bound",
+      "passed": true,
+      "elapsed_us": 244,
+      "detail": "notes=5 links=6 tags=0 tasks=0 checks=3"
+    },
+    {
+      "id": "156_book_export_ofm_callouts_footnotes_tables_math_comments",
+      "description": "Book exporter renders OFM callouts, scoped non-colliding per-chapter footnotes, GFM tables, LaTeX math, and strips %%comments%%",
+      "passed": true,
+      "elapsed_us": 251,
+      "detail": "notes=3 links=2 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "157_book_export_embedded_canvas_svg",
+      "description": "Book exporter renders embedded .canvas diagrams as self-contained inline SVGs with groups, nodes, arrows, and edge labels",
+      "passed": true,
+      "elapsed_us": 248,
+      "detail": "notes=2 links=1 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "158_book_export_cross_chapter_anchor_links",
+      "description": "Book exporter rewrites cross-chapter wikilinks and Markdown links (including #Heading and #^block) to local HTML anchors",
+      "passed": true,
+      "elapsed_us": 254,
+      "detail": "notes=3 links=6 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "159_book_export_print_css_and_single_file_html",
+      "description": "Book exporter emits self-contained single-file HTML5 with @media print, @page A4 rules, break-before/break-inside, and zero external dependencies",
+      "passed": true,
+      "elapsed_us": 220,
+      "detail": "notes=2 links=1 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "160_book_export_xss_sanitization_strict",
+      "description": "Book exporter strictly neutralizes XSS payloads in titles, authors, Markdown bodies, callouts, links, and embedded Canvas SVGs",
+      "passed": true,
+      "elapsed_us": 265,
+      "detail": "notes=2 links=1 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "161_book_export_disk_atomic_roundtrip",
+      "description": "Book exporter writes atomic single-file HTML to disk matching in-memory output byte-for-byte and skips drafts when configured",
+      "passed": true,
+      "elapsed_us": 216,
+      "detail": "notes=3 links=2 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "162_book_export_canvas_svg_colors_sides_and_empty",
+      "description": "Canvas SVG renderer handles Obsidian color presets 1..6, valid hex colors, invalid color fallback, bidirectional arrows, and empty canvases",
+      "passed": true,
+      "elapsed_us": 250,
+      "detail": "notes=0 links=0 tags=0 tasks=0 checks=3"
+    },
+    {
+      "id": "163_stats_word_count_distribution_and_buckets",
+      "description": "Vault stats computes exact word count distribution (total, min, max, mean, median, p90, histogram buckets, longest notes)",
+      "passed": true,
+      "elapsed_us": 219,
+      "detail": "notes=4 links=0 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "164_stats_tag_frequency_and_frontmatter_coverage",
+      "description": "Vault stats computes tag frequency ranking, tagged/untagged note counts, frontmatter coverage %, and per-property adoption",
+      "passed": true,
+      "elapsed_us": 238,
+      "detail": "notes=4 links=0 tags=3 tasks=0 checks=2"
+    },
+    {
+      "id": "165_stats_link_density_orphans_and_ambiguous_count",
+      "description": "Vault stats computes link density, directed graph density, orphan %, dead links, and ambiguous wikilink count",
+      "passed": true,
+      "elapsed_us": 223,
+      "detail": "notes=4 links=1 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "166_stats_graph_diameter_and_clustering_coefficient",
+      "description": "Vault stats computes exact graph diameter, average shortest path, Watts-Strogatz clustering coefficient, and global transitivity",
+      "passed": true,
+      "elapsed_us": 231,
+      "detail": "notes=7 links=6 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "167_stats_task_completion_and_flashcard_retention",
+      "description": "Vault stats computes task completion rates (overall & active) and SM-2 flashcard retention stats from persisted SQLite WAL reviews",
+      "passed": true,
+      "elapsed_us": 5741,
+      "detail": "notes=1 links=0 tags=1 tasks=4 checks=2"
+    },
+    {
+      "id": "168_stats_empty_vault_and_markdown_report",
+      "description": "Vault stats handles empty vaults cleanly without NaN/Inf and renders deterministic Markdown report",
+      "passed": true,
+      "elapsed_us": 191,
+      "detail": "notes=0 links=0 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "169_fix_links_ambiguous_stem_same_folder_and_nearest_ancestor",
+      "description": "fix-links disambiguates duplicate filename stems using same-folder and deepest common directory proximity",
+      "passed": true,
+      "elapsed_us": 225,
+      "detail": "notes=5 links=3 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "170_fix_links_preserves_aliases_headings_blocks_and_embeds",
+      "description": "fix-links preserves custom display aliases, #Heading anchors, #^block anchors, escaped table pipes, and ![[embed]] syntax",
+      "passed": true,
+      "elapsed_us": 728,
+      "detail": "notes=3 links=5 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "171_fix_links_duplicate_alias_conflict_resolution",
+      "description": "fix-links detects duplicate YAML aliases across notes and rewrites ambiguous alias wikilinks to unambiguous paths preserving alias label",
+      "passed": true,
+      "elapsed_us": 225,
+      "detail": "notes=4 links=2 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "172_fix_links_preserves_code_fences_inline_code_and_unique_links",
+      "description": "fix-links never mutates wikilinks inside fenced code blocks, inline code spans, frontmatter, or already-unique links",
+      "passed": true,
+      "elapsed_us": 172,
+      "detail": "notes=4 links=2 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "173_fix_links_dry_run_unified_diff_and_disk_apply",
+      "description": "fix-links --dry-run leaves disk untouched with valid unified diff and --apply atomically updates files idempotently",
+      "passed": true,
+      "elapsed_us": 180,
+      "detail": "notes=4 links=2 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "174_fix_links_partial_path_suffix_ambiguity",
+      "description": "fix-links detects ambiguous partial folder-qualified suffix links (e.g. [[Alpha/Design]] matching two parent trees)",
+      "passed": true,
+      "elapsed_us": 211,
+      "detail": "notes=3 links=1 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "175_git_merge_driver_semantic_clean_exit_0",
+      "description": "git-merge-driver semantic strategy merges disjoint YAML frontmatter, tags, and Markdown sections with exit code 0",
+      "passed": true,
+      "elapsed_us": 157,
+      "detail": "notes=0 links=0 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "176_git_merge_driver_semantic_conflict_exit_1_and_marker_size",
+      "description": "git-merge-driver semantic strategy returns exit code 1 on overlapping conflict and honors Git %L marker width & diff3 base",
+      "passed": true,
+      "elapsed_us": 146,
+      "detail": "notes=0 links=0 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "177_git_merge_driver_crdt_mode_conflict_free_exit_0",
+      "description": "git-merge-driver crdt strategy resolves overlapping frontmatter & body edits conflict-free with exit code 0",
+      "passed": true,
+      "elapsed_us": 154,
+      "detail": "notes=0 links=0 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "178_git_merge_driver_hybrid_mode_and_config_snippet",
+      "description": "git-merge-driver hybrid strategy converges frontmatter via CRDT while preserving body conflict detection & generates git config snippet",
+      "passed": true,
+      "elapsed_us": 153,
+      "detail": "notes=0 links=0 tags=0 tasks=0 checks=3"
+    },
+    {
+      "id": "179_git_merge_driver_disk_in_place_git_contract",
+      "description": "git-merge-driver disk runner fulfills Git %O %A %B contract by atomically overwriting %A in place while leaving %O and %B untouched",
+      "passed": true,
+      "elapsed_us": 3212,
+      "detail": "notes=0 links=0 tags=0 tasks=0 checks=2"
+    },
+    {
+      "id": "180_pass9_e2e_fix_links_crdt_merge_stats_export_book",
+      "description": "End-to-end Pass 9 workflow: fix-links -> hybrid git-merge-driver -> stats -> print-ready export-book with embedded Canvas SVG",
+      "passed": true,
+      "elapsed_us": 319,
+      "detail": "notes=4 links=5 tags=0 tasks=1 checks=2"
+    },
+    {
+      "id": "181_pass9_scale_stats_and_fix_links_2000_notes_gate",
+      "description": "2,000-note synthetic vault stats & ambiguous-link scan scale gate verifying sub-250ms release latency and finite metrics",
+      "passed": true,
+      "elapsed_us": 58480,
+      "detail": "notes=2000 links=4000 tags=21 tasks=4000 checks=3"
+    },
+    {
+      "id": "182_pass9_book_export_large_moc_and_deep_transclusion_gate",
+      "description": "100-chapter synthetic MOC book export scale gate verifying deterministic TOC, cycle guard, XSS safety, and sub-150ms release speed",
+      "passed": true,
+      "elapsed_us": 265,
+      "detail": "notes=1 links=0 tags=0 tasks=0 checks=2"
     }
   ]
 }

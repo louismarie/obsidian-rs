@@ -87,4 +87,10 @@ pub enum VaultError {
 
     #[error("CRDT sync merge error: {0}")]
     Crdt(String),
+
+    #[error("book export error: {0}")]
+    BookExport(String),
+
+    #[error("link auto-fixer error: {0}")]
+    FixLinks(String),
 }

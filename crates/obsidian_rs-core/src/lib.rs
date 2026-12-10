@@ -2,6 +2,7 @@
 
 pub mod analytics;
 pub mod bases;
+pub mod book;
 pub mod canvas;
 pub mod crdt;
 pub mod dataview;
@@ -9,8 +10,10 @@ pub mod discovery;
 pub mod doctor;
 pub mod error;
 pub mod federation;
+pub mod fix_links;
 pub mod flashcards;
 pub mod fs;
+pub mod git_merge;
 pub mod graph;
 pub mod interop;
 pub mod lint;
@@ -24,6 +27,7 @@ pub mod render;
 pub mod search;
 pub mod server;
 pub mod snapshot;
+pub mod stats;
 pub mod store;
 pub mod templates;
 pub mod uri;
@@ -40,14 +44,18 @@ pub use bases::{
     BaseDocument, BaseFilter, BaseGroup, BaseGroupBySpec, BasePropertyMeta, BaseRow, BaseSortSpec,
     BaseViewResult, BaseViewSpec, BaseViewType,
 };
+pub use book::{
+    export_book_from_index, export_book_in_memory, export_book_to_file, BookExportConfig,
+    BookExportReport, BookHeadingEntry, BookTocEntry,
+};
 pub use canvas::{
     auto_layout_canvas, auto_layout_canvas_in_vault, canvas_group_contains_node,
     canvas_overlapping_pairs, detect_dangling_canvas_refs, extract_canvas_file_refs,
-    inspect_canvas_graph_sync, is_canvas_path, parse_canvas, sync_all_canvases_graph,
-    validate_canvas, CanvasBackgroundStyle, CanvasDanglingRef, CanvasDocument, CanvasEdge,
-    CanvasEnd, CanvasFileRef, CanvasGraphSyncReport, CanvasLayoutAlgorithm, CanvasLayoutConfig,
-    CanvasLayoutDirection, CanvasLayoutResult, CanvasNode, CanvasNodeKind, CanvasSide,
-    CanvasSummary,
+    inspect_canvas_graph_sync, is_canvas_path, parse_canvas, render_canvas_to_svg,
+    sync_all_canvases_graph, validate_canvas, CanvasBackgroundStyle, CanvasDanglingRef,
+    CanvasDocument, CanvasEdge, CanvasEnd, CanvasFileRef, CanvasGraphSyncReport,
+    CanvasLayoutAlgorithm, CanvasLayoutConfig, CanvasLayoutDirection, CanvasLayoutResult,
+    CanvasNode, CanvasNodeKind, CanvasSide, CanvasSummary,
 };
 pub use crdt::{
     crdt_merge_files, crdt_merge_notes, CrdtClock, CrdtMergeReport, CrdtNoteDoc, LwwRegister,
@@ -71,6 +79,11 @@ pub use federation::{
     FederatedSearchConfig, FederatedSearchHit, FederatedSearchMode, FederatedSearchReport,
     FederatedVaults,
 };
+pub use fix_links::{
+    apply_fix_links_in_memory, count_ambiguous_links_in_index, fix_links_in_vault,
+    plan_fix_links_in_memory, AliasCollisionGroup, AmbiguousLinkFix, DisambiguationReason,
+    FixLinksPlan, FixLinksReport, LinkAmbiguityKind, StemCollisionGroup,
+};
 pub use flashcards::{
     compute_flashcard_id, extract_vault_flashcards, parse_flashcards_from_markdown,
     parse_flashcards_from_note, Flashcard, FlashcardDeckStats, FlashcardDirection, FlashcardKind,
@@ -79,6 +92,10 @@ pub use flashcards::{
 pub use fs::{
     generate_synthetic_vault, generate_synthetic_vault_in_memory, index_directory,
     render_synthetic_note, SyntheticVaultSummary,
+};
+pub use git_merge::{
+    git_merge_driver_config_snippet, run_git_merge_driver_files, run_git_merge_driver_in_memory,
+    GitMergeDriverOptions, GitMergeDriverReport, GitMergeStrategy,
 };
 pub use graph::{DeadLink, LinkResolver, VaultGraph};
 pub use interop::{
@@ -131,6 +148,11 @@ pub use snapshot::{
     verify_encrypted_snapshot, SnapshotCreateOptions, SnapshotCreateReport, SnapshotRestoreOptions,
     SnapshotRestoreReport, DEFAULT_KDF_ITERATIONS, DEFAULT_MAX_COMPRESSION_RATIO,
     DEFAULT_MAX_FILES, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_TOTAL_BYTES,
+};
+pub use stats::{
+    compute_vault_stats, compute_vault_stats_from_directory, FlashcardRetentionMetrics,
+    FrontmatterMetrics, GraphTopologyMetrics, LinkMetrics, NoteWordCount, TagMetrics, TaskMetrics,
+    VaultStatsReport, WordCountDistribution,
 };
 pub use store::{
     sanitize_fts_query, sha256_hex, FtsSearchHit, RefreshStats, StoredFieldRow, StoredNoteRow,

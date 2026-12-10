@@ -762,6 +762,156 @@
       "id": "152_ofm_inline_footnotes_and_escaped_syntax",
       "description": "Escaped dollar signs \\$100, currency $5 and $10, inline footnotes ^[note], and %% inside code/math remain intact",
       "fixture": "fixtures/152_ofm_inline_footnotes_and_escaped_syntax.json"
+    },
+    {
+      "id": "153_book_export_moc_multi_chapter_traversal_and_numbered_toc",
+      "description": "Book exporter traverses multi-level MOC in authored link order and builds hierarchical numbered TOC (0, 1, 1.1, 1.2, 2)",
+      "fixture": "fixtures/153_book_export_moc_multi_chapter_traversal_and_numbered_toc.json"
+    },
+    {
+      "id": "154_book_export_transclusions_heading_and_block",
+      "description": "Book exporter inlines full note, heading section (![[Note#Heading]]), and block (![[Note#^block]]) transclusions",
+      "fixture": "fixtures/154_book_export_transclusions_heading_and_block.json"
+    },
+    {
+      "id": "155_book_export_cycle_guard_and_depth_bounds",
+      "description": "Book exporter enforces strict MOC cycle detection, max_depth truncation, and max_chapters upper bound",
+      "fixture": "fixtures/155_book_export_cycle_guard_and_depth_bounds.json"
+    },
+    {
+      "id": "156_book_export_ofm_callouts_footnotes_tables_math_comments",
+      "description": "Book exporter renders OFM callouts, scoped non-colliding per-chapter footnotes, GFM tables, LaTeX math, and strips %%comments%%",
+      "fixture": "fixtures/156_book_export_ofm_callouts_footnotes_tables_math_comments.json"
+    },
+    {
+      "id": "157_book_export_embedded_canvas_svg",
+      "description": "Book exporter renders embedded .canvas diagrams as self-contained inline SVGs with groups, nodes, arrows, and edge labels",
+      "fixture": "fixtures/157_book_export_embedded_canvas_svg.json"
+    },
+    {
+      "id": "158_book_export_cross_chapter_anchor_links",
+      "description": "Book exporter rewrites cross-chapter wikilinks and Markdown links (including #Heading and #^block) to local HTML anchors",
+      "fixture": "fixtures/158_book_export_cross_chapter_anchor_links.json"
+    },
+    {
+      "id": "159_book_export_print_css_and_single_file_html",
+      "description": "Book exporter emits self-contained single-file HTML5 with @media print, @page A4 rules, break-before/break-inside, and zero external dependencies",
+      "fixture": "fixtures/159_book_export_print_css_and_single_file_html.json"
+    },
+    {
+      "id": "160_book_export_xss_sanitization_strict",
+      "description": "Book exporter strictly neutralizes XSS payloads in titles, authors, Markdown bodies, callouts, links, and embedded Canvas SVGs",
+      "fixture": "fixtures/160_book_export_xss_sanitization_strict.json"
+    },
+    {
+      "id": "161_book_export_disk_atomic_roundtrip",
+      "description": "Book exporter writes atomic single-file HTML to disk matching in-memory output byte-for-byte and skips drafts when configured",
+      "fixture": "fixtures/161_book_export_disk_atomic_roundtrip.json"
+    },
+    {
+      "id": "162_book_export_canvas_svg_colors_sides_and_empty",
+      "description": "Canvas SVG renderer handles Obsidian color presets 1..6, valid hex colors, invalid color fallback, bidirectional arrows, and empty canvases",
+      "fixture": "fixtures/162_book_export_canvas_svg_colors_sides_and_empty.json"
+    },
+    {
+      "id": "163_stats_word_count_distribution_and_buckets",
+      "description": "Vault stats computes exact word count distribution (total, min, max, mean, median, p90, histogram buckets, longest notes)",
+      "fixture": "fixtures/163_stats_word_count_distribution_and_buckets.json"
+    },
+    {
+      "id": "164_stats_tag_frequency_and_frontmatter_coverage",
+      "description": "Vault stats computes tag frequency ranking, tagged/untagged note counts, frontmatter coverage %, and per-property adoption",
+      "fixture": "fixtures/164_stats_tag_frequency_and_frontmatter_coverage.json"
+    },
+    {
+      "id": "165_stats_link_density_orphans_and_ambiguous_count",
+      "description": "Vault stats computes link density, directed graph density, orphan %, dead links, and ambiguous wikilink count",
+      "fixture": "fixtures/165_stats_link_density_orphans_and_ambiguous_count.json"
+    },
+    {
+      "id": "166_stats_graph_diameter_and_clustering_coefficient",
+      "description": "Vault stats computes exact graph diameter, average shortest path, Watts-Strogatz clustering coefficient, and global transitivity",
+      "fixture": "fixtures/166_stats_graph_diameter_and_clustering_coefficient.json"
+    },
+    {
+      "id": "167_stats_task_completion_and_flashcard_retention",
+      "description": "Vault stats computes task completion rates (overall & active) and SM-2 flashcard retention stats from persisted SQLite WAL reviews",
+      "fixture": "fixtures/167_stats_task_completion_and_flashcard_retention.json"
+    },
+    {
+      "id": "168_stats_empty_vault_and_markdown_report",
+      "description": "Vault stats handles empty vaults cleanly without NaN/Inf and renders deterministic Markdown report",
+      "fixture": "fixtures/168_stats_empty_vault_and_markdown_report.json"
+    },
+    {
+      "id": "169_fix_links_ambiguous_stem_same_folder_and_nearest_ancestor",
+      "description": "fix-links disambiguates duplicate filename stems using same-folder and deepest common directory proximity",
+      "fixture": "fixtures/169_fix_links_ambiguous_stem_same_folder_and_nearest_ancestor.json"
+    },
+    {
+      "id": "170_fix_links_preserves_aliases_headings_blocks_and_embeds",
+      "description": "fix-links preserves custom display aliases, #Heading anchors, #^block anchors, escaped table pipes, and ![[embed]] syntax",
+      "fixture": "fixtures/170_fix_links_preserves_aliases_headings_blocks_and_embeds.json"
+    },
+    {
+      "id": "171_fix_links_duplicate_alias_conflict_resolution",
+      "description": "fix-links detects duplicate YAML aliases across notes and rewrites ambiguous alias wikilinks to unambiguous paths preserving alias label",
+      "fixture": "fixtures/171_fix_links_duplicate_alias_conflict_resolution.json"
+    },
+    {
+      "id": "172_fix_links_preserves_code_fences_inline_code_and_unique_links",
+      "description": "fix-links never mutates wikilinks inside fenced code blocks, inline code spans, frontmatter, or already-unique links",
+      "fixture": "fixtures/172_fix_links_preserves_code_fences_inline_code_and_unique_links.json"
+    },
+    {
+      "id": "173_fix_links_dry_run_unified_diff_and_disk_apply",
+      "description": "fix-links --dry-run leaves disk untouched with valid unified diff and --apply atomically updates files idempotently",
+      "fixture": "fixtures/173_fix_links_dry_run_unified_diff_and_disk_apply.json"
+    },
+    {
+      "id": "174_fix_links_partial_path_suffix_ambiguity",
+      "description": "fix-links detects ambiguous partial folder-qualified suffix links (e.g. [[Alpha/Design]] matching two parent trees)",
+      "fixture": "fixtures/174_fix_links_partial_path_suffix_ambiguity.json"
+    },
+    {
+      "id": "175_git_merge_driver_semantic_clean_exit_0",
+      "description": "git-merge-driver semantic strategy merges disjoint YAML frontmatter, tags, and Markdown sections with exit code 0",
+      "fixture": "fixtures/175_git_merge_driver_semantic_clean_exit_0.json"
+    },
+    {
+      "id": "176_git_merge_driver_semantic_conflict_exit_1_and_marker_size",
+      "description": "git-merge-driver semantic strategy returns exit code 1 on overlapping conflict and honors Git %L marker width & diff3 base",
+      "fixture": "fixtures/176_git_merge_driver_semantic_conflict_exit_1_and_marker_size.json"
+    },
+    {
+      "id": "177_git_merge_driver_crdt_mode_conflict_free_exit_0",
+      "description": "git-merge-driver crdt strategy resolves overlapping frontmatter & body edits conflict-free with exit code 0",
+      "fixture": "fixtures/177_git_merge_driver_crdt_mode_conflict_free_exit_0.json"
+    },
+    {
+      "id": "178_git_merge_driver_hybrid_mode_and_config_snippet",
+      "description": "git-merge-driver hybrid strategy converges frontmatter via CRDT while preserving body conflict detection & generates git config snippet",
+      "fixture": "fixtures/178_git_merge_driver_hybrid_mode_and_config_snippet.json"
+    },
+    {
+      "id": "179_git_merge_driver_disk_in_place_git_contract",
+      "description": "git-merge-driver disk runner fulfills Git %O %A %B contract by atomically overwriting %A in place while leaving %O and %B untouched",
+      "fixture": "fixtures/179_git_merge_driver_disk_in_place_git_contract.json"
+    },
+    {
+      "id": "180_pass9_e2e_fix_links_crdt_merge_stats_export_book",
+      "description": "End-to-end Pass 9 workflow: fix-links -> hybrid git-merge-driver -> stats -> print-ready export-book with embedded Canvas SVG",
+      "fixture": "fixtures/180_pass9_e2e_fix_links_crdt_merge_stats_export_book.json"
+    },
+    {
+      "id": "181_pass9_scale_stats_and_fix_links_2000_notes_gate",
+      "description": "2,000-note synthetic vault stats & ambiguous-link scan scale gate verifying sub-250ms release latency and finite metrics",
+      "fixture": "fixtures/181_pass9_scale_stats_and_fix_links_2000_notes_gate.json"
+    },
+    {
+      "id": "182_pass9_book_export_large_moc_and_deep_transclusion_gate",
+      "description": "100-chapter synthetic MOC book export scale gate verifying deterministic TOC, cycle guard, XSS safety, and sub-150ms release speed",
+      "fixture": "fixtures/182_pass9_book_export_large_moc_and_deep_transclusion_gate.json"
     }
   ]
 }

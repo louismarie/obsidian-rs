@@ -1,0 +1,21 @@
+{
+  "files": {},
+  "git_merge_driver_checks": [
+    {
+      "strategy": "crdt",
+      "base": "---\nstatus: draft\ntags: [alpha]\n---\n# Notes\nBase sentence.\n",
+      "ours": "---\nstatus: active\ntags: [alpha, beta]\n---\n# Notes\nOurs sentence.\n",
+      "theirs": "---\nstatus: review\ntags: [alpha, gamma]\n---\n# Notes\nTheirs sentence.\n",
+      "expected_exit_code": 0,
+      "expected_clean": true,
+      "expected_contains": [
+        "beta",
+        "gamma"
+      ],
+      "expected_not_contains": [
+        "<<<<<<<",
+        ">>>>>>>"
+      ]
+    }
+  ]
+}

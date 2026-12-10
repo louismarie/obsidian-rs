@@ -1,0 +1,23 @@
+{
+  "files": {
+    "MOC.md": "# Spec Book\n[[Chapter1]]\n",
+    "Chapter1.md": "# Architecture\n![[Shared#API Contract]]\n\nKey guarantee:\n![[Shared#^sla-guarantee]]\n",
+    "Shared.md": "# Shared Definitions\n## API Contract\nAll endpoints return deterministic JSON.\n\n## Guarantees\nZero panics under adversarial input ^sla-guarantee\n"
+  },
+  "book_export_checks": [
+    {
+      "root_note": "MOC.md",
+      "expected_chapters": [
+        "MOC.md",
+        "Chapter1.md"
+      ],
+      "expected_transclusions_min": 2,
+      "expected_html_contains": [
+        "heading-embed",
+        "All endpoints return deterministic JSON.",
+        "block-embed",
+        "Zero panics under adversarial input"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "files": {
+    "Empty.md": "---\ntitle: Empty\n---\n",
+    "Short.md": "One two three four five.\n",
+    "Medium.md": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word\n",
+    "Long.md": "token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token token\n"
+  },
+  "vault_stats_check": {
+    "expected_fields": {
+      "note_count": 4,
+      "word_counts.total_words": 725,
+      "word_counts.min_words": 0,
+      "word_counts.max_words": 600,
+      "word_counts.mean_words": 181.25,
+      "word_counts.median_words": 62.5,
+      "word_counts.buckets.0": 1,
+      "word_counts.buckets.1-99": 1,
+      "word_counts.buckets.100-499": 1,
+      "word_counts.buckets.500-999": 1
+    },
+    "expected_markdown_contains": [
+      "# Vault Health Metrics",
+      "## Longest Notes",
+      "`Long.md`"
+    ]
+  }
+}

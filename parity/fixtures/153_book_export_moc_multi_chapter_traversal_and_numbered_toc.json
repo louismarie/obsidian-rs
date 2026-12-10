@@ -1,0 +1,37 @@
+{
+  "files": {
+    "Handbook.md": "---\ntitle: Rust Vault Handbook\nauthor: Core Team\n---\n# Rust Vault Handbook\n- [[Part1]]\n- [[Part2]]\n",
+    "Part1.md": "# Foundations\nSee [[Part1A]] and [[Part1B]].\n",
+    "Part1A.md": "# Parser\n## Grammar\nDetails on OFM grammar.\n",
+    "Part1B.md": "# Graph\n## Adjacency\nDeterministic BTreeMap adjacency.\n",
+    "Part2.md": "# Publishing\n## Static Export\nZero-JS print output.\n"
+  },
+  "book_export_checks": [
+    {
+      "root_note": "Handbook.md",
+      "expected_title": "Rust Vault Handbook",
+      "expected_author": "Core Team",
+      "expected_chapters": [
+        "Handbook.md",
+        "Part1.md",
+        "Part1A.md",
+        "Part1B.md",
+        "Part2.md"
+      ],
+      "expected_toc_numbers": [
+        "0",
+        "1",
+        "1.1",
+        "1.2",
+        "2"
+      ],
+      "expected_html_contains": [
+        "<nav id=\"book-toc\"",
+        "<span class=\"toc-num\">1.1</span>",
+        "<span class=\"toc-num\">1.2</span>",
+        "href=\"#ch2-grammar\"",
+        "By Core Team"
+      ]
+    }
+  ]
+}

@@ -1382,12 +1382,34 @@ fn handle_delete_note(raw_path: &str, req: &HttpRequest, state: &SharedState) ->
         (broken, affected.into_iter().collect())
     };
 
-    if let Err(e) = fs::remove_file(&abs_path) {
-        return HttpResponse::error_json(500, &format!("failed to delete note: {e}"));
-    }
-
-    if let Err(err) = refresh_paths_and_index(state, std::slice::from_ref(&safe_rel)) {
-        return HttpResponse::error_json(500, &err.to_string());
+    {
+        let Ok(mut store) = state.store.lock() else {
+            return HttpResponse::error_json(500, "store mutex poisoned");
+        };
+        if let Err(e) = fs::remove_file(&abs_path) {
+            return HttpResponse::error_json(500, &format!("failed to delete note: {e}"));
+        }
+        let stats = match store.refresh_paths(std::slice::from_ref(&safe_rel)) {
+            Ok(s) => s,
+            Err(err) => return HttpResponse::error_json(500, &err.to_string()),
+        };
+        if stats.added_or_updated > 0
+            || stats.deleted > 0
+            || stats.canvases_updated > 0
+            || stats.canvases_deleted > 0
+            || stats.bases_updated > 0
+            || stats.bases_deleted > 0
+        {
+            match store.load_vault_index() {
+                Ok(fresh_index) => {
+                    let Ok(mut idx_guard) = state.index.write() else {
+                        return HttpResponse::error_json(500, "index rwlock poisoned");
+                    };
+                    *idx_guard = fresh_index;
+                }
+                Err(err) => return HttpResponse::error_json(500, &err.to_string()),
+            }
+        }
     }
 
     let ts = now_epoch_ms();

@@ -2,22 +2,24 @@
 
 use clap::{Parser, Subcommand};
 use obsidian_rs_core::{
-    auto_layout_canvas_in_vault, crdt_merge_files, create_encrypted_snapshot,
-    create_note_from_template, create_or_open_daily_note, current_utc_iso_date,
-    dispatch_obsidian_uri, dispatch_obsidian_uri_multi_vault, doctor_directory, export_hugo_vault,
-    export_json_graph, find_related_notes, generate_synthetic_vault, hybrid_search,
-    hybrid_search_with_store, import_logseq_dir_to_vault, import_notion_zip_to_vault,
-    import_roam_json_to_vault, index_directory, inspect_canvas_graph_sync, lint_directory,
-    merge_markdown_files, publish_vault, quick_switch, refactor_prop_in_vault,
-    refactor_tag_in_vault, rename_note_in_vault, render_base_view_to_html,
-    restore_encrypted_snapshot, start_server, start_vault_watch, sync_all_canvases_graph,
-    verify_encrypted_snapshot, CanvasLayoutAlgorithm, CanvasLayoutConfig, CanvasLayoutDirection,
-    DailyNoteConfig, FederatedSearchConfig, FederatedSearchMode, FederatedVaults,
-    GraphAnalyticsConfig, HugoExportConfig, HybridSearchConfig, LogseqImportOptions, MergeOptions,
-    NewNoteConfig, NotionImportOptions, PublishConfig, RelatedNotesConfig, RenderOptions,
-    RoamImportOptions, ServerConfig, SnapshotCreateOptions, SnapshotRestoreOptions,
-    UriDispatchOptions, VaultStore, WatchConfig, YamlValue, DEFAULT_KDF_ITERATIONS,
-    DEFAULT_MAX_FILES, DEFAULT_MAX_TOTAL_BYTES,
+    auto_layout_canvas_in_vault, compute_vault_stats_from_directory, crdt_merge_files,
+    create_encrypted_snapshot, create_note_from_template, create_or_open_daily_note,
+    current_utc_iso_date, dispatch_obsidian_uri, dispatch_obsidian_uri_multi_vault,
+    doctor_directory, export_book_to_file, export_hugo_vault, export_json_graph,
+    find_related_notes, fix_links_in_vault, generate_synthetic_vault,
+    git_merge_driver_config_snippet, hybrid_search, hybrid_search_with_store,
+    import_logseq_dir_to_vault, import_notion_zip_to_vault, import_roam_json_to_vault,
+    index_directory, inspect_canvas_graph_sync, lint_directory, merge_markdown_files,
+    publish_vault, quick_switch, refactor_prop_in_vault, refactor_tag_in_vault,
+    rename_note_in_vault, render_base_view_to_html, restore_encrypted_snapshot,
+    run_git_merge_driver_files, start_server, start_vault_watch, sync_all_canvases_graph,
+    verify_encrypted_snapshot, BookExportConfig, CanvasLayoutAlgorithm, CanvasLayoutConfig,
+    CanvasLayoutDirection, DailyNoteConfig, FederatedSearchConfig, FederatedSearchMode,
+    FederatedVaults, GitMergeDriverOptions, GitMergeStrategy, GraphAnalyticsConfig,
+    HugoExportConfig, HybridSearchConfig, LogseqImportOptions, MergeOptions, NewNoteConfig,
+    NotionImportOptions, PublishConfig, RelatedNotesConfig, RenderOptions, RoamImportOptions,
+    ServerConfig, SnapshotCreateOptions, SnapshotRestoreOptions, UriDispatchOptions, VaultStore,
+    WatchConfig, YamlValue, DEFAULT_KDF_ITERATIONS, DEFAULT_MAX_FILES, DEFAULT_MAX_TOTAL_BYTES,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -536,10 +538,111 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Export a MOC / Table-of-Contents note graph into a single self-contained print-ready HTML book with TOC, inlined transclusions & Canvas SVGs
+    #[command(name = "export-book")]
+    ExportBook {
+        /// Vault directory OR direct path to the root MOC Markdown file
+        target: PathBuf,
+        /// Root note path relative to the vault (when first argument is a vault directory)
+        root_note: Option<String>,
+        /// Explicit vault root directory (used when passing a root note path)
+        #[arg(long = "vault")]
+        vault: Option<PathBuf>,
+        /// Output HTML file path (writes atomically; prints HTML to stdout if omitted)
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+        /// Book title override (defaults to root note YAML title, H1 heading, or filename)
+        #[arg(long)]
+        title: Option<String>,
+        /// Author line displayed on the book cover
+        #[arg(long)]
+        author: Option<String>,
+        /// Maximum MOC link traversal depth from root note (default: 6)
+        #[arg(long, default_value_t = 6)]
+        max_depth: usize,
+        /// Maximum number of chapters included in the book (default: 250)
+        #[arg(long, default_value_t = 250)]
+        max_chapters: usize,
+        /// Maximum recursive transclusion depth for embeds (default: 4)
+        #[arg(long, default_value_t = 4)]
+        max_embed_depth: usize,
+        /// Include YAML frontmatter property tables inside chapters
+        #[arg(long)]
+        include_frontmatter: bool,
+        /// Skip notes marked `draft: true` or `publish: false`
+        #[arg(long)]
+        skip_drafts: bool,
+        /// Output structured JSON export report instead of printing HTML to stdout
+        #[arg(long)]
+        json: bool,
+    },
+    /// Compute vault health & knowledge metrics (word counts, tags, link density, orphans, diameter, clustering, tasks, flashcards, frontmatter coverage)
+    Stats {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Optional ISO date (YYYY-MM-DD) for deterministic flashcard due-date calculation
+        #[arg(long)]
+        date: Option<String>,
+        /// Output structured JSON metrics report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Detect ambiguous shortest-path & duplicate-alias wikilinks and rewrite them deterministically to unambiguous vault-relative paths
+    #[command(name = "fix-links")]
+    FixLinks {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Preview unified diff without modifying files on disk (default unless --apply is passed)
+        #[arg(long)]
+        dry_run: bool,
+        /// Atomically apply disambiguated wikilink rewrites to disk
+        #[arg(long)]
+        apply: bool,
+        /// Output structured JSON report (including unified diff)
+        #[arg(long)]
+        json: bool,
+    },
+    /// Git custom merge driver wrapper (`%O %A %B`) over semantic 3-way Markdown/frontmatter + CRDT merger (exit 0 clean, exit 1 conflict)
+    #[command(name = "git-merge-driver")]
+    GitMergeDriver {
+        /// Ancestor (base, `%O`) Markdown file (optional if `--print-config` is used)
+        base: Option<PathBuf>,
+        /// Local (ours, `%A`) Markdown file (overwritten in place unless `-o` is given)
+        ours: Option<PathBuf>,
+        /// Remote (theirs, `%B`) Markdown file
+        theirs: Option<PathBuf>,
+        /// Merge strategy: `semantic` (3-way, exit 1 on true conflict), `crdt` (conflict-free SEC, exit 0), or `hybrid` (CRDT frontmatter + 3-way body)
+        #[arg(long, default_value = "semantic")]
+        strategy: String,
+        /// Conflict marker width (`%L` passed by Git, default: 7)
+        #[arg(long, default_value_t = 7)]
+        marker_size: usize,
+        /// Logical repository pathname (`%P` passed by Git)
+        #[arg(long)]
+        path: Option<String>,
+        /// Label for ours conflict markers / CRDT replica ID
+        #[arg(long, default_value = "ours")]
+        ours_label: String,
+        /// Label for theirs conflict markers / CRDT replica ID
+        #[arg(long, default_value = "theirs")]
+        theirs_label: String,
+        /// Emit diff3-style `||||||| base` sections inside conflict markers
+        #[arg(long)]
+        show_base: bool,
+        /// Optional output path override (defaults to overwriting `%A` in place per Git contract)
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+        /// Print `.git/config` + `.gitattributes` setup snippet and exit 0
+        #[arg(long)]
+        print_config: bool,
+        /// Output structured JSON merge report
+        #[arg(long)]
+        json: bool,
+    },
     /// Generate a temporary synthetic Obsidian vault and benchmark cold index, FTS5, incremental refresh, Dataview, .base views, PageRank & RSS
     BenchVault {
         /// Number of synthetic Markdown notes to generate and benchmark
-        #[arg(long, default_value_t = 100_000)]
+        #[arg(long, default_value_t = 200_000)]
         notes: usize,
         /// Output JSON benchmark report
         #[arg(long)]
@@ -2187,6 +2290,164 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 );
             } else {
                 print!("{}", report.merged);
+            }
+        }
+
+        Command::ExportBook {
+            target,
+            root_note,
+            vault,
+            output,
+            title,
+            author,
+            max_depth,
+            max_chapters,
+            max_embed_depth,
+            include_frontmatter,
+            skip_drafts,
+            json,
+        } => {
+            let (vault_dir, resolved_root) = if let Some(explicit_vault) = vault {
+                let rn = root_note.unwrap_or_else(|| target.to_string_lossy().to_string());
+                (explicit_vault, rn)
+            } else if target.is_dir() {
+                let rn = root_note.ok_or(
+                    "export-book requires <root-note> when first argument is a vault directory",
+                )?;
+                (target, rn)
+            } else if target.is_file() {
+                let parent = target
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("."));
+                let file_name = target
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .ok_or("invalid root note path")?;
+                (parent, file_name)
+            } else {
+                let parent = target
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty() && p.is_dir())
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("."));
+                let rel = target
+                    .strip_prefix(&parent)
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_else(|_| target.to_string_lossy().to_string());
+                (parent, rel)
+            };
+
+            let cfg = BookExportConfig {
+                title,
+                author,
+                max_depth,
+                max_chapters,
+                max_embed_depth,
+                include_frontmatter,
+                skip_drafts,
+            };
+            let (html, report) =
+                export_book_to_file(&vault_dir, &resolved_root, output.as_deref(), &cfg)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else if let Some(out_path) = output {
+                println!(
+                    "Exported book '{}' ({} chapters, {} words, {} canvases, {} cycles guarded, {} bytes) -> {} in {:.2} ms",
+                    report.title,
+                    report.chapter_count,
+                    report.total_words,
+                    report.embedded_canvases,
+                    report.cycles_detected.len(),
+                    report.html_bytes,
+                    out_path.display(),
+                    report.elapsed_ms
+                );
+            } else {
+                print!("{html}");
+            }
+        }
+
+        Command::Stats {
+            vault_dir,
+            date,
+            json,
+        } => {
+            let report = compute_vault_stats_from_directory(&vault_dir, date.as_deref())?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                print!("{}", report.render_markdown());
+            }
+        }
+
+        Command::FixLinks {
+            vault_dir,
+            dry_run,
+            apply,
+            json,
+        } => {
+            if dry_run && apply {
+                return Err("cannot specify both --dry-run and --apply".into());
+            }
+            let effective_dry_run = !apply;
+            let report = fix_links_in_vault(&vault_dir, effective_dry_run)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!(
+                    "fix-links{}: {} ambiguous stem(s), {} duplicate alias(es), {} link(s) across {} file(s)",
+                    if report.dry_run { " (dry-run)" } else { " (applied)" },
+                    report.ambiguous_stems.len(),
+                    report.duplicate_aliases.len(),
+                    report.total_ambiguous_links,
+                    report.files_modified.len()
+                );
+                if !report.unified_diff.is_empty() {
+                    println!("\n{}", report.unified_diff);
+                }
+            }
+        }
+
+        Command::GitMergeDriver {
+            base,
+            ours,
+            theirs,
+            strategy,
+            marker_size,
+            path,
+            ours_label,
+            theirs_label,
+            show_base,
+            output,
+            print_config,
+            json,
+        } => {
+            let strat = GitMergeStrategy::parse_str(&strategy)?;
+            if print_config {
+                print!("{}", git_merge_driver_config_snippet(strat));
+                return Ok(());
+            }
+            let bp = base.ok_or("missing <base> (%O) file path")?;
+            let op = ours.ok_or("missing <ours> (%A) file path")?;
+            let tp = theirs.ok_or("missing <theirs> (%B) file path")?;
+            let opts = GitMergeDriverOptions {
+                strategy: strat,
+                ours_label,
+                theirs_label,
+                base_label: "base".to_string(),
+                marker_size,
+                show_base,
+                logical_path: path,
+                write_in_place: true,
+            };
+            let report = run_git_merge_driver_files(&bp, &op, &tp, output.as_deref(), &opts)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            }
+            if report.exit_code != 0 {
+                std::process::exit(report.exit_code);
             }
         }
 

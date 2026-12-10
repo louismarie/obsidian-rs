@@ -1,0 +1,42 @@
+{
+  "files": {
+    "Study.md": "# Study #flashcards/rust\n- [x] Read book\n- [x] Write parser\n- [ ] Ship v1\n- [-] Dropped idea\n\nOwnership :: Single owner per value\nBorrowing :: Immutable or single mutable ref\n"
+  },
+  "vault_stats_check": {
+    "as_of_date": "2026-12-10",
+    "flashcard_reviews": [
+      {
+        "card_index": 0,
+        "quality": 5,
+        "date": "2026-12-01"
+      },
+      {
+        "card_index": 0,
+        "quality": 5,
+        "date": "2026-12-02"
+      },
+      {
+        "card_index": 0,
+        "quality": 5,
+        "date": "2026-12-08"
+      },
+      {
+        "card_index": 1,
+        "quality": 1,
+        "date": "2026-12-10"
+      }
+    ],
+    "expected_fields": {
+      "tasks.total_tasks": 4,
+      "tasks.done_tasks": 2,
+      "tasks.open_tasks": 1,
+      "tasks.cancelled_tasks": 1,
+      "tasks.completion_rate_pct": 50.0,
+      "tasks.active_completion_rate_pct": 66.6667,
+      "flashcards.total_cards": 2,
+      "flashcards.reviewed_cards": 2,
+      "flashcards.total_lapses": 1,
+      "flashcards.retention_rate_pct": 75.0
+    }
+  }
+}

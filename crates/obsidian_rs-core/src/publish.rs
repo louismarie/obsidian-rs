@@ -325,6 +325,7 @@ fn build_static_site_files(
             asset_link_prefix: format!("{rel_root}assets/"),
             max_embed_depth: config.max_embed_depth,
             include_table_sort_meta: false,
+            ..RenderOptions::default()
         };
 
         let body_html = render_note_to_html(note, Some(idx), &render_opts);
@@ -396,6 +397,7 @@ fn build_static_site_files(
             asset_link_prefix: "assets/".to_string(),
             max_embed_depth: config.max_embed_depth,
             include_table_sort_meta: false,
+            ..RenderOptions::default()
         };
         let rendered = render_note_to_html(note, Some(idx), &render_opts);
         let backlinks = render_backlinks_footer(note, idx, "");
@@ -487,6 +489,7 @@ fn build_static_site_files(
             asset_link_prefix: format!("{rel_root}assets/"),
             max_embed_depth: config.max_embed_depth,
             include_table_sort_meta: false,
+            ..RenderOptions::default()
         };
         let mut sections = format!(
             "<article class=\"note-article base-page\"><h1>{}</h1>",

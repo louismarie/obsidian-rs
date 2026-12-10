@@ -1,0 +1,28 @@
+{
+  "files": {
+    "Colors.canvas": "{\"nodes\": [{\"id\": \"a\", \"type\": \"text\", \"x\": 0, \"y\": 0, \"width\": 160, \"height\": 70, \"text\": \"Red\", \"color\": \"1\"}, {\"id\": \"b\", \"type\": \"text\", \"x\": 220, \"y\": 0, \"width\": 160, \"height\": 70, \"text\": \"Hex\", \"color\": \"#10b981\"}, {\"id\": \"c\", \"type\": \"text\", \"x\": 440, \"y\": 0, \"width\": 160, \"height\": 70, \"text\": \"BadColor\", \"color\": \"not-a-color\\\" onclick=\\\"x\"}], \"edges\": [{\"id\": \"e1\", \"fromNode\": \"a\", \"fromSide\": \"right\", \"fromEnd\": \"arrow\", \"toNode\": \"b\", \"toSide\": \"left\", \"toEnd\": \"arrow\", \"label\": \"bi\"}]}",
+    "Empty.canvas": "{\"nodes\": [], \"edges\": []}"
+  },
+  "canvas_svg_checks": [
+    {
+      "path": "Colors.canvas",
+      "expected_contains": [
+        "#e93147",
+        "#10b981",
+        "marker-start=",
+        "marker-end=",
+        "viewBox="
+      ],
+      "expected_not_contains": [
+        "onclick="
+      ]
+    },
+    {
+      "path": "Empty.canvas",
+      "expected_contains": [
+        "Empty canvas",
+        "viewBox=\"0 0 320 120\""
+      ]
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "files": {
+    "Backend/Engine.md": "---\naliases: [Core]\n---\n# Backend Engine\n",
+    "Frontend/Shell.md": "---\naliases: [Core]\n---\n# Frontend Shell\n",
+    "Backend/Notes.md": "Depends on [[Core]].\n",
+    "Frontend/Notes.md": "Depends on [[Core]].\n"
+  },
+  "fix_links_check": {
+    "expected_duplicate_aliases": 1,
+    "expected_total_rewrites": 2,
+    "expected_file_contains": {
+      "Backend/Notes.md": [
+        "[[Backend/Engine|Core]]"
+      ],
+      "Frontend/Notes.md": [
+        "[[Frontend/Shell|Core]]"
+      ]
+    }
+  }
+}

@@ -55,6 +55,10 @@ pub struct RenderOptions {
     pub max_embed_depth: usize,
     /// Emit `data-sortable="true"` and per-column `data-sort-type` metadata on rendered GFM tables.
     pub include_table_sort_meta: bool,
+    /// Optional prefix prepended to heading, block, and footnote HTML `id` attributes (used by single-file book export to prevent cross-chapter ID collisions).
+    pub id_prefix: Option<String>,
+    /// Optional mapping `canonical_note_path -> (chapter_anchor_id, chapter_id_prefix)` for rewriting internal links into single-file anchor links (used by `export-book`).
+    pub note_anchor_map: Option<BTreeMap<String, (String, String)>>,
 }
 
 impl Default for RenderOptions {
@@ -70,8 +74,45 @@ impl Default for RenderOptions {
             asset_link_prefix: "/raw/".to_string(),
             max_embed_depth: 4,
             include_table_sort_meta: false,
+            id_prefix: None,
+            note_anchor_map: None,
         }
     }
+}
+
+fn prefixed_id(opts: &RenderOptions, raw: &str) -> String {
+    match opts.id_prefix.as_deref() {
+        Some(p) if !p.is_empty() => format!("{p}{raw}"),
+        _ => raw.to_string(),
+    }
+}
+
+fn resolve_book_or_note_href(
+    resolved_path: &str,
+    anchor_raw: Option<&str>,
+    opts: &RenderOptions,
+) -> (String, bool) {
+    if let Some(map) = &opts.note_anchor_map {
+        if let Some((chapter_id, ch_prefix)) = map.get(resolved_path) {
+            let href = match anchor_raw.map(str::trim).filter(|s| !s.is_empty()) {
+                Some(a) if a.starts_with('^') => {
+                    format!("#{ch_prefix}block-{}", encode_uri_path(&a[1..]))
+                }
+                Some(a) => format!("#{ch_prefix}{}", heading_slug(a)),
+                None => format!("#{chapter_id}"),
+            };
+            return (href, true);
+        }
+    }
+    let frag = match anchor_raw.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(a) if a.starts_with('^') => format!("#block-{}", encode_uri_path(&a[1..])),
+        Some(a) => format!("#{}", heading_slug(a)),
+        None => String::new(),
+    };
+    (
+        format!("{}{}", format_note_href(resolved_path, opts), frag),
+        false,
+    )
 }
 
 pub(crate) fn format_note_href(path: &str, opts: &RenderOptions) -> String {
@@ -308,17 +349,19 @@ fn render_note_inner(
                 embed_stack,
                 &mut dummy_fn,
             );
+            let fn_id = prefixed_id(opts, &format!("fn-{slug}"));
             out.push_str(&format!(
-                "<li id=\"fn-{}\"{unused_attr}>{rendered_def}",
-                escape_html(&slug),
+                "<li id=\"{}\"{unused_attr}>{rendered_def}",
+                escape_html(&fn_id),
             ));
             if ref_count > 0 {
                 for r_idx in 1..=ref_count {
-                    let href = if r_idx == 1 {
-                        format!("#fnref-{slug}")
+                    let raw_ref = if r_idx == 1 {
+                        format!("fnref-{slug}")
                     } else {
-                        format!("#fnref-{slug}-{r_idx}")
+                        format!("fnref-{slug}-{r_idx}")
                     };
+                    let href = format!("#{}", prefixed_id(opts, &raw_ref));
                     out.push_str(&format!(
                         " <a class=\"footnote-backref\" href=\"{}\" aria-label=\"Back to reference {}\">↩</a>",
                         escape_html(&href),
@@ -340,10 +383,12 @@ fn render_note_inner(
                 embed_stack,
                 &mut dummy_fn,
             );
+            let fn_id = prefixed_id(opts, &format!("fn-{inline_id}"));
+            let fnref_id = prefixed_id(opts, &format!("fnref-{inline_id}"));
             out.push_str(&format!(
-                "<li id=\"fn-{}\">{rendered_inline} <a class=\"footnote-backref\" href=\"#fnref-{}\" aria-label=\"Back to inline footnote\">↩</a></li>",
-                escape_html(inline_id),
-                escape_html(inline_id),
+                "<li id=\"{}\">{rendered_inline} <a class=\"footnote-backref\" href=\"#{}\" aria-label=\"Back to inline footnote\">↩</a></li>",
+                escape_html(&fn_id),
+                escape_html(&fnref_id),
             ));
         }
         out.push_str("</ol></section>\n");
@@ -501,7 +546,7 @@ fn render_blocks(
         // Headings `#`..`######`
         if let Some((level, heading_text)) = parse_heading_line(trimmed) {
             let clean = strip_trailing_block_id(heading_text);
-            let slug = heading_slug(clean.0);
+            let slug = prefixed_id(opts, &heading_slug(clean.0));
             out.push_str(&format!(
                 "<h{level} id=\"{}\">{}",
                 escape_html(&slug),
@@ -517,9 +562,10 @@ fn render_blocks(
                 )
             ));
             if let Some(bid) = clean.1 {
+                let block_dom_id = prefixed_id(opts, &format!("block-{bid}"));
                 out.push_str(&format!(
-                    " <span class=\"block-id\" id=\"block-{}\">^{}</span>",
-                    escape_html(bid),
+                    " <span class=\"block-id\" id=\"{}\">^{}</span>",
+                    escape_html(&block_dom_id),
                     escape_html(bid)
                 ));
             }
@@ -741,9 +787,10 @@ fn render_blocks(
                             )
                         ));
                         if let Some(b) = bid {
+                            let block_dom_id = prefixed_id(opts, &format!("block-{b}"));
                             items_html.push_str(&format!(
-                                " <span class=\"block-id\" id=\"block-{}\">^{}</span>",
-                                escape_html(b),
+                                " <span class=\"block-id\" id=\"{}\">^{}</span>",
+                                escape_html(&block_dom_id),
                                 escape_html(b)
                             ));
                         }
@@ -806,9 +853,10 @@ fn render_blocks(
 
         // Standalone block ID line (`^block-id`)
         if let Some(bid) = parse_standalone_block_id(trimmed) {
+            let block_dom_id = prefixed_id(opts, &format!("block-{bid}"));
             out.push_str(&format!(
-                "<span class=\"block-id\" id=\"block-{}\">^{}</span>\n",
-                escape_html(bid),
+                "<span class=\"block-id\" id=\"{}\">^{}</span>\n",
+                escape_html(&block_dom_id),
                 escape_html(bid)
             ));
             i += 1;
@@ -851,9 +899,10 @@ fn render_blocks(
             fn_state,
         ));
         if let Some(b) = bid {
+            let block_dom_id = prefixed_id(opts, &format!("block-{b}"));
             out.push_str(&format!(
-                " <span class=\"block-id\" id=\"block-{}\">^{}</span>",
-                escape_html(b),
+                " <span class=\"block-id\" id=\"{}\">^{}</span>",
+                escape_html(&block_dom_id),
                 escape_html(b)
             ));
         }
@@ -1001,15 +1050,17 @@ fn render_inline(
                     let slug = footnote_id_slug(id);
                     let cnt = fn_state.ref_counts.entry(id.to_string()).or_insert(0);
                     *cnt += 1;
-                    let ref_id = if *cnt == 1 {
+                    let raw_ref = if *cnt == 1 {
                         format!("fnref-{slug}")
                     } else {
                         format!("fnref-{slug}-{}", *cnt)
                     };
+                    let ref_id = prefixed_id(opts, &raw_ref);
+                    let fn_target = prefixed_id(opts, &format!("fn-{slug}"));
                     out.push_str(&format!(
-                        "<sup class=\"footnote-ref\" id=\"{}\"><a href=\"#fn-{}\">[{}]</a></sup>",
+                        "<sup class=\"footnote-ref\" id=\"{}\"><a href=\"#{}\">[{}]</a></sup>",
                         escape_html(&ref_id),
-                        escape_html(&slug),
+                        escape_html(&fn_target),
                         escape_html(id)
                     ));
                     i = i + 2 + rel_end + 1;
@@ -1026,8 +1077,12 @@ fn render_inline(
                 fn_state
                     .inline_footnotes
                     .push((inline_id.clone(), body.to_string()));
+                let fnref_id = prefixed_id(opts, &format!("fnref-{inline_id}"));
+                let fn_id = prefixed_id(opts, &format!("fn-{inline_id}"));
                 out.push_str(&format!(
-                    "<sup class=\"footnote-ref\" id=\"fnref-{inline_id}\"><a href=\"#fn-{inline_id}\">[{idx_num}]</a></sup>"
+                    "<sup class=\"footnote-ref\" id=\"{}\"><a href=\"#{}\">[{idx_num}]</a></sup>",
+                    escape_html(&fnref_id),
+                    escape_html(&fn_id)
                 ));
                 i = end_idx;
                 continue;
@@ -1248,23 +1303,27 @@ fn render_wikilink_html(
             }
         });
 
-    let anchor_frag = match anchor_raw {
-        Some(a) if a.starts_with('^') => format!("#block-{}", encode_uri_path(&a[1..])),
-        Some(a) => format!("#{}", heading_slug(a)),
-        None => String::new(),
-    };
-
     match resolved {
         Some(path) => {
-            let href = format!("{}{}", format_note_href(&path, opts), anchor_frag);
+            let (href, is_book_ref) = resolve_book_or_note_href(&path, anchor_raw, opts);
+            let cls = if is_book_ref {
+                "internal-link book-cross-ref"
+            } else {
+                "internal-link"
+            };
             format!(
-                "<a class=\"internal-link\" href=\"{}\" data-target=\"{}\">{}</a>",
+                "<a class=\"{cls}\" href=\"{}\" data-target=\"{}\">{}</a>",
                 escape_html(&href),
                 escape_html(&path),
                 escape_html(&display)
             )
         }
         None => {
+            let anchor_frag = match anchor_raw {
+                Some(a) if a.starts_with('^') => format!("#block-{}", encode_uri_path(&a[1..])),
+                Some(a) => format!("#{}", heading_slug(a)),
+                None => String::new(),
+            };
             let href = format!("{}{}", format_note_href(target, opts), anchor_frag);
             format!(
                 "<a class=\"internal-link is-unresolved\" href=\"{}\" data-target=\"{}\">{}</a>",
@@ -1376,6 +1435,15 @@ fn render_embed_html(
             );
         }
 
+        if let Some(canvas_doc) = v.canvases.get(res_path) {
+            return format!(
+                "<div class=\"internal-embed canvas-embed\" data-target=\"{}\"><div class=\"embed-title\">{}</div><div class=\"embed-body canvas-svg-wrap\">{}</div></div>",
+                escape_html(&data_target),
+                escape_html(alias.unwrap_or(res_path)),
+                crate::canvas::render_canvas_to_svg(canvas_doc)
+            );
+        }
+
         if let Some(base_doc) = v.bases.get(res_path) {
             let requested_view = match anchor {
                 EmbedAnchor::Heading(h) => Some(h),
@@ -1479,7 +1547,13 @@ fn render_embed_html(
                 embed_stack.pop();
 
                 if let Some((classes, frag, inner_html, extra_attr)) = rendered_fragment {
-                    let href = format!("{}{}", format_note_href(res_path, opts), frag);
+                    let href = if opts.note_anchor_map.is_some() {
+                        let (resolved_href, _) =
+                            resolve_book_or_note_href(res_path, anchor_raw, opts);
+                        resolved_href
+                    } else {
+                        format!("{}{}", format_note_href(res_path, opts), frag)
+                    };
                     let default_title = match anchor {
                         EmbedAnchor::Full => target_note.name.clone(),
                         EmbedAnchor::Heading(h) => format!("{} > {}", target_note.name, h),
@@ -1788,23 +1862,27 @@ fn render_md_link_html(
         None
     };
 
-    let frag = match anchor {
-        Some(a) if a.starts_with('^') => format!("#block-{}", encode_uri_path(&a[1..])),
-        Some(a) => format!("#{}", heading_slug(a)),
-        None => String::new(),
-    };
-
     match resolved {
         Some(path) => {
-            let href = format!("{}{}", format_note_href(&path, opts), frag);
+            let (href, is_book_ref) = resolve_book_or_note_href(&path, anchor, opts);
+            let cls = if is_book_ref {
+                "internal-link book-cross-ref"
+            } else {
+                "internal-link"
+            };
             format!(
-                "<a class=\"internal-link\" href=\"{}\" data-target=\"{}\">{}</a>",
+                "<a class=\"{cls}\" href=\"{}\" data-target=\"{}\">{}</a>",
                 escape_html(&href),
                 escape_html(&path),
                 escape_html(label)
             )
         }
         None => {
+            let frag = match anchor {
+                Some(a) if a.starts_with('^') => format!("#block-{}", encode_uri_path(&a[1..])),
+                Some(a) => format!("#{}", heading_slug(a)),
+                None => String::new(),
+            };
             let href = format!("{}{}", format_note_href(raw_path, opts), frag);
             format!(
                 "<a class=\"internal-link is-unresolved\" href=\"{}\">{}</a>",
@@ -2150,6 +2228,7 @@ fn dangerous_container_tag(name: &str) -> Option<&'static str> {
         "style" => Some("style"),
         "noscript" => Some("noscript"),
         "template" => Some("template"),
+        "foreignobject" => Some("foreignobject"),
         _ => None,
     }
 }
@@ -2254,8 +2333,17 @@ fn append_sanitized_attributes(src: &str, out: &mut String) {
             continue;
         }
 
+        let canonical_attr = match attr_lower.as_str() {
+            "viewbox" => "viewBox",
+            "markerwidth" => "markerWidth",
+            "markerheight" => "markerHeight",
+            "refx" => "refX",
+            "refy" => "refY",
+            "preserveaspectratio" => "preserveAspectRatio",
+            other => other,
+        };
         out.push(' ');
-        out.push_str(&attr_lower);
+        out.push_str(canonical_attr);
         if let Some(val) = attr_val {
             out.push_str("=\"");
             // Preserve already-escaped entities cleanly by avoiding double-escaping `&` inside valid attribute values,
