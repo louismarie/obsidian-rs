@@ -1,0 +1,17 @@
+{
+  "files": {
+    "FTS5 Engine.md": "---\ntags: [sqlite, search]\n---\n# FTS5 Engine\nSQLite FTS5 delivers sub-millisecond BM25 full-text ranking with incremental WAL updates.\n",
+    "Graph PageRank.md": "---\ntags: [graph]\n---\n# Graph PageRank\nPower iteration authority scores highlight central hub notes.\n",
+    "Coffee Guide.md": "# Coffee Guide\nPour-over espresso extraction temperature.\n"
+  },
+  "semantic_check": {
+    "mode": "hybrid",
+    "query": "SQLite: sub-millisecond (BM25) incremental?",
+    "limit": 5,
+    "use_disk_fts": true,
+    "min_hits": 1,
+    "expect_top_path": "FTS5 Engine.md",
+    "exclude_path": "Coffee Guide.md",
+    "require_both_rankers": true
+  }
+}

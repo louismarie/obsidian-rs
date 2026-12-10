@@ -1,0 +1,16 @@
+{
+  "files": {
+    "Stub.md": "# Stub\n"
+  },
+  "clip_check": {
+    "source_url": "https://docs.example.org/guides/rust/intro.html",
+    "html": "<article>\n<p>See <a href=\"/api/index\">API</a> and <a href=\"../memory/borrow.html\">Borrow</a>.</p>\n<figure>\n  <img src=\"//cdn.example.org/pic.png\" alt=\"Pipeline\">\n  <figcaption>Figure 1: Architecture</figcaption>\n</figure>\n</article>",
+    "expect_source": "https://docs.example.org/guides/rust/intro.html",
+    "expect_contains": [
+      "[API](https://docs.example.org/api/index)",
+      "[Borrow](https://docs.example.org/guides/memory/borrow.html)",
+      "![Pipeline](https://cdn.example.org/pic.png)",
+      "*Figure 1: Architecture*"
+    ]
+  }
+}

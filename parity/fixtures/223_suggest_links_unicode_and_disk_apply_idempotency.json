@@ -1,0 +1,24 @@
+{
+  "files": {
+    "Café Culture.md": "# Café Culture\nEspresso and pour-over traditions.\n",
+    "Travel Diary.md": "# Travel Diary\nVisited Paris to enjoy Café Culture and fresh croissants.\n"
+  },
+  "semantic_check": {
+    "mode": "suggest_links",
+    "min_score": 0.9,
+    "verify_disk_idempotent": true,
+    "expect_suggestions": [
+      {
+        "source": "Travel Diary.md",
+        "target": "Café Culture.md",
+        "wikilink": "[[Café Culture]]",
+        "kind": "any_mention"
+      }
+    ],
+    "expect_updated_contains": {
+      "Travel Diary.md": [
+        "Visited Paris to enjoy [[Café Culture]] and fresh croissants."
+      ]
+    }
+  }
+}

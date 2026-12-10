@@ -1,0 +1,31 @@
+{
+  "files": {
+    "Index.md": "# Index\nSee [[Rust Memory]].\n",
+    "Rust Memory.md": "---\nstatus: published\ntags: [rust, systems]\n---\n# Rust Memory\n==Ownership== and borrow checker enforce memory safety.\n\n> [!note] Tip\n> Zero garbage collection.\n",
+    "Borrow Rules.md": "---\ntags: [rust, systems]\n---\n# Borrow Rules\nBorrow checker ownership rules enforce memory safety without garbage collection.\n"
+  },
+  "serve_api_check": {
+    "server": "in_memory",
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/api/note/Rust%20Memory.md",
+        "expect_status": 200,
+        "expect_json": {
+          "/path": "Rust Memory.md",
+          "/backlinks/0": "Index.md",
+          "/similar/0/path": "Borrow Rules.md"
+        },
+        "expect_body_contains": [
+          "<mark>Ownership</mark>",
+          "callout"
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/note/Missing.md",
+        "expect_status": 404
+      }
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "files": {
+    "Target.md": "# Target\nQuantum cryptography lattice protocols secure post-quantum keys.\n",
+    "OnlyHidden.md": "# OnlyHidden\nBaking sourdough bread.\n\n%% quantum cryptography lattice protocols %%\n\n```rust\nlet quantum_cryptography_lattice = \"post-quantum keys\";\n```\n",
+    "RealMatch.md": "# RealMatch\nPost-quantum lattice protocols strengthen quantum cryptography.\n"
+  },
+  "semantic_check": {
+    "mode": "similar",
+    "target": "Target",
+    "top": 5,
+    "expect_top_path": "RealMatch.md",
+    "forbid_similar_path": "OnlyHidden.md"
+  }
+}

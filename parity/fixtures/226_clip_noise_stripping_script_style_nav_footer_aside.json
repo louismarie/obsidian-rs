@@ -1,0 +1,24 @@
+{
+  "files": {
+    "Stub.md": "# Stub\n"
+  },
+  "clip_check": {
+    "html": "<html><head><title>Clean Article</title><style>.ad{display:none}</style><script>window.evil=1;</script></head>\n<body>\n  <nav><a href=\"/\">Navbar Link</a></nav>\n  <aside>Sidebar Promo Noise</aside>\n  <article>\n    <h1>Clean Article</h1>\n    <p>Signal prose stays intact.</p>\n    <iframe src=\"https://ads.example.com\"></iframe>\n    <svg onload=\"alert(1)\"><circle/></svg>\n    <form><button>Subscribe Now</button></form>\n  </article>\n  <footer>Copyright 2026 Footer Noise</footer>\n</body></html>",
+    "expect_title": "Clean Article",
+    "min_stripped_noise_nodes": 3,
+    "expect_contains": [
+      "# Clean Article",
+      "Signal prose stays intact."
+    ],
+    "expect_not_contains": [
+      "Navbar Link",
+      "Sidebar Promo Noise",
+      "Copyright 2026",
+      "window.evil",
+      ".ad{display:none}",
+      "Subscribe Now",
+      "<svg",
+      "<iframe"
+    ]
+  }
+}

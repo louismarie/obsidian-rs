@@ -1062,6 +1062,166 @@
       "id": "212_pass10_scale_incremental_encrypted_backup_500_notes_dedup_gate",
       "description": "500-note synthetic vault encrypted incremental backup scale gate verifying >=99% chunk deduplication, verify, and restore latency",
       "fixture": "fixtures/212_pass10_scale_incremental_encrypted_backup_500_notes_dedup_gate.json"
+    },
+    {
+      "id": "213_semantic_hybrid_rrf_bm25_tfidf_unigrams_and_bigrams",
+      "description": "Hybrid BM25 + normalized TF-IDF unigram/bigram cosine RRF ranks conceptual bigram matches ahead of lexical noise",
+      "fixture": "fixtures/213_semantic_hybrid_rrf_bm25_tfidf_unigrams_and_bigrams.json"
+    },
+    {
+      "id": "214_semantic_hybrid_sqlite_fts5_store_fusion",
+      "description": "Hybrid BM25 (SQLite FTS5 store) + TF-IDF cosine RRF over a disk vault including punctuation-heavy natural language fallback",
+      "fixture": "fixtures/214_semantic_hybrid_sqlite_fts5_store_fusion.json"
+    },
+    {
+      "id": "215_semantic_similar_cosine_symmetry_and_shared_concepts",
+      "description": "similar verifies exact bit-for-bit cosine symmetry, [0,1] bounds, shared bigram/unigram concept attribution, and already_linked flag",
+      "fixture": "fixtures/215_semantic_similar_cosine_symmetry_and_shared_concepts.json"
+    },
+    {
+      "id": "216_semantic_similar_alias_and_path_resolution",
+      "description": "similar resolves target note by YAML alias, stem without .md, and rejects missing targets cleanly",
+      "fixture": "fixtures/216_semantic_similar_alias_and_path_resolution.json"
+    },
+    {
+      "id": "217_semantic_tfidf_excludes_frontmatter_comments_and_fenced_code",
+      "description": "TF-IDF semantic vectorization strips Obsidian %%comments%% and fenced code boilerplate to prevent false similarity",
+      "fixture": "fixtures/217_semantic_tfidf_excludes_frontmatter_comments_and_fenced_code.json"
+    },
+    {
+      "id": "218_suggest_links_unlinked_mentions_and_alias_matching",
+      "description": "suggest-links discovers unlinked title and alias mentions in prose and proposes exact [[Target]] / [[Target|alias]] insertions",
+      "fixture": "fixtures/218_suggest_links_unlinked_mentions_and_alias_matching.json"
+    },
+    {
+      "id": "219_suggest_links_protects_frontmatter_and_fenced_code_blocks",
+      "description": "suggest-links strictly protects YAML frontmatter, fenced backtick/tilde blocks, inline code, math, and Obsidian comments",
+      "fixture": "fixtures/219_suggest_links_protects_frontmatter_and_fenced_code_blocks.json"
+    },
+    {
+      "id": "220_suggest_links_no_duplicate_existing_links_or_urls",
+      "description": "suggest-links skips already-linked targets, Markdown links, URLs, hashtags, HTML tags, and self-mentions",
+      "fixture": "fixtures/220_suggest_links_no_duplicate_existing_links_or_urls.json"
+    },
+    {
+      "id": "221_suggest_links_semantic_only_threshold_and_filtering",
+      "description": "suggest-links recommends semantically related unlinked notes above min_score even without exact title mention",
+      "fixture": "fixtures/221_suggest_links_semantic_only_threshold_and_filtering.json"
+    },
+    {
+      "id": "222_suggest_links_longest_match_and_ambiguous_stem_disambiguation",
+      "description": "suggest-links prefers longest phrase match ('Machine Learning' over 'Machine') and skips ambiguous duplicate stems safely",
+      "fixture": "fixtures/222_suggest_links_longest_match_and_ambiguous_stem_disambiguation.json"
+    },
+    {
+      "id": "223_suggest_links_unicode_and_disk_apply_idempotency",
+      "description": "suggest-links handles Unicode/accented note names with exact UTF-8 byte offsets and is idempotent after disk apply",
+      "fixture": "fixtures/223_suggest_links_unicode_and_disk_apply_idempotency.json"
+    },
+    {
+      "id": "224_semantic_scale_500_notes_hybrid_similar_and_suggest_gate",
+      "description": "500-note synthetic vault semantic scale gate verifying fast TF-IDF build, hybrid RRF search, similar, and suggest-links",
+      "fixture": "fixtures/224_semantic_scale_500_notes_hybrid_similar_and_suggest_gate.json"
+    },
+    {
+      "id": "225_clip_frontmatter_metadata_extraction_and_overrides",
+      "description": "Web Clipper extracts title, source, author, published date, clipped date, tags, and description into YAML frontmatter",
+      "fixture": "fixtures/225_clip_frontmatter_metadata_extraction_and_overrides.json"
+    },
+    {
+      "id": "226_clip_noise_stripping_script_style_nav_footer_aside",
+      "description": "Web Clipper strips script, style, noscript, nav, footer, aside, form, iframe, and svg chrome while preserving article content",
+      "fixture": "fixtures/226_clip_noise_stripping_script_style_nav_footer_aside.json"
+    },
+    {
+      "id": "227_clip_headings_inline_formatting_and_ofm_highlights",
+      "description": "Web Clipper preserves H1-H6, bold, italic, strikethrough, OFM ==highlights==, inline code escaping, hr, and HTML entities",
+      "fixture": "fixtures/227_clip_headings_inline_formatting_and_ofm_highlights.json"
+    },
+    {
+      "id": "228_clip_nested_lists_ordered_start_and_task_checkboxes",
+      "description": "Web Clipper converts multi-level nested ul/ol lists, ordered start offsets, and checked/unchecked task checkboxes",
+      "fixture": "fixtures/228_clip_nested_lists_ordered_start_and_task_checkboxes.json"
+    },
+    {
+      "id": "229_clip_gfm_tables_alignment_and_pipe_escaping",
+      "description": "Web Clipper converts HTML tables with align/text-align styles and literal pipe characters into valid GFM tables",
+      "fixture": "fixtures/229_clip_gfm_tables_alignment_and_pipe_escaping.json"
+    },
+    {
+      "id": "230_clip_fenced_code_blocks_language_detection_and_adaptive_fences",
+      "description": "Web Clipper detects code languages from class/data-lang attributes and widens fences when code contains backticks",
+      "fixture": "fixtures/230_clip_fenced_code_blocks_language_detection_and_adaptive_fences.json"
+    },
+    {
+      "id": "231_clip_blockquotes_nested_and_obsidian_callouts",
+      "description": "Web Clipper converts nested blockquotes and HTML admonition/callout elements into Obsidian callouts with fold state",
+      "fixture": "fixtures/231_clip_blockquotes_nested_and_obsidian_callouts.json"
+    },
+    {
+      "id": "232_clip_relative_url_resolution_links_images_and_figures",
+      "description": "Web Clipper resolves relative, root-relative, parent-relative, and protocol-relative links/images against --source-url",
+      "fixture": "fixtures/232_clip_relative_url_resolution_links_images_and_figures.json"
+    },
+    {
+      "id": "233_clip_xss_sanitization_javascript_vbscript_data_svg_urls",
+      "description": "Web Clipper neutralizes javascript:, vbscript:, data:text/html, data:image/svg+xml, and obfuscated XSS URLs while keeping safe data:image/png",
+      "fixture": "fixtures/233_clip_xss_sanitization_javascript_vbscript_data_svg_urls.json"
+    },
+    {
+      "id": "234_clip_malformed_html_and_disk_file_roundtrip",
+      "description": "Web Clipper recovers cleanly from malformed/unclosed HTML tags and writes valid parseable OFM via clip_html_file",
+      "fixture": "fixtures/234_clip_malformed_html_and_disk_file_roundtrip.json"
+    },
+    {
+      "id": "235_serve_api_health_and_notes_listing_live_tcp",
+      "description": "Live loopback TCP GET /api/health and GET /api/notes return accurate counts, read-only metadata, and security headers",
+      "fixture": "fixtures/235_serve_api_health_and_notes_listing_live_tcp.json"
+    },
+    {
+      "id": "236_serve_api_note_rendered_ofm_frontmatter_backlinks_and_similar",
+      "description": "Live loopback TCP GET /api/note/{path} returns rendered OFM HTML, frontmatter, backlinks, outgoing_links, and similar notes",
+      "fixture": "fixtures/236_serve_api_note_rendered_ofm_frontmatter_backlinks_and_similar.json"
+    },
+    {
+      "id": "237_serve_api_search_hybrid_bm25_tfidf_rrf_live_tcp",
+      "description": "Live loopback TCP GET /api/search?q=...&hybrid=1 executes hybrid FTS5 BM25 + TF-IDF cosine RRF over a disk vault",
+      "fixture": "fixtures/237_serve_api_search_hybrid_bm25_tfidf_rrf_live_tcp.json"
+    },
+    {
+      "id": "238_serve_api_graph_nodes_edges_and_pagerank_live_tcp",
+      "description": "Live loopback TCP GET /api/graph returns nodes with PageRank scores, directed edges, and sorted PageRank authority ranking",
+      "fixture": "fixtures/238_serve_api_graph_nodes_edges_and_pagerank_live_tcp.json"
+    },
+    {
+      "id": "239_serve_api_stats_and_suggest_links_live_tcp",
+      "description": "Live loopback TCP GET /api/stats, GET /api/similar/{path}, and GET /api/suggest-links return full vault metrics and recommendations",
+      "fixture": "fixtures/239_serve_api_stats_and_suggest_links_live_tcp.json"
+    },
+    {
+      "id": "240_serve_api_path_traversal_and_symlink_escape_rejection_403",
+      "description": "Live loopback TCP API rejects raw ../, percent-encoded %2e%2e, double-encoded %252e%252e, backslash, NUL, and escaping symlinks with 403",
+      "fixture": "fixtures/240_serve_api_path_traversal_and_symlink_escape_rejection_403.json"
+    },
+    {
+      "id": "241_serve_api_xss_sanitization_and_security_headers_live_tcp",
+      "description": "Live loopback TCP GET /api/note/{path} strips script, iframe, onerror, and javascript: XSS payloads and sets strict CSP/nosniff headers",
+      "fixture": "fixtures/241_serve_api_xss_sanitization_and_security_headers_live_tcp.json"
+    },
+    {
+      "id": "242_serve_api_readonly_method_enforcement_405_and_head",
+      "description": "Live loopback TCP read-only API rejects POST/PUT/DELETE/PATCH with 405 Method Not Allowed and serves HEAD with empty body",
+      "fixture": "fixtures/242_serve_api_readonly_method_enforcement_405_and_head.json"
+    },
+    {
+      "id": "243_serve_main_server_upgraded_stats_hybrid_similar_pagerank_readonly",
+      "description": "Upgraded full server.rs in read_only mode serves /api/stats, /api/search?hybrid=1, /api/note similar, /api/graph PageRank, and rejects POST with 405",
+      "fixture": "fixtures/243_serve_main_server_upgraded_stats_hybrid_similar_pagerank_readonly.json"
+    },
+    {
+      "id": "244_pass11_e2e_clip_to_vault_suggest_links_hybrid_search_and_live_api",
+      "description": "End-to-end Pass 11 workflow: HTML clip -> vault file -> suggest-links apply -> live loopback TCP API (health, note+similar, hybrid search, graph+PageRank, stats)",
+      "fixture": "fixtures/244_pass11_e2e_clip_to_vault_suggest_links_hybrid_search_and_live_api.json"
     }
   ]
 }

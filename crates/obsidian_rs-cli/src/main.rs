@@ -2,25 +2,27 @@
 
 use clap::{Parser, Subcommand};
 use obsidian_rs_core::{
-    auto_layout_canvas_in_vault, compute_vault_stats_from_directory, crdt_merge_files,
-    create_backup, create_encrypted_snapshot, create_note_from_template, create_or_open_daily_note,
-    current_utc_iso_date, diff_backup_snapshots, dispatch_obsidian_uri,
+    auto_layout_canvas_in_vault, clip_html_file, compute_vault_stats_from_directory,
+    crdt_merge_files, create_backup, create_encrypted_snapshot, create_note_from_template,
+    create_or_open_daily_note, current_utc_iso_date, diff_backup_snapshots, dispatch_obsidian_uri,
     dispatch_obsidian_uri_multi_vault, doctor_directory, export_book_to_file, export_hugo_vault,
-    export_json_graph, find_related_notes, fix_links_in_vault, generate_synthetic_vault,
-    git_merge_driver_config_snippet, hybrid_search, hybrid_search_with_store,
-    import_logseq_dir_to_vault, import_notion_zip_to_vault, import_roam_json_to_vault,
-    index_directory, inspect_canvas_graph_sync, lint_directory, list_backup_snapshots,
-    merge_markdown_files, parse_lint_schema, publish_vault, quick_switch, refactor_prop_in_vault,
-    refactor_tag_in_vault, rename_note_in_vault, render_base_view_to_html, restore_backup,
-    restore_encrypted_snapshot, run_git_merge_driver_files, start_server, start_vault_watch,
-    sync_all_canvases_graph, verify_backup, verify_encrypted_snapshot, BackupOptions,
-    BackupRestoreOptions, BookExportConfig, CanvasLayoutAlgorithm, CanvasLayoutConfig,
-    CanvasLayoutDirection, DailyNoteConfig, FederatedSearchConfig, FederatedSearchMode,
-    FederatedVaults, GitMergeDriverOptions, GitMergeStrategy, GraphAnalyticsConfig,
-    HugoExportConfig, HybridSearchConfig, LogseqImportOptions, LspConfig, LspServer, MergeOptions,
-    NewNoteConfig, NotionImportOptions, PublishConfig, RelatedNotesConfig, RenderOptions,
-    RoamImportOptions, ServerConfig, SnapshotCreateOptions, SnapshotRestoreOptions,
-    UriDispatchOptions, VaultStore, WatchConfig, YamlValue, DEFAULT_BACKUP_CHUNK_SIZE,
+    export_json_graph, find_related_notes, find_similar_notes, fix_links_in_vault,
+    generate_synthetic_vault, git_merge_driver_config_snippet, hybrid_search,
+    hybrid_search_with_store, hybrid_semantic_search_with_store, import_logseq_dir_to_vault,
+    import_notion_zip_to_vault, import_roam_json_to_vault, index_directory,
+    inspect_canvas_graph_sync, lint_directory, list_backup_snapshots, merge_markdown_files,
+    parse_lint_schema, publish_vault, quick_switch, refactor_prop_in_vault, refactor_tag_in_vault,
+    rename_note_in_vault, render_base_view_to_html, restore_backup, restore_encrypted_snapshot,
+    run_git_merge_driver_files, start_server, start_vault_api, start_vault_watch,
+    suggest_links_in_vault, sync_all_canvases_graph, verify_backup, verify_encrypted_snapshot,
+    BackupOptions, BackupRestoreOptions, BookExportConfig, CanvasLayoutAlgorithm,
+    CanvasLayoutConfig, CanvasLayoutDirection, ClipOptions, DailyNoteConfig, FederatedSearchConfig,
+    FederatedSearchMode, FederatedVaults, GitMergeDriverOptions, GitMergeStrategy,
+    GraphAnalyticsConfig, HugoExportConfig, HybridSearchConfig, LogseqImportOptions, LspConfig,
+    LspServer, MergeOptions, NewNoteConfig, NotionImportOptions, PublishConfig, RelatedNotesConfig,
+    RenderOptions, RoamImportOptions, SemanticSearchConfig, ServerConfig, SimilarNotesConfig,
+    SnapshotCreateOptions, SnapshotRestoreOptions, SuggestLinksConfig, UriDispatchOptions,
+    VaultApiConfig, VaultStore, WatchConfig, YamlValue, DEFAULT_BACKUP_CHUNK_SIZE,
     DEFAULT_KDF_ITERATIONS, DEFAULT_MAX_FILES, DEFAULT_MAX_TOTAL_BYTES,
 };
 use serde::Serialize;
@@ -56,7 +58,7 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Search a vault using Obsidian search syntax or instant SQLite FTS5 BM25 ranking
+    /// Search a vault using Obsidian search syntax, SQLite FTS5 BM25, or hybrid BM25 + TF-IDF cosine RRF
     Search {
         /// Path to the Obsidian vault directory
         vault_dir: PathBuf,
@@ -65,6 +67,9 @@ enum Command {
         /// Use persistent incremental SQLite FTS5 BM25 ranked search
         #[arg(long)]
         fts: bool,
+        /// Use hybrid BM25 (SQLite FTS5) + normalized TF-IDF unigram/bigram cosine Reciprocal Rank Fusion
+        #[arg(long)]
+        hybrid: bool,
         /// Maximum number of results to return
         #[arg(long, default_value_t = 50)]
         limit: usize,
@@ -175,16 +180,19 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Launch the local interactive Obsidian-style web app + JSON API server with live SSE & editor
+    /// Launch the local interactive Obsidian-style web app + JSON API server (or lightweight --read-only Knowledge-Graph API)
     Serve {
         /// Path to the Obsidian vault directory
         vault_dir: PathBuf,
-        /// TCP port to listen on
+        /// TCP port to listen on (`0` assigns an ephemeral loopback port)
         #[arg(long, default_value_t = 4040)]
         port: u16,
         /// Bind host address
         #[arg(long, default_value = "127.0.0.1")]
         host: String,
+        /// Serve the lightweight read-only Knowledge-Graph HTTP API (rejects writes with 405)
+        #[arg(long)]
+        read_only: bool,
         /// Enable real-time OS filesystem watcher daemon pushing granular SSE events (note_updated, note_deleted, base_updated)
         #[arg(long)]
         watch: bool,
@@ -705,6 +713,66 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Find top-N semantically similar notes via local TF-IDF unigram+bigram cosine similarity with shared-concept explanation
+    Similar {
+        /// Path to the Obsidian vault directory (or direct path to a note inside a vault)
+        vault_dir: PathBuf,
+        /// Target note vault-relative path, name, or alias (optional if first argument is a direct note file)
+        note: Option<String>,
+        /// Maximum number of similar notes to return
+        #[arg(long, default_value_t = 10)]
+        top: usize,
+        /// Minimum cosine similarity score threshold
+        #[arg(long, default_value_t = 0.0001)]
+        min_score: f64,
+        /// Output structured JSON report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Discover unlinked notes mentioning or closely relating to existing notes/aliases and propose safe [[wikilink]] insertions
+    #[command(name = "suggest-links")]
+    SuggestLinks {
+        /// Path to the Obsidian vault directory
+        vault_dir: PathBuf,
+        /// Minimum cosine similarity threshold for semantic link recommendations (default: 0.25)
+        #[arg(long, default_value_t = 0.25)]
+        min_score: f64,
+        /// Maximum suggestions emitted per source note
+        #[arg(long, default_value_t = 10)]
+        max_per_note: usize,
+        /// Apply safe inline unlinked-mention [[wikilink]] insertions directly on disk
+        #[arg(long)]
+        apply: bool,
+        /// Output structured JSON report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Obsidian Web Clipper: convert a raw HTML article into clean OFM Markdown with YAML frontmatter & XSS stripping
+    Clip {
+        /// Path to the input HTML file
+        html_file: PathBuf,
+        /// Canonical source URL (saved in frontmatter `source:` and used to resolve relative links/images)
+        #[arg(long)]
+        source_url: Option<String>,
+        /// Output Markdown file path (writes to stdout if omitted)
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+        /// Optional explicit clipped date (YYYY-MM-DD); defaults to today UTC
+        #[arg(long)]
+        clipped_date: Option<String>,
+        /// Optional title override
+        #[arg(long)]
+        title: Option<String>,
+        /// Optional author override
+        #[arg(long)]
+        author: Option<String>,
+        /// Extra Obsidian tags to merge into frontmatter (repeatable)
+        #[arg(long = "tag")]
+        tags: Vec<String>,
+        /// Output structured JSON report (including frontmatter, metrics, and markdown)
+        #[arg(long)]
+        json: bool,
+    },
     /// Generate a temporary synthetic Obsidian vault and benchmark cold index, FTS5, incremental refresh, Dataview, .base views, PageRank & RSS
     BenchVault {
         /// Number of synthetic Markdown notes to generate and benchmark
@@ -1174,10 +1242,39 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             vault_dir,
             query,
             fts,
+            hybrid,
             limit,
             json,
         } => {
-            if fts {
+            if hybrid {
+                let mut store = VaultStore::open(&vault_dir)?;
+                let _ = store.refresh()?;
+                let idx = store.load_vault_index()?;
+                let cfg = SemanticSearchConfig {
+                    limit,
+                    ..SemanticSearchConfig::default()
+                };
+                let hits = hybrid_semantic_search_with_store(&idx, Some(&store), &query, &cfg)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&hits)?);
+                } else if hits.is_empty() {
+                    println!("No hybrid matches for query: {query}");
+                } else {
+                    for hit in &hits {
+                        let concepts = if hit.shared_concepts.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" [concepts: {}]", hit.shared_concepts.join(", "))
+                        };
+                        println!(
+                            "[rrf={:.4} cos={:.3}] {}{concepts}",
+                            hit.rrf_score,
+                            hit.tfidf_cosine.unwrap_or(0.0),
+                            hit.path
+                        );
+                    }
+                }
+            } else if fts {
                 let mut store = VaultStore::open(&vault_dir)?;
                 let _ = store.refresh()?;
                 let hits = store.search_fts(&query, limit)?;
@@ -1441,24 +1538,38 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             vault_dir,
             port,
             host,
+            read_only,
             watch,
             debounce_ms,
             watch_ms,
         } => {
-            let mut cfg = ServerConfig::new(&vault_dir, port);
-            cfg.host = host;
-            cfg.watch = watch;
-            cfg.debounce_ms = debounce_ms;
-            cfg.watch_interval_ms = watch_ms;
-            let handle = start_server(cfg)?;
-            let watch_mode = if watch { " [live watch SSE]" } else { "" };
-            println!(
-                "obsidian-rs server running at {}{watch_mode} (vault: {})",
-                handle.base_url(),
-                vault_dir.display()
-            );
-            println!("Press Ctrl+C to stop.");
-            handle.wait();
+            if read_only {
+                let mut cfg = VaultApiConfig::new(&vault_dir, port);
+                cfg.host = host;
+                let handle = start_vault_api(cfg)?;
+                println!(
+                    "obsidian-rs read-only vault API running at {} (vault: {})",
+                    handle.base_url(),
+                    vault_dir.display()
+                );
+                println!("Press Ctrl+C to stop.");
+                handle.wait();
+            } else {
+                let mut cfg = ServerConfig::new(&vault_dir, port);
+                cfg.host = host;
+                cfg.watch = watch;
+                cfg.debounce_ms = debounce_ms;
+                cfg.watch_interval_ms = watch_ms;
+                let handle = start_server(cfg)?;
+                let watch_mode = if watch { " [live watch SSE]" } else { "" };
+                println!(
+                    "obsidian-rs server running at {}{watch_mode} (vault: {})",
+                    handle.base_url(),
+                    vault_dir.display()
+                );
+                println!("Press Ctrl+C to stop.");
+                handle.wait();
+            }
         }
 
         Command::Publish {
@@ -2764,6 +2875,141 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     report.restored_bytes,
                     report.encrypted
                 );
+            }
+        }
+
+        Command::Similar {
+            vault_dir,
+            note,
+            top,
+            min_score,
+            json,
+        } => {
+            let (resolved_vault, target_note) = match note {
+                Some(n) => (vault_dir, n),
+                None => {
+                    let parent = vault_dir
+                        .parent()
+                        .ok_or("cannot determine vault directory from note path")?
+                        .to_path_buf();
+                    let fname = vault_dir
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .ok_or("invalid UTF-8 note filename")?
+                        .to_string();
+                    (parent, fname)
+                }
+            };
+            let idx = index_directory(&resolved_vault)?;
+            let cfg = SimilarNotesConfig {
+                top,
+                min_score,
+                ..SimilarNotesConfig::default()
+            };
+            let report = find_similar_notes(&idx, &target_note, &cfg)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else if report.similar.is_empty() {
+                println!("No similar notes found for {}", report.source_path);
+            } else {
+                println!(
+                    "Top {} notes similar to {} (evaluated {} candidates):",
+                    report.similar.len(),
+                    report.source_path,
+                    report.candidates_evaluated
+                );
+                for hit in &report.similar {
+                    let concepts: Vec<&str> = hit
+                        .shared_concepts
+                        .iter()
+                        .map(|c| c.term.as_str())
+                        .collect();
+                    let linked_tag = if hit.already_linked { " [linked]" } else { "" };
+                    println!(
+                        "  [{:.4}] {}{} — shared: {}",
+                        hit.cosine_similarity,
+                        hit.path,
+                        linked_tag,
+                        concepts.join(", ")
+                    );
+                }
+            }
+        }
+
+        Command::SuggestLinks {
+            vault_dir,
+            min_score,
+            max_per_note,
+            apply,
+            json,
+        } => {
+            let cfg = SuggestLinksConfig {
+                min_score,
+                max_suggestions_per_note: max_per_note,
+                ..SuggestLinksConfig::default()
+            };
+            let result = suggest_links_in_vault(&vault_dir, &cfg, apply)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&result)?);
+            } else {
+                println!(
+                    "Analyzed {} notes (min_score={:.2}): {} suggestions ({} unlinked mentions, {} semantic)",
+                    result.report.notes_analyzed,
+                    result.report.min_score,
+                    result.report.total_suggestions,
+                    result.report.mention_suggestions,
+                    result.report.semantic_suggestions
+                );
+                for sug in &result.report.suggestions {
+                    let loc = sug.line.map(|l| format!(":{l}")).unwrap_or_default();
+                    println!(
+                        "  [{:.3}] {}{} -> {} ({:?})",
+                        sug.score, sug.source_path, loc, sug.proposed_wikilink, sug.kind
+                    );
+                }
+                if apply {
+                    println!(
+                        "Applied {} inline wikilink insertions across {} file(s).",
+                        result.applied_count,
+                        result.files_modified.len()
+                    );
+                }
+            }
+        }
+
+        Command::Clip {
+            html_file,
+            source_url,
+            output,
+            clipped_date,
+            title,
+            author,
+            tags,
+            json,
+        } => {
+            let opts = ClipOptions {
+                source_url,
+                clipped_date,
+                title_override: title,
+                author_override: author,
+                extra_tags: tags,
+            };
+            let result = clip_html_file(&html_file, output.as_deref(), &opts)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&result)?);
+            } else if let Some(out_path) = output {
+                println!(
+                    "Clipped '{}' -> {} ({} headings, {} links, {} images, {} code blocks, {} tables)",
+                    result.frontmatter.title,
+                    out_path.display(),
+                    result.headings_count,
+                    result.links_count,
+                    result.images_count,
+                    result.code_blocks_count,
+                    result.tables_count
+                );
+            } else {
+                print!("{}", result.markdown);
             }
         }
 

@@ -1,0 +1,33 @@
+{
+  "files": {
+    "Borrow Checker.md": "---\naliases: [Ownership Engine]\n---\n# Borrow Checker\nStatic memory verification.\n",
+    "Rust Guide.md": "# Rust Guide\nWe rely on the Ownership Engine for safe concurrency.\n",
+    "Design Doc.md": "# Design Doc\nThe Borrow Checker prevents data races at compile time.\n"
+  },
+  "semantic_check": {
+    "mode": "suggest_links",
+    "min_score": 0.25,
+    "expect_suggestions": [
+      {
+        "source": "Rust Guide.md",
+        "target": "Borrow Checker.md",
+        "wikilink": "[[Borrow Checker|Ownership Engine]]",
+        "kind": "any_mention"
+      },
+      {
+        "source": "Design Doc.md",
+        "target": "Borrow Checker.md",
+        "wikilink": "[[Borrow Checker]]",
+        "kind": "any_mention"
+      }
+    ],
+    "expect_updated_contains": {
+      "Rust Guide.md": [
+        "[[Borrow Checker|Ownership Engine]]"
+      ],
+      "Design Doc.md": [
+        "[[Borrow Checker]]"
+      ]
+    }
+  }
+}

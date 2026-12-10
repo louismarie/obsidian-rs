@@ -1,0 +1,10 @@
+{
+  "files": {
+    "Semantic Search.md": "---\ntags: [search, rust]\n---\n# Semantic Search\nTF-IDF cosine similarity and BM25 hybrid retrieval.\n"
+  },
+  "pass11_e2e_check": {
+    "clipped_filename": "Web Retrieval Article.md",
+    "source_url": "https://example.org/articles/web-retrieval",
+    "clip_html": "<!DOCTYPE html><html><head>\n<title>Web Retrieval Article</title>\n<meta name=\"author\" content=\"Alan Turing\">\n<meta name=\"keywords\" content=\"Search, Rust\">\n<script>alert('strip-me')</script>\n</head><body>\n<nav>Skip Nav</nav>\n<article>\n<h1>Web Retrieval Article</h1>\n<p>Modern Semantic Search blends BM25 with cosine similarity hybrid ranking.</p>\n<a href=\"javascript:alert(1)\">Bad</a>\n</article>\n<footer>Skip Footer</footer>\n</body></html>"
+  }
+}

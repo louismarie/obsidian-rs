@@ -1,0 +1,12 @@
+{
+  "files": {
+    "Stub.md": "# Stub\n"
+  },
+  "clip_check": {
+    "html": "<article>\n<blockquote>\n  <p>Outer quote</p>\n  <blockquote><p>Inner quote</p></blockquote>\n</blockquote>\n<div class=\"callout callout-warning is-collapsed\" data-callout=\"warning\">\n  <div class=\"callout-title\">Security Notice</div>\n  <p>Always sanitize HTML inputs.</p>\n</div>\n</article>",
+    "expect_contains": [
+      "> Outer quote\n>\n> > Inner quote",
+      "> [!warning]- Security Notice\n> Always sanitize HTML inputs."
+    ]
+  }
+}

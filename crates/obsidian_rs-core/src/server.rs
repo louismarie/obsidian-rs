@@ -1,9 +1,14 @@
-use crate::analytics::GraphAnalyticsConfig;
+use crate::analytics::{compute_pagerank_scores, GraphAnalyticsConfig};
 use crate::bases::{is_base_path, parse_base, render_base_view_to_html};
 use crate::error::VaultError;
 use crate::parser::LinkKind;
 use crate::rename::rename_note_in_vault;
 use crate::render::{render_dataview_to_html, render_note_to_html, RenderOptions};
+use crate::semantic::{
+    find_similar_notes, hybrid_semantic_search_with_store, suggest_links, SemanticSearchConfig,
+    SimilarNotesConfig, SuggestLinksConfig,
+};
+use crate::stats::compute_vault_stats;
 use crate::store::{sha256_hex, VaultStore};
 use crate::templates::{
     atomic_write_file, current_utc_ymdhms, ensure_markdown_ext, expand_template, parse_hm_time,
@@ -42,6 +47,8 @@ pub struct ServerConfig {
     pub watch: bool,
     /// Burst debounce window in milliseconds for the OS filesystem watcher (default: `60`).
     pub debounce_ms: u64,
+    /// Enforce strict read-only HTTP API mode (rejects mutating POST/PUT/DELETE with `405`).
+    pub read_only: bool,
 }
 
 impl ServerConfig {
@@ -53,6 +60,7 @@ impl ServerConfig {
             watch_interval_ms: 500,
             watch: false,
             debounce_ms: 60,
+            read_only: false,
         }
     }
 }
@@ -139,6 +147,7 @@ struct SharedState {
     write_lock: Mutex<()>,
     events: EventHub,
     default_granular_sse: bool,
+    read_only: bool,
     stop: Arc<AtomicBool>,
 }
 
@@ -225,6 +234,7 @@ pub fn start_server(config: ServerConfig) -> Result<ServerHandle, VaultError> {
         write_lock: Mutex::new(()),
         events: EventHub::new(),
         default_granular_sse: config.watch,
+        read_only: config.read_only,
         stop: Arc::clone(&stop),
     });
 
@@ -695,6 +705,9 @@ fn route_request(req: &HttpRequest, state: &SharedState) -> HttpResponse {
     if req.method == "OPTIONS" {
         return HttpResponse::bytes(204, "text/plain", Vec::new());
     }
+    if state.read_only && req.method != "GET" && req.method != "HEAD" {
+        return HttpResponse::error_json(405, "server is running in read-only mode");
+    }
 
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/") | ("GET", "/index.html") => HttpResponse::html(200, EMBEDDED_UI_HTML),
@@ -728,6 +741,12 @@ fn route_request(req: &HttpRequest, state: &SharedState) -> HttpResponse {
         ("GET", "/api/graph") => handle_graph(state),
         ("GET", "/api/graph/analytics") => handle_graph_analytics(req, state),
         ("GET", "/api/graph/path") => handle_graph_path(req, state),
+        ("GET", "/api/stats") => handle_stats(state),
+        ("GET", "/api/suggest-links") => handle_suggest_links(req, state),
+        ("GET", p) if p.starts_with("/api/similar/") => {
+            let note_path = p.strip_prefix("/api/similar/").unwrap_or("");
+            handle_similar_note(note_path, req, state)
+        }
         ("GET", "/api/bases") => handle_list_bases(state),
         ("POST", "/api/bases/eval") => handle_eval_base(req, state),
         ("GET", p) if p.starts_with("/api/bases/") => {
@@ -903,6 +922,16 @@ fn handle_get_note(raw_path: &str, state: &SharedState) -> HttpResponse {
         .get(&note.path)
         .map(|s| s.iter().cloned().collect())
         .unwrap_or_default();
+    let similar = find_similar_notes(
+        &idx,
+        &note.path,
+        &SimilarNotesConfig {
+            top: 5,
+            ..SimilarNotesConfig::default()
+        },
+    )
+    .map(|r| r.similar)
+    .unwrap_or_default();
 
     HttpResponse::json(
         200,
@@ -923,6 +952,7 @@ fn handle_get_note(raw_path: &str, state: &SharedState) -> HttpResponse {
             "tasks": note.tasks,
             "backlinks": backlinks,
             "outgoing_links": outgoing_links,
+            "similar": similar,
         }),
     )
     .with_etag(&etag)
@@ -1455,12 +1485,50 @@ fn handle_search(req: &HttpRequest, state: &SharedState) -> HttpResponse {
         .unwrap_or(50)
         .clamp(1, 500);
     let mode = req.query.get("mode").map(String::as_str).unwrap_or("auto");
+    let use_hybrid = req.query.get("hybrid").is_some_and(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    }) || mode.eq_ignore_ascii_case("hybrid");
 
     if q.is_empty() {
         return HttpResponse::json(
             200,
-            &serde_json::json!({ "query": q, "mode": "fts5", "count": 0, "hits": [] }),
+            &serde_json::json!({
+                "query": q,
+                "mode": if use_hybrid { "hybrid" } else { "fts5" },
+                "hybrid": use_hybrid,
+                "count": 0,
+                "hits": []
+            }),
         );
+    }
+
+    if use_hybrid {
+        let Ok(idx) = state.index.read() else {
+            return HttpResponse::error_json(500, "index lock error");
+        };
+        let Ok(store) = state.store.lock() else {
+            return HttpResponse::error_json(500, "store lock error");
+        };
+        let cfg = SemanticSearchConfig {
+            limit,
+            ..SemanticSearchConfig::default()
+        };
+        return match hybrid_semantic_search_with_store(&idx, Some(&store), q, &cfg) {
+            Ok(hits) => HttpResponse::json(
+                200,
+                &serde_json::json!({
+                    "query": q,
+                    "mode": "hybrid",
+                    "hybrid": true,
+                    "count": hits.len(),
+                    "hits": hits,
+                }),
+            ),
+            Err(err) => HttpResponse::error_json(400, &err.to_string()),
+        };
     }
 
     let has_obsidian_ops =
@@ -1524,6 +1592,7 @@ struct GraphNodeDto {
     folder: String,
     degree: usize,
     orphan: bool,
+    pagerank: f64,
 }
 
 #[derive(Serialize)]
@@ -1536,6 +1605,37 @@ fn handle_graph(state: &SharedState) -> HttpResponse {
     let Ok(idx) = state.index.read() else {
         return HttpResponse::error_json(500, "index lock error");
     };
+    let pr_cfg = GraphAnalyticsConfig::default();
+    let pagerank_map = compute_pagerank_scores(
+        &idx,
+        pr_cfg.damping,
+        pr_cfg.max_iterations,
+        pr_cfg.tolerance,
+    );
+    let mut pagerank: Vec<crate::analytics::PageRankEntry> = pagerank_map
+        .iter()
+        .map(|(path, &score)| crate::analytics::PageRankEntry {
+            path: path.clone(),
+            score,
+            in_degree: idx
+                .graph
+                .backlinks
+                .get(path)
+                .map(BTreeSet::len)
+                .unwrap_or(0),
+            out_degree: idx
+                .graph
+                .outgoing_links
+                .get(path)
+                .map(BTreeSet::len)
+                .unwrap_or(0),
+        })
+        .collect();
+    pagerank.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| a.path.cmp(&b.path))
+    });
     let orphan_set: BTreeSet<&str> = idx.graph.orphans.iter().map(String::as_str).collect();
     let mut nodes = Vec::with_capacity(idx.notes.len() + idx.canvases.len());
     for note in idx.notes.values() {
@@ -1558,6 +1658,7 @@ fn handle_graph(state: &SharedState) -> HttpResponse {
             folder: note.folder.clone(),
             degree: out_deg + in_deg,
             orphan: orphan_set.contains(note.path.as_str()),
+            pagerank: pagerank_map.get(&note.path).copied().unwrap_or(0.0),
         });
     }
     for canvas in idx.canvases.values() {
@@ -1591,6 +1692,7 @@ fn handle_graph(state: &SharedState) -> HttpResponse {
             folder,
             degree: out_deg + in_deg,
             orphan: false,
+            pagerank: 0.0,
         });
     }
 
@@ -1609,11 +1711,62 @@ fn handle_graph(state: &SharedState) -> HttpResponse {
         &serde_json::json!({
             "nodes": nodes,
             "edges": edges,
+            "pagerank": pagerank,
             "orphans": idx.graph.orphans,
             "dead_links": idx.graph.dead_links,
             "cycles": idx.graph.cycles,
         }),
     )
+}
+
+fn handle_stats(state: &SharedState) -> HttpResponse {
+    let Ok(idx) = state.index.read() else {
+        return HttpResponse::error_json(500, "index lock error");
+    };
+    let stats = compute_vault_stats(&idx, None, None);
+    HttpResponse::json(200, &serde_json::to_value(stats).unwrap_or_default())
+}
+
+fn handle_similar_note(raw_path: &str, req: &HttpRequest, state: &SharedState) -> HttpResponse {
+    let (norm, _) = match resolve_confined_vault_path(&state.vault_root, raw_path) {
+        Ok(v) => v,
+        Err(err) => return HttpResponse::error_json(403, &err.to_string()),
+    };
+    let top = req
+        .query
+        .get("top")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(5)
+        .clamp(1, 100);
+    let Ok(idx) = state.index.read() else {
+        return HttpResponse::error_json(500, "index lock error");
+    };
+    let cfg = SimilarNotesConfig {
+        top,
+        ..SimilarNotesConfig::default()
+    };
+    match find_similar_notes(&idx, &norm, &cfg) {
+        Ok(report) => HttpResponse::json(200, &serde_json::to_value(report).unwrap_or_default()),
+        Err(err) => HttpResponse::error_json(404, &err.to_string()),
+    }
+}
+
+fn handle_suggest_links(req: &HttpRequest, state: &SharedState) -> HttpResponse {
+    let min_score = req
+        .query
+        .get("min_score")
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v >= 0.0 && *v <= 1.0)
+        .unwrap_or(0.25);
+    let Ok(idx) = state.index.read() else {
+        return HttpResponse::error_json(500, "index lock error");
+    };
+    let cfg = SuggestLinksConfig {
+        min_score,
+        ..SuggestLinksConfig::default()
+    };
+    let report = suggest_links(&idx, &cfg);
+    HttpResponse::json(200, &serde_json::to_value(report).unwrap_or_default())
 }
 
 fn handle_graph_analytics(req: &HttpRequest, state: &SharedState) -> HttpResponse {

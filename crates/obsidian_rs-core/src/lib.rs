@@ -5,6 +5,7 @@ pub mod backup;
 pub mod bases;
 pub mod book;
 pub mod canvas;
+pub mod clip;
 pub mod crdt;
 pub mod dataview;
 pub mod discovery;
@@ -27,6 +28,8 @@ pub mod refactor;
 pub mod rename;
 pub mod render;
 pub mod search;
+pub mod semantic;
+pub mod serve;
 pub mod server;
 pub mod snapshot;
 pub mod stats;
@@ -66,6 +69,10 @@ pub use canvas::{
     CanvasDocument, CanvasEdge, CanvasEnd, CanvasFileRef, CanvasGraphSyncReport,
     CanvasLayoutAlgorithm, CanvasLayoutConfig, CanvasLayoutDirection, CanvasLayoutResult,
     CanvasNode, CanvasNodeKind, CanvasSide, CanvasSummary,
+};
+pub use clip::{
+    clip_html_file, clip_html_to_ofm, decode_html_entities, ClipFrontmatter, ClipOptions,
+    ClipResult,
 };
 pub use crdt::{
     crdt_merge_files, crdt_merge_notes, CrdtClock, CrdtMergeReport, CrdtNoteDoc, LwwRegister,
@@ -161,6 +168,14 @@ pub use render::{
     render_note_to_html, sanitize_html, RenderOptions,
 };
 pub use search::{execute_search, parse_search_query, SearchExpr, SearchHit};
+pub use semantic::{
+    apply_link_suggestions_in_memory, find_similar_notes, hybrid_semantic_search,
+    hybrid_semantic_search_with_store, suggest_links, suggest_links_in_vault, LinkSuggestion,
+    LinkSuggestionKind, NoteVector, SemanticConfig, SemanticIndex, SemanticSearchConfig,
+    SemanticSearchHit, SharedConcept, SimilarNoteHit, SimilarNotesConfig, SimilarNotesReport,
+    SuggestLinksApplyPlan, SuggestLinksApplyReport, SuggestLinksConfig, SuggestLinksReport,
+};
+pub use serve::{start_vault_api, start_vault_api_in_memory, VaultApiConfig, VaultApiHandle};
 pub use server::{start_server, ServerConfig, ServerHandle};
 pub use snapshot::{
     create_encrypted_snapshot, create_encrypted_snapshot_bytes, decrypt_snapshot_bytes,

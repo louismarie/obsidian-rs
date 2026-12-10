@@ -1,0 +1,16 @@
+{
+  "files": {
+    "Notes/Distributed Consensus.md": "---\naliases: [Raft Protocol, Consensus Algorithm]\ntags: [distributed]\n---\n# Distributed Consensus\nLeader election and replicated state machine log consensus.\n",
+    "Notes/State Replication.md": "---\ntags: [distributed]\n---\n# State Replication\nReplicated state machine log entries committed via leader election.\n",
+    "Notes/Music Theory.md": "# Music Theory\nMajor scales and chord progressions.\n"
+  },
+  "semantic_check": {
+    "mode": "similar",
+    "target": "Raft Protocol",
+    "top": 5,
+    "expect_source_path": "Notes/Distributed Consensus.md",
+    "expect_top_path": "Notes/State Replication.md",
+    "expect_top_already_linked": false,
+    "verify_symmetry": true
+  }
+}

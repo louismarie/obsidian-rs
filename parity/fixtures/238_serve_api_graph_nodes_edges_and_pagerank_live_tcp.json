@@ -1,0 +1,29 @@
+{
+  "files": {
+    "Authority.md": "# Authority\nCentral hub.\n",
+    "Spoke1.md": "# Spoke1\nLinks to [[Authority]].\n",
+    "Spoke2.md": "# Spoke2\nLinks to [[Authority]].\n",
+    "Orphan.md": "# Orphan\nIsolated note.\n"
+  },
+  "serve_api_check": {
+    "server": "in_memory",
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/api/graph",
+        "expect_status": 200,
+        "expect_json": {
+          "/stats/node_count": 4,
+          "/stats/edge_count": 2,
+          "/stats/orphan_count": 1,
+          "/pagerank/0/path": "Authority.md"
+        },
+        "expect_json_array_min_len": {
+          "/nodes": 4,
+          "/edges": 2,
+          "/pagerank": 4
+        }
+      }
+    ]
+  }
+}

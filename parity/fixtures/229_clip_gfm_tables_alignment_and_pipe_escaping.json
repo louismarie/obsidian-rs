@@ -1,0 +1,15 @@
+{
+  "files": {
+    "Stub.md": "# Stub\n"
+  },
+  "clip_check": {
+    "html": "<article>\n<table>\n  <thead>\n    <tr>\n      <th align=\"left\">Engine</th>\n      <th style=\"text-align: center\">Format</th>\n      <th align=\"right\">Latency</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr><td>obsidian-rs</td><td>OFM | GFM</td><td>0.63ms</td></tr>\n    <tr><td>Legacy</td><td>HTML</td><td>45ms</td></tr>\n  </tbody>\n</table>\n</article>",
+    "expect_tables": 1,
+    "expect_contains": [
+      "| Engine | Format | Latency |",
+      "| :--- | :---: | ---: |",
+      "| obsidian-rs | OFM \\| GFM | 0.63ms |",
+      "| Legacy | HTML | 45ms |"
+    ]
+  }
+}

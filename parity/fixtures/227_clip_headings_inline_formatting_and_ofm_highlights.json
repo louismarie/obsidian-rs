@@ -1,0 +1,15 @@
+{
+  "files": {
+    "Stub.md": "# Stub\n"
+  },
+  "clip_check": {
+    "html": "<article>\n<h1>Title &amp; Entities &#x1F980;</h1>\n<h2>Section &mdash; Two</h2>\n<h3>Subheading Three</h3>\n<p><strong>Bold</strong>, <em>italic</em>, <del>removed</del>, <mark>highlighted</mark>, and <code>a `tick` b</code>.</p>\n<hr>\n</article>",
+    "expect_contains": [
+      "# Title & Entities 🦀",
+      "## Section — Two",
+      "### Subheading Three",
+      "**Bold**, *italic*, ~~removed~~, ==highlighted==, and `` a `tick` b ``.",
+      "---"
+    ]
+  }
+}

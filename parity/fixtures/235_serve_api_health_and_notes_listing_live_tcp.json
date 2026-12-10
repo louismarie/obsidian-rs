@@ -1,0 +1,38 @@
+{
+  "files": {
+    "Home.md": "---\ntags: [hub]\n---\n# Home\nLinks to [[Alpha]].\n",
+    "Alpha.md": "---\naliases: [A1]\ntags: [topic]\n---\n# Alpha\nContent here.\n- [ ] Task one\n"
+  },
+  "serve_api_check": {
+    "server": "in_memory",
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/api/health",
+        "expect_status": 200,
+        "expect_headers_contain": [
+          "X-Content-Type-Options: nosniff",
+          "X-Frame-Options: DENY",
+          "Content-Security-Policy:"
+        ],
+        "expect_json": {
+          "/status": "ok",
+          "/read_only": true,
+          "/note_count": 2,
+          "/resolved_links": 1
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/api/notes",
+        "expect_status": 200,
+        "expect_json": {
+          "/count": 2
+        },
+        "expect_json_array_min_len": {
+          "/notes": 2
+        }
+      }
+    ]
+  }
+}

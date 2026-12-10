@@ -1,0 +1,13 @@
+{
+  "files": {
+    "Stub.md": "# Stub\n"
+  },
+  "clip_check": {
+    "html": "<article>\n<pre><code class=\"hljs language-rust\">fn greet() {\n    println!(\"hi\");\n}</code></pre>\n<pre data-lang=\"markdown\"><code>Example:\n```\nnested fence\n```</code></pre>\n</article>",
+    "expect_code_blocks": 2,
+    "expect_contains": [
+      "```rust\nfn greet() {\n    println!(\"hi\");\n}\n```",
+      "````markdown\nExample:\n```\nnested fence\n```\n````"
+    ]
+  }
+}

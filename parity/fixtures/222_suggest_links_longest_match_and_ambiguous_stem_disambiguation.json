@@ -1,0 +1,40 @@
+{
+  "files": {
+    "Machine.md": "# Machine\nMechanical hardware.\n",
+    "Machine Learning.md": "# Machine Learning\nStatistical models and gradient descent.\n",
+    "Work/Overview.md": "# Overview\nWork summary.\n",
+    "Personal/Overview.md": "# Overview\nPersonal summary.\n",
+    "Notes.md": "# Notes\nWe apply Machine Learning to Overview dashboards.\n"
+  },
+  "semantic_check": {
+    "mode": "suggest_links",
+    "min_score": 0.95,
+    "expect_suggestions": [
+      {
+        "source": "Notes.md",
+        "target": "Machine Learning.md",
+        "wikilink": "[[Machine Learning]]",
+        "kind": "any_mention"
+      }
+    ],
+    "forbid_suggestions": [
+      {
+        "source": "Notes.md",
+        "target": "Machine.md"
+      },
+      {
+        "source": "Notes.md",
+        "target": "Work/Overview.md"
+      },
+      {
+        "source": "Notes.md",
+        "target": "Personal/Overview.md"
+      }
+    ],
+    "expect_updated_contains": {
+      "Notes.md": [
+        "We apply [[Machine Learning]] to Overview dashboards."
+      ]
+    }
+  }
+}

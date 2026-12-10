@@ -99,4 +99,10 @@ pub enum VaultError {
 
     #[error("incremental backup error: {0}")]
     Backup(String),
+
+    #[error("semantic search error: {0}")]
+    Semantic(String),
+
+    #[error("web clipper error: {0}")]
+    Clip(String),
 }

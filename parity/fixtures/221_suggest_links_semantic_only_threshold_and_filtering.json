@@ -1,0 +1,24 @@
+{
+  "files": {
+    "Alpha Research.md": "---\ntags: [ml, retrieval]\n---\n# Alpha Research\nDense embeddings, cosine similarity, reciprocal rank fusion, and semantic search indexing.\n",
+    "Beta Exploration.md": "---\ntags: [ml, retrieval]\n---\n# Beta Exploration\nSemantic search indexing using cosine similarity, dense embeddings, and reciprocal rank fusion.\n",
+    "Gamma Recipes.md": "---\ntags: [cooking]\n---\n# Gamma Recipes\nChocolate cake baking butter sugar vanilla.\n"
+  },
+  "semantic_check": {
+    "mode": "suggest_links",
+    "min_score": 0.25,
+    "expect_suggestions": [
+      {
+        "source": "Alpha Research.md",
+        "target": "Beta Exploration.md",
+        "kind": "semantic_related"
+      }
+    ],
+    "forbid_suggestions": [
+      {
+        "source": "Alpha Research.md",
+        "target": "Gamma Recipes.md"
+      }
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "files": {
+    "Stub.md": "# Stub\n"
+  },
+  "clip_check": {
+    "disk_roundtrip": true,
+    "source_url": "https://example.org/messy",
+    "html": "<html><head><title>Messy Page</title></head><body><p>First para<p>Second <b>bold <i>italic</b> text with 2 < 3 math<ul><li>Item one<li>Item two",
+    "expect_title": "Messy Page",
+    "expect_contains": [
+      "First para",
+      "2 < 3 math",
+      "- Item one",
+      "- Item two"
+    ]
+  }
+}

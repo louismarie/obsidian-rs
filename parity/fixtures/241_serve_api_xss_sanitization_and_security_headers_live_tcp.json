@@ -1,0 +1,29 @@
+{
+  "files": {
+    "Untrusted.md": "# Untrusted\nHello <script>alert('xss')</script><img src=x onerror=alert(1)><iframe src=\"javascript:alert(2)\"></iframe>[click](javascript:alert(3))\n"
+  },
+  "serve_api_check": {
+    "server": "in_memory",
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/api/note/Untrusted.md",
+        "expect_status": 200,
+        "expect_headers_contain": [
+          "X-Content-Type-Options: nosniff",
+          "X-Frame-Options: DENY",
+          "Content-Security-Policy: default-src 'none'; frame-ancestors 'none'"
+        ],
+        "expect_html_not_contains": [
+          "<script",
+          "<iframe",
+          "<img",
+          "href=\"javascript:"
+        ],
+        "expect_json": {
+          "/path": "Untrusted.md"
+        }
+      }
+    ]
+  }
+}

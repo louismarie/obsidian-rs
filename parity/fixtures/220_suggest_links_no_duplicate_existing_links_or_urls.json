@@ -1,0 +1,25 @@
+{
+  "files": {
+    "Graph Engine.md": "# Graph Engine\nGraph Engine handles PageRank.\n",
+    "AlreadyLinked.md": "# AlreadyLinked\nSee [[Graph Engine]] first. Later we mention Graph Engine again.\n",
+    "UrlsAndTags.md": "# UrlsAndTags\nVisit https://example.org/Graph-Engine or [Graph Engine](https://example.org) or <span>Graph Engine</span> or #GraphEngine.\n"
+  },
+  "semantic_check": {
+    "mode": "suggest_links",
+    "min_score": 0.95,
+    "forbid_suggestions": [
+      {
+        "source": "Graph Engine.md",
+        "target": "Graph Engine.md"
+      },
+      {
+        "source": "AlreadyLinked.md",
+        "target": "Graph Engine.md"
+      },
+      {
+        "source": "UrlsAndTags.md",
+        "target": "Graph Engine.md"
+      }
+    ]
+  }
+}

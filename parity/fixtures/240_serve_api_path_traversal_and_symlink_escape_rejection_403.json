@@ -1,0 +1,50 @@
+{
+  "files": {
+    "Safe.md": "# Safe\nInside vault.\n"
+  },
+  "serve_api_check": {
+    "server": "disk_api_symlink",
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/api/note/../../etc/passwd",
+        "expect_status": 403
+      },
+      {
+        "method": "GET",
+        "path": "/api/note/%2e%2e/%2e%2e/etc/passwd",
+        "expect_status": 403
+      },
+      {
+        "method": "GET",
+        "path": "/api/note/%252e%252e/secret.md",
+        "expect_status": 403
+      },
+      {
+        "method": "GET",
+        "path": "/api/note/..%5csecret.md",
+        "expect_status": 403
+      },
+      {
+        "method": "GET",
+        "path": "/api/note/Safe.md%00.txt",
+        "expect_status": 400
+      },
+      {
+        "method": "GET",
+        "path": "/api/note/Escape.md",
+        "expect_status": 403
+      },
+      {
+        "method": "GET",
+        "path": "/api/similar/../../etc/passwd",
+        "expect_status": 403
+      },
+      {
+        "method": "GET",
+        "path": "/api/note/Safe.md",
+        "expect_status": 200
+      }
+    ]
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "files": {
+    "A.md": "# A\nBody.\n"
+  },
+  "serve_api_check": {
+    "server": "in_memory",
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/api/note",
+        "expect_status": 405,
+        "expect_headers_contain": [
+          "Allow: GET, HEAD"
+        ]
+      },
+      {
+        "method": "PUT",
+        "path": "/api/note/A.md",
+        "expect_status": 405
+      },
+      {
+        "method": "DELETE",
+        "path": "/api/note/A.md",
+        "expect_status": 405
+      },
+      {
+        "method": "PATCH",
+        "path": "/api/note/A.md",
+        "expect_status": 405
+      },
+      {
+        "method": "HEAD",
+        "path": "/api/health",
+        "expect_status": 200,
+        "expect_empty_body": true
+      }
+    ]
+  }
+}

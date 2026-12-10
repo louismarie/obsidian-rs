@@ -1,0 +1,52 @@
+{
+  "files": {
+    "Core.md": "---\ntags: [rust]\n---\n# Core\nHybrid BM25 and TF-IDF cosine similarity engine.\n",
+    "Client.md": "---\ntags: [rust]\n---\n# Client\nConnects to [[Core]] for TF-IDF cosine similarity search.\n"
+  },
+  "serve_api_check": {
+    "server": "full_server_readonly",
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/api/stats",
+        "expect_status": 200,
+        "expect_json": {
+          "/note_count": 2
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/api/search?q=cosine+similarity&hybrid=1",
+        "expect_status": 200,
+        "expect_json": {
+          "/mode": "hybrid",
+          "/hybrid": true
+        },
+        "expect_json_array_min_len": {
+          "/hits": 2
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/api/note/Core.md",
+        "expect_status": 200,
+        "expect_json": {
+          "/similar/0/path": "Client.md"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/api/graph",
+        "expect_status": 200,
+        "expect_json": {
+          "/pagerank/0/path": "Core.md"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/api/note",
+        "expect_status": 405
+      }
+    ]
+  }
+}

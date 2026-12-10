@@ -1,0 +1,15 @@
+{
+  "files": {
+    "Stub.md": "# Stub\n"
+  },
+  "clip_check": {
+    "html": "<article>\n<ul>\n  <li>Parent item\n    <ol start=\"3\">\n      <li>Third step</li>\n      <li>Fourth step</li>\n    </ol>\n  </li>\n  <li><input type=\"checkbox\" checked> Completed task</li>\n  <li><input type=\"checkbox\"> Pending task</li>\n</ul>\n</article>",
+    "expect_contains": [
+      "- Parent item",
+      "  3. Third step",
+      "  4. Fourth step",
+      "- [x] Completed task",
+      "- [ ] Pending task"
+    ]
+  }
+}

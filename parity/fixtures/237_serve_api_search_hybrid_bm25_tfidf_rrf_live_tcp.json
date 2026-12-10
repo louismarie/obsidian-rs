@@ -1,0 +1,33 @@
+{
+  "files": {
+    "Hybrid Retrieval.md": "---\ntags: [search]\n---\n# Hybrid Retrieval\nReciprocal rank fusion merges BM25 full-text and TF-IDF cosine vectors.\n",
+    "Classic SQL.md": "---\ntags: [db]\n---\n# Classic SQL\nRelational tables and B-tree indexes.\n"
+  },
+  "serve_api_check": {
+    "server": "disk_api",
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/api/search?q=reciprocal+rank+fusion+cosine&hybrid=1",
+        "expect_status": 200,
+        "expect_json": {
+          "/mode": "hybrid",
+          "/hybrid": true,
+          "/hits/0/path": "Hybrid Retrieval.md"
+        },
+        "expect_json_array_min_len": {
+          "/hits": 1
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/api/search?q=tag:%23db",
+        "expect_status": 200,
+        "expect_json": {
+          "/mode": "obsidian",
+          "/hits/0/path": "Classic SQL.md"
+        }
+      }
+    ]
+  }
+}

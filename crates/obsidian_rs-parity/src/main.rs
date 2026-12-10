@@ -2,37 +2,41 @@
 
 use clap::{Parser, Subcommand};
 use obsidian_rs_core::{
-    apply_fix_links_in_memory, apply_refactor_prop_in_memory, apply_refactor_tag_in_memory,
-    apply_rename_in_memory, apply_text_change, auto_layout_canvas, auto_layout_canvas_in_vault,
-    byte_offset_to_utf16_col, canvas_group_contains_node, compute_vault_stats,
-    compute_vault_stats_from_directory, crdt_merge_notes, create_backup, create_backup_from_memory,
-    create_encrypted_snapshot, create_encrypted_snapshot_bytes, create_note_from_template,
-    create_or_open_daily_note, create_unvalidated_zip_for_test, create_zip_bytes,
-    decode_lsp_frames, decrypt_snapshot_bytes, detect_dangling_canvas_refs, diagnose_footnotes,
-    diff_backup_snapshots, dispatch_obsidian_uri, dispatch_obsidian_uri_multi_vault, doctor_vault,
-    encode_lsp_frame, encrypt_raw_archive_payload, expand_template_with_metadata,
-    export_book_in_memory, export_book_to_file, export_hugo_in_memory, export_json_graph,
-    extract_vault_flashcards, find_related_notes, fix_links_in_vault, generate_synthetic_vault,
+    apply_fix_links_in_memory, apply_link_suggestions_in_memory, apply_refactor_prop_in_memory,
+    apply_refactor_tag_in_memory, apply_rename_in_memory, apply_text_change, auto_layout_canvas,
+    auto_layout_canvas_in_vault, byte_offset_to_utf16_col, canvas_group_contains_node,
+    clip_html_file, clip_html_to_ofm, compute_vault_stats, compute_vault_stats_from_directory,
+    crdt_merge_notes, create_backup, create_backup_from_memory, create_encrypted_snapshot,
+    create_encrypted_snapshot_bytes, create_note_from_template, create_or_open_daily_note,
+    create_unvalidated_zip_for_test, create_zip_bytes, decode_lsp_frames, decrypt_snapshot_bytes,
+    detect_dangling_canvas_refs, diagnose_footnotes, diff_backup_snapshots, dispatch_obsidian_uri,
+    dispatch_obsidian_uri_multi_vault, doctor_vault, encode_lsp_frame, encrypt_raw_archive_payload,
+    expand_template_with_metadata, export_book_in_memory, export_book_to_file,
+    export_hugo_in_memory, export_json_graph, extract_vault_flashcards, find_related_notes,
+    find_similar_notes, fix_links_in_vault, generate_synthetic_vault,
     generate_synthetic_vault_in_memory, git_merge_driver_config_snippet, hybrid_search,
-    hybrid_search_with_store, import_logseq_in_memory, import_notion_zip_bytes,
-    import_roam_json_in_memory, index_directory, index_vault, inspect_canvas_graph_sync,
-    lint_directory, lint_index, lint_vault, list_backup_snapshots, merge_markdown_three_way,
-    pack_unvalidated_archive_for_test, parse_base, parse_canvas, parse_lint_schema,
-    parse_obsidian_uri, plan_fix_links_in_memory, publish_vault, publish_vault_in_memory,
-    quick_switch, refactor_prop_in_vault, refactor_tag_in_vault, rename_note_in_vault,
-    render_base_view_to_html, render_canvas_to_svg, render_note_to_html, render_synthetic_note,
-    restore_backup, restore_backup_to_memory, restore_encrypted_snapshot,
-    run_git_merge_driver_files, run_git_merge_driver_in_memory, sanitize_html, start_server,
-    start_vault_watch, strip_obsidian_comments, uri_to_vault_path, validate_safe_vault_rel_path,
-    verify_backup, verify_encrypted_snapshot, BackupOptions, BackupRestoreOptions,
-    BookExportConfig, CanvasLayoutAlgorithm, CanvasLayoutConfig, CanvasLayoutDirection,
-    CanvasNodeKind, CrdtNoteDoc, DailyNoteConfig, DataviewResult, FederatedSearchConfig,
-    FederatedSearchMode, FederatedVaults, FoldState, GitMergeDriverOptions, GitMergeStrategy,
-    GraphAnalyticsConfig, HugoExportConfig, HybridSearchConfig, LogseqImportOptions, LspConfig,
-    LspPosition, LspServer, LspTextEdit, MergeOptions, NewNoteConfig, NotionImportOptions,
-    PublishConfig, RelatedNotesConfig, RenderOptions, RoamImportOptions, ServerConfig,
-    SnapshotCreateOptions, SnapshotRestoreOptions, TableAlign, TableSortType, TemplateContext,
-    UriDispatchOptions, UriDispatchResult, VaultIndex, VaultLintSchema, VaultStore, WatchConfig,
+    hybrid_search_with_store, hybrid_semantic_search, hybrid_semantic_search_with_store,
+    import_logseq_in_memory, import_notion_zip_bytes, import_roam_json_in_memory, index_directory,
+    index_vault, inspect_canvas_graph_sync, lint_directory, lint_index, lint_vault,
+    list_backup_snapshots, merge_markdown_three_way, pack_unvalidated_archive_for_test, parse_base,
+    parse_canvas, parse_lint_schema, parse_note, parse_obsidian_uri, plan_fix_links_in_memory,
+    publish_vault, publish_vault_in_memory, quick_switch, refactor_prop_in_vault,
+    refactor_tag_in_vault, rename_note_in_vault, render_base_view_to_html, render_canvas_to_svg,
+    render_note_to_html, render_synthetic_note, restore_backup, restore_backup_to_memory,
+    restore_encrypted_snapshot, run_git_merge_driver_files, run_git_merge_driver_in_memory,
+    sanitize_html, start_server, start_vault_api, start_vault_api_in_memory, start_vault_watch,
+    strip_obsidian_comments, suggest_links_in_vault, uri_to_vault_path,
+    validate_safe_vault_rel_path, verify_backup, verify_encrypted_snapshot, BackupOptions,
+    BackupRestoreOptions, BookExportConfig, CanvasLayoutAlgorithm, CanvasLayoutConfig,
+    CanvasLayoutDirection, CanvasNodeKind, ClipOptions, CrdtNoteDoc, DailyNoteConfig,
+    DataviewResult, FederatedSearchConfig, FederatedSearchMode, FederatedVaults, FoldState,
+    GitMergeDriverOptions, GitMergeStrategy, GraphAnalyticsConfig, HugoExportConfig,
+    HybridSearchConfig, LinkSuggestionKind, LogseqImportOptions, LspConfig, LspPosition, LspServer,
+    LspTextEdit, MergeOptions, NewNoteConfig, NotionImportOptions, PublishConfig,
+    RelatedNotesConfig, RenderOptions, RoamImportOptions, SemanticIndex, SemanticSearchConfig,
+    ServerConfig, SimilarNotesConfig, SnapshotCreateOptions, SnapshotRestoreOptions,
+    SuggestLinksConfig, TableAlign, TableSortType, TemplateContext, UriDispatchOptions,
+    UriDispatchResult, VaultApiConfig, VaultIndex, VaultLintSchema, VaultStore, WatchConfig,
     YamlValue,
 };
 use serde::{Deserialize, Serialize};
@@ -462,6 +466,10 @@ fn eval_fixture(
     check_lsp_cases(&files, fixture, &mut checks_run, &mut failures)?;
     check_backup_cases(&files, fixture, &mut checks_run, &mut failures)?;
     check_pass10_e2e_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_semantic_cases(&idx, &files, fixture, &mut checks_run, &mut failures)?;
+    check_clip_cases(fixture, &mut checks_run, &mut failures)?;
+    check_serve_api_cases(&files, fixture, &mut checks_run, &mut failures)?;
+    check_pass11_e2e_cases(&files, fixture, &mut checks_run, &mut failures)?;
 
     // Optional latency gate (debug builds get 5x headroom vs release threshold)
     if let Some(max_ms) = fixture
@@ -8819,6 +8827,948 @@ fn check_pass10_e2e_cases(
         let _ = fs::remove_dir_all(&archive);
     }
 
+    Ok(())
+}
+
+fn send_raw_http(
+    addr: SocketAddr,
+    raw_req: &str,
+) -> Result<(u16, String, String), Box<dyn std::error::Error>> {
+    let mut stream = TcpStream::connect(addr)?;
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    stream.write_all(raw_req.as_bytes())?;
+    let mut buf = Vec::new();
+    stream.read_to_end(&mut buf)?;
+    let text = String::from_utf8_lossy(&buf).into_owned();
+    let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+    let status = head
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(0);
+    Ok((status, head.to_string(), body.to_string()))
+}
+
+fn check_semantic_cases(
+    idx: &VaultIndex,
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(sem_cfg) = fixture.get("semantic_check") else {
+        return Ok(());
+    };
+    *checks_run += 1;
+    let mode = sem_cfg["mode"].as_str().unwrap_or("hybrid");
+
+    if mode == "hybrid" {
+        let query = sem_cfg["query"].as_str().unwrap_or("");
+        let limit = sem_cfg
+            .get("limit")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(10) as usize;
+        let use_disk_fts = sem_cfg
+            .get("use_disk_fts")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let cfg = SemanticSearchConfig {
+            limit,
+            ..SemanticSearchConfig::default()
+        };
+
+        let hits = if use_disk_fts {
+            let dir = make_temp_dir("pass11_sem_fts")?;
+            for (rel, content) in files {
+                let p = dir.join(rel);
+                if let Some(parent) = p.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(p, content)?;
+            }
+            let mut store = VaultStore::open(&dir)?;
+            let _ = store.refresh()?;
+            let disk_idx = store.load_vault_index()?;
+            let res = hybrid_semantic_search_with_store(&disk_idx, Some(&store), query, &cfg)?;
+            drop(store);
+            let _ = fs::remove_dir_all(&dir);
+            res
+        } else {
+            hybrid_semantic_search(idx, query, &cfg)
+        };
+
+        if let Some(min_hits) = sem_cfg.get("min_hits").and_then(serde_json::Value::as_u64) {
+            if hits.len() < min_hits as usize {
+                failures.push(format!(
+                    "semantic hybrid expected >= {min_hits} hits, got {}",
+                    hits.len()
+                ));
+            }
+        }
+        if let Some(top_path) = sem_cfg
+            .get("expect_top_path")
+            .and_then(serde_json::Value::as_str)
+        {
+            let got = hits.first().map(|h| h.path.as_str()).unwrap_or("");
+            if got != top_path {
+                failures.push(format!(
+                    "semantic hybrid top path: got '{got}', expected '{top_path}'"
+                ));
+            }
+        }
+        if let Some(excl) = sem_cfg
+            .get("exclude_path")
+            .and_then(serde_json::Value::as_str)
+        {
+            if hits.iter().any(|h| h.path == excl) {
+                failures.push(format!("semantic hybrid unexpectedly included '{excl}'"));
+            }
+        }
+        if let Some(concept) = sem_cfg
+            .get("expect_top_concept")
+            .and_then(serde_json::Value::as_str)
+        {
+            let has = hits
+                .first()
+                .is_some_and(|h| h.shared_concepts.iter().any(|c| c == concept));
+            if !has {
+                failures.push(format!(
+                    "semantic hybrid top hit missing shared concept '{concept}', got {:?}",
+                    hits.first().map(|h| &h.shared_concepts)
+                ));
+            }
+        }
+        for w in hits.windows(2) {
+            if w[0].rrf_score < w[1].rrf_score {
+                failures.push("semantic hybrid rrf_score not non-increasing".into());
+            }
+        }
+        if sem_cfg
+            .get("require_both_rankers")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+        {
+            if let Some(first) = hits.first() {
+                if first.bm25_rank.is_none() || first.tfidf_rank.is_none() {
+                    failures.push(format!(
+                        "expected top hit to have both bm25_rank and tfidf_rank: {first:?}"
+                    ));
+                }
+            }
+        }
+    } else if mode == "similar" {
+        let target = sem_cfg["target"].as_str().unwrap_or("");
+        let top = sem_cfg
+            .get("top")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(5) as usize;
+        let expect_error = sem_cfg
+            .get("expect_error")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let cfg = SimilarNotesConfig {
+            top,
+            ..SimilarNotesConfig::default()
+        };
+        let res = find_similar_notes(idx, target, &cfg);
+        if expect_error {
+            if res.is_ok() {
+                failures.push(format!("similar expected error for target '{target}'"));
+            }
+            return Ok(());
+        }
+        let report = res?;
+        if let Some(exp_src) = sem_cfg
+            .get("expect_source_path")
+            .and_then(serde_json::Value::as_str)
+        {
+            if report.source_path != exp_src {
+                failures.push(format!(
+                    "similar source_path: got '{}', expected '{exp_src}'",
+                    report.source_path
+                ));
+            }
+        }
+        if let Some(exp_top) = sem_cfg
+            .get("expect_top_path")
+            .and_then(serde_json::Value::as_str)
+        {
+            let got = report
+                .similar
+                .first()
+                .map(|h| h.path.as_str())
+                .unwrap_or("");
+            if got != exp_top {
+                failures.push(format!(
+                    "similar top path: got '{got}', expected '{exp_top}'"
+                ));
+            }
+        }
+        if let Some(exp_count) = sem_cfg
+            .get("expect_count")
+            .and_then(serde_json::Value::as_u64)
+        {
+            if report.similar.len() != exp_count as usize {
+                failures.push(format!(
+                    "similar count: got {}, expected {exp_count}",
+                    report.similar.len()
+                ));
+            }
+        }
+        if sem_cfg
+            .get("verify_symmetry")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+        {
+            let sem = SemanticIndex::build(idx);
+            let paths: Vec<&String> = idx.notes.keys().collect();
+            for p1 in &paths {
+                let self_sim = sem.cosine_similarity(p1, p1);
+                if !(0.0..=1.0).contains(&self_sim) {
+                    failures.push(format!("self cosine out of bounds for {p1}: {self_sim}"));
+                }
+                for p2 in &paths {
+                    let s12 = sem.cosine_similarity(p1, p2);
+                    let s21 = sem.cosine_similarity(p2, p1);
+                    if s12 != s21 {
+                        failures.push(format!("cosine asymmetry {p1}<->{p2}: {s12} vs {s21}"));
+                    }
+                    if !(0.0..=1.0).contains(&s12) {
+                        failures.push(format!("cosine out of bounds {p1}<->{p2}: {s12}"));
+                    }
+                }
+            }
+        }
+        if let Some(exp_linked) = sem_cfg
+            .get("expect_top_already_linked")
+            .and_then(serde_json::Value::as_bool)
+        {
+            let got = report.similar.first().map(|h| h.already_linked);
+            if got != Some(exp_linked) {
+                failures.push(format!(
+                    "similar top already_linked: got {got:?}, expected {exp_linked}"
+                ));
+            }
+        }
+        if let Some(concept) = sem_cfg
+            .get("expect_top_concept")
+            .and_then(serde_json::Value::as_str)
+        {
+            let has = report
+                .similar
+                .first()
+                .is_some_and(|h| h.shared_concepts.iter().any(|c| c.term == concept));
+            if !has {
+                failures.push(format!(
+                    "similar top missing concept '{concept}', got {:?}",
+                    report.similar.first().map(|h| &h.shared_concepts)
+                ));
+            }
+        }
+        if let Some(forbidden_path) = sem_cfg
+            .get("forbid_similar_path")
+            .and_then(serde_json::Value::as_str)
+        {
+            if report.similar.iter().any(|h| h.path == forbidden_path) {
+                failures.push(format!("similar unexpectedly matched '{forbidden_path}'"));
+            }
+        }
+    } else if mode == "suggest_links" {
+        let min_score = sem_cfg
+            .get("min_score")
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(0.25);
+        let include_mentions = sem_cfg
+            .get("include_mentions")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(true);
+        let include_semantic_only = sem_cfg
+            .get("include_semantic_only")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(true);
+        let cfg = SuggestLinksConfig {
+            min_score,
+            include_mentions,
+            include_semantic_only,
+            ..SuggestLinksConfig::default()
+        };
+
+        let plan = apply_link_suggestions_in_memory(files, &cfg);
+        if let Some(arr) = sem_cfg
+            .get("expect_suggestions")
+            .and_then(serde_json::Value::as_array)
+        {
+            for exp in arr {
+                let src = exp["source"].as_str().unwrap_or("");
+                let dst = exp["target"].as_str().unwrap_or("");
+                let wikilink = exp.get("wikilink").and_then(serde_json::Value::as_str);
+                let kind_str = exp.get("kind").and_then(serde_json::Value::as_str);
+                let found = plan.report.suggestions.iter().find(|s| {
+                    s.source_path == src
+                        && s.target_path == dst
+                        && wikilink.is_none_or(|w| s.proposed_wikilink == w)
+                        && kind_str.is_none_or(|k| match k {
+                            "unlinked_mention" => s.kind == LinkSuggestionKind::UnlinkedMention,
+                            "semantic_related" => s.kind == LinkSuggestionKind::SemanticRelated,
+                            "mention_and_semantic" => {
+                                s.kind == LinkSuggestionKind::MentionAndSemantic
+                            }
+                            "any_mention" => matches!(
+                                s.kind,
+                                LinkSuggestionKind::UnlinkedMention
+                                    | LinkSuggestionKind::MentionAndSemantic
+                            ),
+                            _ => false,
+                        })
+                });
+                if found.is_none() {
+                    failures.push(format!(
+                        "suggest_links missing expected suggestion {src} -> {dst} (wikilink={wikilink:?}, kind={kind_str:?}); got {:?}",
+                        plan.report.suggestions
+                    ));
+                }
+            }
+        }
+        if let Some(arr) = sem_cfg
+            .get("forbid_suggestions")
+            .and_then(serde_json::Value::as_array)
+        {
+            for forb in arr {
+                let src = forb["source"].as_str().unwrap_or("");
+                let dst = forb["target"].as_str().unwrap_or("");
+                if plan
+                    .report
+                    .suggestions
+                    .iter()
+                    .any(|s| s.source_path == src && s.target_path == dst)
+                {
+                    failures.push(format!(
+                        "suggest_links unexpectedly suggested forbidden pair {src} -> {dst}"
+                    ));
+                }
+            }
+        }
+        if let Some(obj) = sem_cfg
+            .get("expect_updated_contains")
+            .and_then(serde_json::Value::as_object)
+        {
+            for (path, needles) in obj {
+                let updated = plan
+                    .updated_contents
+                    .get(path)
+                    .map(String::as_str)
+                    .unwrap_or("");
+                if let Some(arr) = needles.as_array() {
+                    for n in arr {
+                        if let Some(s) = n.as_str() {
+                            if !updated.contains(s) {
+                                failures.push(format!(
+                                    "suggest_links updated '{path}' missing expected substring '{s}'"
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(obj) = sem_cfg
+            .get("expect_updated_not_contains")
+            .and_then(serde_json::Value::as_object)
+        {
+            for (path, needles) in obj {
+                let updated = plan
+                    .updated_contents
+                    .get(path)
+                    .map(String::as_str)
+                    .unwrap_or("");
+                if let Some(arr) = needles.as_array() {
+                    for n in arr {
+                        if let Some(s) = n.as_str() {
+                            if updated.contains(s) {
+                                failures.push(format!(
+                                    "suggest_links updated '{path}' unexpectedly contains '{s}'"
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if sem_cfg
+            .get("verify_disk_idempotent")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+        {
+            let dir = make_temp_dir("pass11_suggest_idemp")?;
+            for (rel, content) in files {
+                let p = dir.join(rel);
+                if let Some(parent) = p.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(p, content)?;
+            }
+            let first = suggest_links_in_vault(&dir, &cfg, true)?;
+            let second = suggest_links_in_vault(&dir, &cfg, false)?;
+            if first.applied_count == 0 || second.report.mention_suggestions != 0 {
+                failures.push(format!(
+                    "suggest_links disk apply not idempotent: first_applied={} second_mentions={}",
+                    first.applied_count, second.report.mention_suggestions
+                ));
+            }
+            let _ = fs::remove_dir_all(&dir);
+        }
+    } else if mode == "scale_semantic" {
+        let t0 = Instant::now();
+        let sem = SemanticIndex::build(idx);
+        let hits = sem.hybrid_search(
+            idx,
+            None,
+            "quantum synthetic benchmark",
+            &SemanticSearchConfig::default(),
+        )?;
+        let first_path = idx.notes.keys().next().cloned().unwrap_or_default();
+        let sim = sem.similar_notes(idx, &first_path, &SimilarNotesConfig::default())?;
+        let sug = sem.suggest_links(
+            idx,
+            &SuggestLinksConfig {
+                min_score: 0.40,
+                max_suggestions_per_note: 3,
+                ..SuggestLinksConfig::default()
+            },
+        );
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let max_ms = sem_cfg
+            .get("max_elapsed_ms")
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(1500.0);
+        let eff_limit = if cfg!(debug_assertions) {
+            max_ms * 15.0
+        } else {
+            max_ms
+        };
+        if hits.is_empty() || sim.candidates_evaluated == 0 || sug.notes_analyzed != idx.note_count
+        {
+            failures.push("scale_semantic returned empty results".into());
+        }
+        if elapsed_ms > eff_limit {
+            failures.push(format!(
+                "scale_semantic took {elapsed_ms:.2}ms > {eff_limit:.2}ms"
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+fn check_clip_cases(
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(clip_cfg) = fixture.get("clip_check") else {
+        return Ok(());
+    };
+    *checks_run += 1;
+
+    let html = clip_cfg["html"].as_str().unwrap_or("");
+    let opts = ClipOptions {
+        source_url: clip_cfg
+            .get("source_url")
+            .and_then(serde_json::Value::as_str)
+            .map(ToString::to_string),
+        clipped_date: clip_cfg
+            .get("clipped_date")
+            .and_then(serde_json::Value::as_str)
+            .map(ToString::to_string)
+            .or_else(|| Some("2026-12-10".to_string())),
+        title_override: clip_cfg
+            .get("title_override")
+            .and_then(serde_json::Value::as_str)
+            .map(ToString::to_string),
+        author_override: clip_cfg
+            .get("author_override")
+            .and_then(serde_json::Value::as_str)
+            .map(ToString::to_string),
+        extra_tags: clip_cfg
+            .get("extra_tags")
+            .and_then(serde_json::Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(ToString::to_string)
+                    .collect()
+            })
+            .unwrap_or_default(),
+    };
+
+    let result = if clip_cfg
+        .get("disk_roundtrip")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+    {
+        let dir = make_temp_dir("pass11_clip")?;
+        let in_file = dir.join("input.html");
+        let out_file = dir.join("clipped.md");
+        fs::write(&in_file, html)?;
+        let res = clip_html_file(&in_file, Some(&out_file), &opts)?;
+        let on_disk = fs::read_to_string(&out_file)?;
+        if on_disk != res.markdown {
+            failures.push("clip disk output did not match returned markdown".into());
+        }
+        let parsed = parse_note("clipped.md", &on_disk);
+        if parsed.frontmatter.is_empty() {
+            failures.push("clip disk output frontmatter failed parse_note".into());
+        }
+        let _ = fs::remove_dir_all(&dir);
+        res
+    } else {
+        clip_html_to_ofm(html, &opts)
+    };
+
+    if let Some(exp) = clip_cfg
+        .get("expect_title")
+        .and_then(serde_json::Value::as_str)
+    {
+        if result.frontmatter.title != exp {
+            failures.push(format!(
+                "clip title: got '{}', expected '{exp}'",
+                result.frontmatter.title
+            ));
+        }
+    }
+    if let Some(exp) = clip_cfg
+        .get("expect_source")
+        .and_then(serde_json::Value::as_str)
+    {
+        if result.frontmatter.source.as_deref() != Some(exp) {
+            failures.push(format!(
+                "clip source: got {:?}, expected Some('{exp}')",
+                result.frontmatter.source
+            ));
+        }
+    }
+    if let Some(exp) = clip_cfg
+        .get("expect_author")
+        .and_then(serde_json::Value::as_str)
+    {
+        if result.frontmatter.author.as_deref() != Some(exp) {
+            failures.push(format!(
+                "clip author: got {:?}, expected Some('{exp}')",
+                result.frontmatter.author
+            ));
+        }
+    }
+    if let Some(exp) = clip_cfg
+        .get("expect_published")
+        .and_then(serde_json::Value::as_str)
+    {
+        if result.frontmatter.published.as_deref() != Some(exp) {
+            failures.push(format!(
+                "clip published: got {:?}, expected Some('{exp}')",
+                result.frontmatter.published
+            ));
+        }
+    }
+    if let Some(exp_tags) = clip_cfg.get("expect_tags").and_then(sorted_string_array) {
+        let mut got = result.frontmatter.tags.clone();
+        got.sort();
+        if got != exp_tags {
+            failures.push(format!("clip tags: got {got:?}, expected {exp_tags:?}"));
+        }
+    }
+    if let Some(arr) = clip_cfg
+        .get("expect_contains")
+        .and_then(serde_json::Value::as_array)
+    {
+        for item in arr {
+            if let Some(s) = item.as_str() {
+                if !result.markdown.contains(s) {
+                    failures.push(format!(
+                        "clip markdown missing expected substring '{s}'; got:\n{}",
+                        result.markdown
+                    ));
+                }
+            }
+        }
+    }
+    if let Some(arr) = clip_cfg
+        .get("expect_not_contains")
+        .and_then(serde_json::Value::as_array)
+    {
+        for item in arr {
+            if let Some(s) = item.as_str() {
+                if result.markdown.contains(s) {
+                    failures.push(format!(
+                        "clip markdown unexpectedly contained forbidden substring '{s}'"
+                    ));
+                }
+            }
+        }
+    }
+    if let Some(min_stripped) = clip_cfg
+        .get("min_stripped_dangerous_urls")
+        .and_then(serde_json::Value::as_u64)
+    {
+        if result.stripped_dangerous_urls < min_stripped as usize {
+            failures.push(format!(
+                "clip stripped_dangerous_urls: got {}, expected >= {min_stripped}",
+                result.stripped_dangerous_urls
+            ));
+        }
+    }
+    if let Some(min_noise) = clip_cfg
+        .get("min_stripped_noise_nodes")
+        .and_then(serde_json::Value::as_u64)
+    {
+        if result.stripped_noise_nodes < min_noise as usize {
+            failures.push(format!(
+                "clip stripped_noise_nodes: got {}, expected >= {min_noise}",
+                result.stripped_noise_nodes
+            ));
+        }
+    }
+    if let Some(exp_code) = clip_cfg
+        .get("expect_code_blocks")
+        .and_then(serde_json::Value::as_u64)
+    {
+        if result.code_blocks_count != exp_code as usize {
+            failures.push(format!(
+                "clip code_blocks_count: got {}, expected {exp_code}",
+                result.code_blocks_count
+            ));
+        }
+    }
+    if let Some(exp_tables) = clip_cfg
+        .get("expect_tables")
+        .and_then(serde_json::Value::as_u64)
+    {
+        if result.tables_count != exp_tables as usize {
+            failures.push(format!(
+                "clip tables_count: got {}, expected {exp_tables}",
+                result.tables_count
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+fn check_serve_api_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(api_cfg) = fixture.get("serve_api_check") else {
+        return Ok(());
+    };
+    *checks_run += 1;
+
+    let server_kind = api_cfg
+        .get("server")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("in_memory");
+
+    let mut temp_dir: Option<PathBuf> = None;
+    let mut outside_secret: Option<PathBuf> = None;
+
+    enum RunningServer {
+        Api(obsidian_rs_core::VaultApiHandle),
+        Full(obsidian_rs_core::ServerHandle),
+    }
+
+    let running = match server_kind {
+        "disk_api" | "disk_api_symlink" => {
+            let dir = make_temp_dir("pass11_api_disk")?;
+            for (rel, content) in files {
+                let p = dir.join(rel);
+                if let Some(parent) = p.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(p, content)?;
+            }
+            #[cfg(unix)]
+            if server_kind == "disk_api_symlink" {
+                let sec_dir = make_temp_dir("pass11_outside_secret")?;
+                let sec_file = sec_dir.join("outside.md");
+                fs::write(&sec_file, "# Secret\nDo not leak!\n")?;
+                let _ = std::os::unix::fs::symlink(&sec_file, dir.join("Escape.md"));
+                outside_secret = Some(sec_dir);
+            }
+            let handle = start_vault_api(VaultApiConfig::new(&dir, 0))?;
+            temp_dir = Some(dir);
+            RunningServer::Api(handle)
+        }
+        "full_server_readonly" => {
+            let dir = make_temp_dir("pass11_full_srv")?;
+            for (rel, content) in files {
+                let p = dir.join(rel);
+                if let Some(parent) = p.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(p, content)?;
+            }
+            let mut scfg = ServerConfig::new(&dir, 0);
+            scfg.read_only = true;
+            scfg.watch_interval_ms = 0;
+            let handle = start_server(scfg)?;
+            temp_dir = Some(dir);
+            RunningServer::Full(handle)
+        }
+        _ => RunningServer::Api(start_vault_api_in_memory(files, 0)?),
+    };
+
+    let addr = match &running {
+        RunningServer::Api(h) => h.addr(),
+        RunningServer::Full(h) => h.addr(),
+    };
+
+    if let Some(reqs) = api_cfg
+        .get("requests")
+        .and_then(serde_json::Value::as_array)
+    {
+        for req_spec in reqs {
+            let method = req_spec["method"].as_str().unwrap_or("GET");
+            let path = req_spec["path"].as_str().unwrap_or("/api/health");
+            let raw = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+            let (status, headers, body) = send_raw_http(addr, &raw)?;
+
+            if let Some(exp_st) = req_spec
+                .get("expect_status")
+                .and_then(serde_json::Value::as_u64)
+            {
+                if status != exp_st as u16 {
+                    failures.push(format!(
+                        "serve_api {method} {path}: got status {status}, expected {exp_st} (body={body})"
+                    ));
+                }
+            }
+            if let Some(hdrs) = req_spec
+                .get("expect_headers_contain")
+                .and_then(serde_json::Value::as_array)
+            {
+                for h in hdrs {
+                    if let Some(s) = h.as_str() {
+                        if !headers.contains(s) {
+                            failures
+                                .push(format!("serve_api {method} {path}: headers missing '{s}'"));
+                        }
+                    }
+                }
+            }
+            if req_spec
+                .get("expect_empty_body")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false)
+                && !body.is_empty()
+            {
+                failures.push(format!(
+                    "serve_api {method} {path}: expected empty body, got {} bytes",
+                    body.len()
+                ));
+            }
+            if let Some(arr) = req_spec
+                .get("expect_body_contains")
+                .and_then(serde_json::Value::as_array)
+            {
+                for needle in arr {
+                    if let Some(s) = needle.as_str() {
+                        if !body.contains(s) {
+                            failures.push(format!("serve_api {method} {path}: body missing '{s}'"));
+                        }
+                    }
+                }
+            }
+            if let Some(arr) = req_spec
+                .get("expect_body_not_contains")
+                .and_then(serde_json::Value::as_array)
+            {
+                for needle in arr {
+                    if let Some(s) = needle.as_str() {
+                        if body.contains(s) {
+                            failures.push(format!(
+                                "serve_api {method} {path}: body unexpectedly contained '{s}'"
+                            ));
+                        }
+                    }
+                }
+            }
+            if let Some(arr) = req_spec
+                .get("expect_html_not_contains")
+                .and_then(serde_json::Value::as_array)
+            {
+                let parsed: serde_json::Value = serde_json::from_str(&body)?;
+                let html_lower = parsed
+                    .get("html")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                for needle in arr {
+                    if let Some(s) = needle.as_str() {
+                        if html_lower.contains(&s.to_ascii_lowercase()) {
+                            failures.push(format!(
+                                "serve_api {method} {path}: rendered html unexpectedly contained '{s}'"
+                            ));
+                        }
+                    }
+                }
+            }
+            if let Some(jchecks) = req_spec
+                .get("expect_json")
+                .and_then(serde_json::Value::as_object)
+            {
+                let parsed: serde_json::Value = serde_json::from_str(&body)?;
+                for (pointer, exp_val) in jchecks {
+                    let got = parsed.pointer(pointer);
+                    if got != Some(exp_val) {
+                        failures.push(format!(
+                            "serve_api {method} {path} json '{pointer}': got {got:?}, expected {exp_val:?}"
+                        ));
+                    }
+                }
+            }
+            if let Some(jmin) = req_spec
+                .get("expect_json_array_min_len")
+                .and_then(serde_json::Value::as_object)
+            {
+                let parsed: serde_json::Value = serde_json::from_str(&body)?;
+                for (pointer, min_len_val) in jmin {
+                    let min_len = min_len_val.as_u64().unwrap_or(0) as usize;
+                    let got_len = parsed
+                        .pointer(pointer)
+                        .and_then(serde_json::Value::as_array)
+                        .map(Vec::len)
+                        .unwrap_or(0);
+                    if got_len < min_len {
+                        failures.push(format!(
+                            "serve_api {method} {path} json array '{pointer}': len {got_len} < {min_len}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    match running {
+        RunningServer::Api(mut h) => h.shutdown(),
+        RunningServer::Full(h) => h.shutdown(),
+    }
+    if let Some(d) = temp_dir {
+        let _ = fs::remove_dir_all(&d);
+    }
+    if let Some(s) = outside_secret {
+        let _ = fs::remove_dir_all(&s);
+    }
+
+    Ok(())
+}
+
+fn check_pass11_e2e_cases(
+    files: &BTreeMap<String, String>,
+    fixture: &serde_json::Value,
+    checks_run: &mut usize,
+    failures: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(e2e) = fixture.get("pass11_e2e_check") else {
+        return Ok(());
+    };
+    *checks_run += 1;
+
+    let dir = make_temp_dir("pass11_e2e")?;
+    let vault_dir = dir.join("vault");
+    fs::create_dir_all(&vault_dir)?;
+    for (rel, content) in files {
+        let p = vault_dir.join(rel);
+        if let Some(parent) = p.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(p, content)?;
+    }
+
+    let html = e2e["clip_html"].as_str().unwrap_or("");
+    let html_path = dir.join("source.html");
+    fs::write(&html_path, html)?;
+    let clipped_name = e2e["clipped_filename"]
+        .as_str()
+        .unwrap_or("Clipped Article.md");
+    let clip_res = clip_html_file(
+        &html_path,
+        Some(&vault_dir.join(clipped_name)),
+        &ClipOptions {
+            source_url: e2e
+                .get("source_url")
+                .and_then(serde_json::Value::as_str)
+                .map(ToString::to_string),
+            clipped_date: Some("2026-12-10".to_string()),
+            ..ClipOptions::default()
+        },
+    )?;
+
+    if clip_res.markdown.contains("<script") || clip_res.markdown.contains("javascript:") {
+        failures.push("pass11_e2e clip failed to strip XSS".into());
+    }
+
+    let sug = suggest_links_in_vault(&vault_dir, &SuggestLinksConfig::default(), true)?;
+    if sug.applied_count == 0 {
+        failures.push("pass11_e2e suggest_links applied 0 links".into());
+    }
+
+    let mut api = start_vault_api(VaultApiConfig::new(&vault_dir, 0))?;
+    let addr = api.addr();
+
+    let (st_h, _, body_h) =
+        send_raw_http(addr, "GET /api/health HTTP/1.1\r\nHost: localhost\r\n\r\n")?;
+    let health: serde_json::Value = serde_json::from_str(&body_h)?;
+    if st_h != 200 || health["note_count"].as_u64() != Some((files.len() + 1) as u64) {
+        failures.push(format!("pass11_e2e health mismatch: {st_h} {body_h}"));
+    }
+
+    let encoded_name = clipped_name.replace(' ', "%20");
+    let (st_n, _, body_n) = send_raw_http(
+        addr,
+        &format!("GET /api/note/{encoded_name} HTTP/1.1\r\nHost: localhost\r\n\r\n"),
+    )?;
+    let note_v: serde_json::Value = serde_json::from_str(&body_n)?;
+    if st_n != 200
+        || note_v["similar"].as_array().is_none_or(Vec::is_empty)
+        || note_v["outgoing_links"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+    {
+        failures.push(format!(
+            "pass11_e2e clipped note missing outgoing_links or similar: {st_n} {body_n}"
+        ));
+    }
+
+    let (st_s, _, body_s) = send_raw_http(
+        addr,
+        "GET /api/search?q=cosine+similarity+hybrid&hybrid=1 HTTP/1.1\r\nHost: localhost\r\n\r\n",
+    )?;
+    let search_v: serde_json::Value = serde_json::from_str(&body_s)?;
+    if st_s != 200 || search_v["mode"] != "hybrid" || search_v["count"].as_u64().unwrap_or(0) == 0 {
+        failures.push(format!("pass11_e2e hybrid search failed: {st_s} {body_s}"));
+    }
+
+    let (st_g, _, body_g) =
+        send_raw_http(addr, "GET /api/graph HTTP/1.1\r\nHost: localhost\r\n\r\n")?;
+    let graph_v: serde_json::Value = serde_json::from_str(&body_g)?;
+    if st_g != 200
+        || graph_v["edges"].as_array().is_none_or(Vec::is_empty)
+        || graph_v["pagerank"].as_array().is_none_or(Vec::is_empty)
+    {
+        failures.push(format!("pass11_e2e graph missing edges/pagerank: {st_g}"));
+    }
+
+    let (st_st, _, body_st) =
+        send_raw_http(addr, "GET /api/stats HTTP/1.1\r\nHost: localhost\r\n\r\n")?;
+    let stats_v: serde_json::Value = serde_json::from_str(&body_st)?;
+    if st_st != 200 || stats_v["note_count"].as_u64() != Some((files.len() + 1) as u64) {
+        failures.push(format!("pass11_e2e stats failed: {st_st}"));
+    }
+
+    api.shutdown();
+    let _ = fs::remove_dir_all(&dir);
     Ok(())
 }
 

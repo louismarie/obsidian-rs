@@ -1,0 +1,18 @@
+{
+  "files": {
+    "Rust Ownership.md": "---\ntags: [rust, systems]\n---\n# Rust Ownership\nBorrow checker lifetimes guarantee memory safety without garbage collection. See [[Borrow Checker]].\n",
+    "Borrow Checker.md": "---\ntags: [rust, compilers]\n---\n# Borrow Checker\nLifetimes enforce memory safety rules at compile time in Rust systems.\n",
+    "Garden Herbs.md": "---\ntags: [garden]\n---\n# Garden Herbs\nBasil thyme rosemary mint grow in sunny soil.\n"
+  },
+  "semantic_check": {
+    "mode": "similar",
+    "target": "Rust Ownership.md",
+    "top": 5,
+    "expect_source_path": "Rust Ownership.md",
+    "expect_top_path": "Borrow Checker.md",
+    "expect_top_already_linked": true,
+    "expect_top_concept": "borrow checker",
+    "forbid_similar_path": "Garden Herbs.md",
+    "verify_symmetry": true
+  }
+}

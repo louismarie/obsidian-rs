@@ -1,0 +1,31 @@
+{
+  "files": {
+    "Alpha Engine.md": "# Alpha Engine\nCore simulation kernel.\n",
+    "Protected.md": "---\ntitle: Alpha Engine\ntags: [Alpha Engine]\n---\n# Protected\n\n```rust\n// Alpha Engine in backtick fence\n```\n\n~~~python\n# Alpha Engine in tilde fence\n~~~\n\nInline `Alpha Engine`, math $Alpha Engine$, and %% Alpha Engine %%.\n"
+  },
+  "semantic_check": {
+    "mode": "suggest_links",
+    "min_score": 0.9,
+    "forbid_suggestions": [
+      {
+        "source": "Protected.md",
+        "target": "Alpha Engine.md"
+      }
+    ],
+    "expect_updated_contains": {
+      "Protected.md": [
+        "title: Alpha Engine",
+        "// Alpha Engine in backtick fence",
+        "# Alpha Engine in tilde fence",
+        "`Alpha Engine`",
+        "$Alpha Engine$",
+        "%% Alpha Engine %%"
+      ]
+    },
+    "expect_updated_not_contains": {
+      "Protected.md": [
+        "[[Alpha Engine]]"
+      ]
+    }
+  }
+}

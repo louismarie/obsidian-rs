@@ -1,0 +1,39 @@
+{
+  "files": {
+    "Rust Engine.md": "---\ntags: [rust]\n---\n# Rust Engine\nFast local indexing engine.\n- [x] Done\n- [ ] Todo\n",
+    "Benchmark.md": "---\ntags: [rust]\n---\n# Benchmark\nWe measured the Rust Engine indexing throughput.\n"
+  },
+  "serve_api_check": {
+    "server": "in_memory",
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/api/stats",
+        "expect_status": 200,
+        "expect_json": {
+          "/note_count": 2,
+          "/tasks/total_tasks": 2,
+          "/tasks/done_tasks": 1
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/api/similar/Rust%20Engine.md?top=3",
+        "expect_status": 200,
+        "expect_json": {
+          "/source_path": "Rust Engine.md",
+          "/similar/0/path": "Benchmark.md"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/api/suggest-links?min_score=0.25",
+        "expect_status": 200,
+        "expect_json": {
+          "/suggestions/0/source_path": "Benchmark.md",
+          "/suggestions/0/target_path": "Rust Engine.md"
+        }
+      }
+    ]
+  }
+}

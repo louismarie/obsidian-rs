@@ -1,0 +1,17 @@
+{
+  "files": {
+    "Vector Retrieval.md": "---\ntags: [search, ir]\n---\n# Vector Retrieval\nTF-IDF cosine similarity and reciprocal rank fusion improve hybrid semantic search.\n",
+    "BM25 Ranking.md": "---\ntags: [search, sqlite]\n---\n# BM25 Ranking\nBM25 lexical scoring ranks exact keyword frequency in inverted indexes.\n",
+    "Sourdough Bread.md": "---\ntags: [baking]\n---\n# Sourdough Bread\nFerment flour and water into crusty loaves.\n"
+  },
+  "semantic_check": {
+    "mode": "hybrid",
+    "query": "reciprocal rank fusion",
+    "limit": 5,
+    "min_hits": 1,
+    "expect_top_path": "Vector Retrieval.md",
+    "exclude_path": "Sourdough Bread.md",
+    "expect_top_concept": "reciprocal rank",
+    "require_both_rankers": true
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "synthetic": {
+    "note_count": 500
+  },
+  "semantic_check": {
+    "mode": "scale_semantic",
+    "max_elapsed_ms": 1200.0
+  }
+}

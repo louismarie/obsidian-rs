@@ -1,0 +1,21 @@
+{
+  "files": {
+    "Stub.md": "# Stub\n"
+  },
+  "clip_check": {
+    "html": "<article>\n<p onclick=\"alert(0)\">\n  <a href=\"javascript:alert(1)\">Bad JS</a>\n  <a href=\"java&#x09;script:alert(2)\">Tab JS</a>\n  <a href=\"vbscript:msgbox(1)\">Bad VBS</a>\n  <a href=\"data:text/html,<script>alert(3)</script>\">Bad Data</a>\n  <img src=\"data:image/svg+xml,<svg onload=alert(4)>\" alt=\"Bad SVG\">\n  <img src=\"data:image/png;base64,iVBORw0KGgo=\" alt=\"Good PNG\">\n</p>\n</article>",
+    "min_stripped_dangerous_urls": 5,
+    "expect_contains": [
+      "Bad JS",
+      "![Good PNG](data:image/png;base64,iVBORw0KGgo=)"
+    ],
+    "expect_not_contains": [
+      "javascript:",
+      "vbscript:",
+      "data:text/html",
+      "image/svg+xml",
+      "onclick",
+      "alert("
+    ]
+  }
+}
