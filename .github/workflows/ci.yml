@@ -28,3 +28,7 @@ jobs:
         run: cargo run --locked -p obsidian_rs-parity -- verify --strict
       - name: Release build check
         run: cargo build --release --workspace
+      - name: Verify the README example
+        run: |
+          ./target/release/obsidian-rs index examples/vault --json > target/demo.json
+          jq -e '.note_count == 2 and .resolved_links == 2 and (.unresolved_links | length) == 1' target/demo.json
